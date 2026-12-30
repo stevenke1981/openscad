@@ -1,0 +1,127 @@
+# OpenSCAD Agent
+
+This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The module has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
+
+See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
+
+## Build requirements
+
+- CMake and Ninja
+- A compiler with C++23 support
+- nlohmann JSON headers (`json.hpp` or `nlohmann/json.hpp`)
+- OpenSCAD executable for render workflows
+- Optional: `OCCT23Geometry` CMake package for the OCCT-backed geometry backend
+
+Set `OPENSCAD_BIN` to an absolute OpenSCAD executable for integration testing. From the repository root run
+
+```powershell
+cmake -S agent -B build/agent -G Ninja `
+  -DCMAKE_BUILD_TYPE=Release `
+  -DOPENSCAD_TEST_EXECUTABLE="$env:OPENSCAD_BIN"
+cmake --build build/agent
+```
+
+Enable the optional backend by adding `-DOPENSCAD_AGENT_OCCT23=ON -DCMAKE_PREFIX_PATH="$env:OCCT23GEOMETRY_PREFIX"`. For segment interior projections it evaluates degree-one curves. Native distance calculations handle endpoints, crossings and fallback. Both builds use the same board format.
+
+With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and both skills.
+
+## CLI
+
+```text
+openscad-agent [--root DIR] [--openscad EXE] COMMAND [--input FILE|-] [--output NAME]
+openscad-agent [--root DIR] [--openscad EXE] COMMAND JSON
+```
+
+The root must already exist. The commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `pcb`, `simulate`, and `fabricate`.
+
+`--input` reads a JSON payload from a file or stdin (`-`). A trusted input file may be outside the configured root. `--output` adds an `output` field to the JSON payload. Check `help` for the payload schema and accepted options for the built version.
+
+OpenSCAD executable lookup order is `--openscad`, `OPENSCAD_BIN`, then `PATH`. `doctor` exits with status `2` if the executable is missing or a temporary cube export to CSG fails. Other command errors use status `1`. The `pcb` command uses status `3` when a preview without output reports violations. Use explicit paths where reproducibility matters.
+
+## MCP server
+
+Start the server with the `mcp` command. Example client configuration:
+
+```json
+{
+  "mcpServers": {
+    "openscad-agent": {
+      "command": "F:/openscad/build/agent/openscad-agent.exe",
+      "args": ["--root", "F:/openscad/workspace", "mcp"],
+      "env": { "OPENSCAD_BIN": "C:/Program Files/OpenSCAD/openscad.exe" }
+    }
+  }
+}
+```
+
+The MCP tools use the same command names and payloads as the CLI, without the `mcp` command wrapper. Confirm client connectivity by invoking `help` and `doctor`.
+The MCP server also provides the `openscad://session` resource for current session state. It can request client roots and notify subscribers when the session resource changes.
+
+## File and input behavior
+
+- Use flat ASCII filenames (letters, digits, dots, underscores and hyphens) on a local filesystem with hard-link support. SCAD sources and input JSON frames are each limited to 1 MiB. CLI sessions are short-lived. Keep MCP running to retain revision history within a session.
+- Treat the root as single-writer. Coordinate other processes or agents that may modify files there.
+- `read` accepts `{ "path": "part.scad" }`.
+- `write` accepts `{ "path": "part.scad", "scad": "cube(10);" }` and creates a new file without overwriting.
+- `update` accepts `{ "path": "part.scad", "scad": "sphere(5);", "expected": "cube(10);" }`. `expected` must exactly match the existing SCAD text.
+- `render` accepts `{ "path": "part.scad", "output": "part.stl" }`. Supported extensions are `.png`, `.svg`, `.echo`, `.csg`, `.dxf`, and `.stl`.
+- `pcb` consumes a board JSON payload and can produce a SCAD file with an `output` name. Preview it without `output` first. The result includes `valid` and `violations`, and a requested output is refused when violations exist. The supported board checks cover bounds, clearance, and same-net connectivity.
+- `simulate` accepts an RC circuit payload such as [`examples/rc.json`](examples/rc.json). Each component has `name`, `type` (`R`, `C`, `I`, or `V`), terminals `a` and `b` (use node `"0"` for ground), and numeric `value`. `step` and `steps` can request transient samples together. A combined PCB and circuit payload must include pads named `<component>.1` and `<component>.2` on nets `a` and `b` for every component, including voltage sources.
+- `fabricate` consumes a board payload and a basename, then creates files including `.gtl`, `.gko`, and `.drl`.
+
+Example board payload (coordinates and dimensions are in millimeters):
+
+```json
+{
+  "width": 50,
+  "height": 30,
+  "thickness": 1.6,
+  "clearance": 0.2,
+  "pads": [
+    { "name": "V1.1", "net": "vin", "x": 5, "y": 5, "diameter": 2, "drill": 0.8 },
+    { "name": "V1.2", "net": "0", "x": 5, "y": 25, "diameter": 2, "drill": 0.8 },
+    { "name": "R1.1", "net": "vin", "x": 25, "y": 5, "diameter": 2, "drill": 0.8 },
+    { "name": "R1.2", "net": "out", "x": 35, "y": 5, "diameter": 2, "drill": 0.8 },
+    { "name": "C1.1", "net": "out", "x": 35, "y": 20, "diameter": 2, "drill": 0.8 },
+    { "name": "C1.2", "net": "0", "x": 35, "y": 25, "diameter": 2, "drill": 0.8 }
+  ],
+  "traces": [
+    { "net": "vin", "width": 0.5, "points": [[5, 5], [25, 5]] },
+    { "net": "out", "width": 0.5, "points": [[35, 5], [35, 20]] },
+    { "net": "0", "width": 0.5, "points": [[5, 25], [35, 25]] }
+  ],
+  "components": [
+    { "name": "V1", "type": "V", "a": "vin", "b": "0", "value": 1.0 },
+    { "name": "R1", "type": "R", "a": "vin", "b": "out", "value": 1000.0 },
+    { "name": "C1", "type": "C", "a": "out", "b": "0", "value": 0.000001 }
+  ],
+  "step": 0.001,
+  "steps": 5
+}
+```
+
+SCAD is executable input. Its imports and includes may read or execute content beyond the agent's own flat-path operations. Only run trusted SCAD and imported sources. A successful generation or simulation command establishes only the result reported by that command. It does not by itself certify electrical behavior, design-rule compliance, or manufacturability.
+
+## Example
+
+```powershell
+openscad-agent --root F:/openscad/workspace doctor
+openscad-agent --root F:/openscad/workspace write '{"path":"part.scad","scad":"cube(10);"}'
+openscad-agent --root F:/openscad/workspace render '{"path":"part.scad","output":"part.stl"}'
+```
+
+## Tests
+
+Run the registered agent tests from the build directory:
+
+```powershell
+ctest --test-dir build/agent --output-on-failure
+```
+
+Set `-DOPENSCAD_TEST_EXECUTABLE=/absolute/path/to/openscad` at configure time for real exports. Without it or an OpenSCAD on PATH, CTest skips renderer integration. To test a different OpenSCAD version, reconfigure the same build directory with its path and run CTest again.
+
+## Electrical scope
+
+DC treats capacitors as open circuits. Transient simulation uses backward Euler with zero initial capacitor voltage and constant sources. Currents are positive from a to b. Enter resistance in ohms, capacitance in farads, current in amperes, voltage in volts and step in seconds. The sample divider should produce 2.5 V at MID. A board simulation checks the declared pin mapping and copper connectivity before solving the ideal netlist. The solver has no nonlinear device models, inductors, SPICE import, AC sweep, parasitic extraction or thermal analysis.
+
+The preview shows the bare board, pads, traces and holes. Component bodies, footprint libraries and assembly drawings are outside this model. The board has one top copper layer (0.035 mm). Fabrication returns top copper, rectangular outline and drill data. It omits solder mask, silkscreen and plating instructions. Gerber uses metric 4.6 coordinates and drilled pad positions and drill sizes must fit a 0.0001 mm grid. Review the files in a CAM viewer and apply the intended manufacturer rules before use.

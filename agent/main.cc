@@ -1,0 +1,116 @@
+#include "agent.h"
+#include <string>
+#include <system_error>
+#include <exception>
+#include <filesystem>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+
+namespace scadagent {
+namespace {
+Json parseInput(std::istream& input)
+{
+  std::string bytes;
+  char ch;
+  while (input.get(ch)) {
+    if (bytes.size() >= 1024uz * 1024) throw std::invalid_argument("JSON payload exceeds 1 MiB");
+    bytes.push_back(ch);
+  }
+  if (input.bad()) throw std::runtime_error("Failed to read input");
+  return Json::parse(bytes, [](int depth, Json::parse_event_t, Json&) {
+    if (depth > 64) throw std::invalid_argument("JSON nesting exceeds 64 levels");
+    return true;
+  });
+}
+
+fs::path findRenderer()
+{
+  if (const char *env = std::getenv("OPENSCAD_BIN"); env && *env) return env;
+  const auto *path = std::getenv("PATH");
+  if (!path) return {};
+#ifdef _WIN32
+  constexpr char separator = ';';
+  constexpr auto name = "openscad.exe";
+#else
+  constexpr char separator = ':';
+  constexpr auto name = "openscad";
+#endif
+  std::istringstream paths(path);
+  std::string base;
+  while (std::getline(paths, base, separator)) {
+    std::error_code error;
+    auto candidate = fs::path(base) / name;
+    if (candidate.is_absolute() && fs::is_regular_file(candidate, error)) return candidate;
+  }
+  return {};
+}
+
+int run(int argc, char **argv)
+{
+  fs::path root = fs::current_path();
+  fs::path renderer = findRenderer();
+  std::string command;
+  std::string output;
+  Json args = Json::object();
+  bool supplied = false;
+  for (int i = 1; i < argc; ++i) {
+    const std::string arg = argv[i];
+    const auto next = [&]() -> std::string {
+      if (++i == argc) throw std::invalid_argument("Missing value for " + arg);
+      return argv[i];
+    };
+    if (arg == "--root") root = next();
+    else if (arg == "--openscad") renderer = next();
+    else if (arg == "--output") output = next();
+    else if (arg == "--input") {
+      if (supplied) throw std::invalid_argument("Only one JSON payload is allowed");
+      supplied = true;
+      const auto file = next();
+      if (file == "-") args = parseInput(std::cin);
+      else {
+        std::ifstream data(file, std::ios::binary);
+        if (!data) throw std::invalid_argument("Cannot open --input file");
+        args = parseInput(data);
+      }
+    } else if (command.empty()) {
+      command = arg == "--help" || arg == "-h" ? "help" : arg;
+    } else if (!supplied) {
+      std::istringstream data(arg);
+      args = parseInput(data);
+      supplied = true;
+    } else throw std::invalid_argument("Unexpected argument. Run openscad-agent help");
+  }
+  if (command.empty()) command = "help";
+  Session session(root, renderer);
+  if (command == "mcp") {
+    if (supplied || !output.empty()) throw std::invalid_argument("mcp requires exclusive use of stdio");
+    return serve(std::cin, std::cout, session);
+  }
+  if (!args.is_object()) throw std::invalid_argument("Expected a JSON object");
+  if (!output.empty()) {
+    if (args.contains("output")) throw std::invalid_argument("Duplicate output");
+    args["output"] = output;
+  }
+  const auto result = session.call(command, args);
+  std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
+  if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
+  if (command == "pcb" && !result.at("valid").get<bool>()) return 3;
+  return 0;
+}
+}  // namespace
+}  // namespace scadagent
+
+int main(int argc, char **argv)
+{
+  try {
+    return scadagent::run(argc, argv);
+  } catch (const std::exception& error) {
+    using scadagent::Json;
+    std::cerr << Json{{"error", error.what()}}.dump(-1, ' ', false, Json::error_handler_t::replace)
+              << '\n';
+    return 1;
+  }
+}

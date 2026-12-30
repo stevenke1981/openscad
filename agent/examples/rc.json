@@ -1,0 +1,9 @@
+{
+  "components": [
+    { "name": "V1", "type": "V", "a": "vin", "b": "0", "value": 1.0 },
+    { "name": "R1", "type": "R", "a": "vin", "b": "out", "value": 1000.0 },
+    { "name": "C1", "type": "C", "a": "out", "b": "0", "value": 0.000001 }
+  ],
+  "step": 0.001,
+  "steps": 5
+}

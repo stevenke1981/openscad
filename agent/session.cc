@@ -1,0 +1,232 @@
+#include "agent.h"
+#include <cstddef>
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <ios>
+#include <string>
+#include <system_error>
+
+#include <algorithm>
+#include <chrono>
+#include <cctype>
+#include <fstream>
+#include <stdexcept>
+#include <vector>
+
+namespace scadagent {
+namespace {
+constexpr std::size_t maxSource = 1024uz * 1024;
+
+std::string filename(const Json& value, const std::string& extension)
+{
+  const auto name = value.get<std::string>();
+  if (name.empty() || name.size() > 160 || name.front() == '.' || name.back() == '.' ||
+      name.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-") !=
+        std::string::npos ||
+      fs::path(name).extension() != extension)
+    throw std::invalid_argument("Use a flat ASCII filename with letters, digits, _ or - and extension " +
+                                extension);
+  auto stem = name.substr(0, name.find('.'));
+  for (auto& ch : stem) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  if (stem == "CON" || stem == "PRN" || stem == "AUX" || stem == "NUL" ||
+      (stem.size() == 4 && (stem.starts_with("COM") || stem.starts_with("LPT")) &&
+       std::isdigit(stem[3])))
+    throw std::invalid_argument("Reserved filename");
+  return name;
+}
+
+std::string readSource(const fs::path& path)
+{
+  if (!fs::is_regular_file(fs::symlink_status(path)) || fs::hard_link_count(path) != 1)
+    throw std::invalid_argument("Expected an existing, unlinked regular SCAD file");
+  const auto size = fs::file_size(path);
+  if (size > maxSource) throw std::invalid_argument("SCAD source exceeds 1 MiB");
+  std::ifstream input(path, std::ios::binary);
+  std::string text(size, '\0');
+  if (!input.read(text.data(), static_cast<std::streamsize>(size)) || input.peek() != EOF)
+    throw std::runtime_error("Failed to read complete SCAD file");
+  return text;
+}
+
+// Stage only in a newly created directory on the same volume. Publish new files
+// with create_hard_link so a name collision never replaces another output.
+struct Staging {
+  fs::path dir;
+  explicit Staging(const fs::path& root)
+    : dir(root / (".openscad-agent-" +
+                  std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())))
+  {
+    if (!fs::create_directory(dir)) throw std::runtime_error("Cannot create temporary directory");
+  }
+  ~Staging()
+  {
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+  }
+  void write(const std::string& name, const std::string& data) const
+  {
+    std::ofstream out(dir / name, std::ios::binary);
+    out.write(data.data(), static_cast<std::streamsize>(data.size()));
+    out.close();
+    if (!out) throw std::runtime_error("Failed to write temporary output");
+  }
+  void publish(const std::vector<std::string>& files) const
+  {
+    std::size_t created = 0;
+    for (const auto& file : files) {
+      std::error_code error;
+      fs::create_hard_link(dir / file, dir.parent_path() / file, error);
+      if (error) {
+        while (created) {
+          std::error_code cleanup;
+          fs::remove(dir.parent_path() / files[--created], cleanup);
+        }
+        throw std::runtime_error("Cannot publish " + file + ": " + error.message());
+      }
+      ++created;
+    }
+  }
+};
+
+}  // namespace
+
+Session::Session(const fs::path& directory, const fs::path& program)
+{
+  if (!fs::is_directory(directory)) throw std::invalid_argument("--root must be an existing directory");
+  root = fs::canonical(directory);
+  if (!program.empty()) executable = fs::absolute(program);
+}
+
+Json Session::state() const
+{
+  return {{"revision", revision}, {"lastFile", lastFile}};
+}
+
+Json Session::call(const std::string& name, const Json& args)
+{
+  if (!args.is_object()) throw std::invalid_argument("Expected a JSON object");
+  static const auto definitions = tools();
+  const auto tool =
+    std::ranges::find_if(definitions, [&](const Json& entry) { return entry.at("name") == name; });
+  if (tool == definitions.end()) throw std::invalid_argument("Unknown command. Run openscad-agent help");
+  const auto& schema = tool->at("inputSchema");
+  for (const auto& [key, value] : args.items()) {
+    if (!schema.at("properties").contains(key)) throw std::invalid_argument("Unexpected field: " + key);
+  }
+  for (const auto& key : schema.value("required", Json::array())) {
+    if (!args.contains(key.get<std::string>()))
+      throw std::invalid_argument("Required field: " + key.get<std::string>());
+  }
+  if (name == "help")
+    return {
+      {"usage",
+       "openscad-agent [--root DIR] [--openscad EXE] COMMAND [JSON | --input FILE|-] [--output NAME]"},
+      {"mcp", "openscad-agent --root DIR mcp (stdio, openscad://session)"},
+      {"examples",
+       {"openscad-agent doctor", "openscad-agent pcb --input divider.json --output board.scad",
+        "openscad-agent simulate --input divider.json"}},
+      {"limits",
+       "Trusted single-writer workspace. Single top copper layer. Ideal linear R/C/I/V models only. PCB "
+       "pins .1 and .2 map to a and b."},
+      {"tools", definitions}};
+  if (name == "state") return state();
+  std::error_code ec;
+  const bool ready = !executable.empty() && fs::is_regular_file(executable, ec);
+  if (name == "doctor") {
+    std::string status = "Set --openscad or OPENSCAD_BIN to an OpenSCAD executable";
+    bool passed = false;
+    if (ready) {
+      try {
+        const Staging probe(root);
+        probe.write("probe.scad", "cube(1);\n");
+        render(executable, probe.dir / "probe.scad", probe.dir / "probe.csg");
+        passed = true;
+        status = "CSG export succeeded";
+      } catch (const std::exception& e) {
+        status = e.what();
+      }
+    }
+    return {{"ok", passed},
+            {"geometry", geometryBackend()},
+            {"renderer", status},
+            {"workspace", "existing directory"},
+            {"simulation", {"DC", "RC transient"}},
+            {"protocol", "MCP stdio"}};
+  }
+  const auto changed = [&](const std::string& file) {
+    ++revision;
+    lastFile = file;
+  };
+  if (name == "simulate" || name == "pcb" || name == "fabricate") {
+    const bool hasBoard = args.contains("width") || args.contains("height") || args.contains("pads") ||
+                          args.contains("traces") || args.contains("thickness") ||
+                          args.contains("clearance");
+    if (name == "simulate" && !hasBoard) return simulate(args);
+    if (name == "fabricate") {
+      Json files = fabricate(args);
+      if (!args.contains("output")) return files;
+      const auto base = filename(args.at("output"), "");
+      const std::vector<std::string> names{base + ".gtl", base + ".gko", base + ".drl"};
+      const Staging stage(root);
+      stage.write(names[0], files.at("copper"));
+      stage.write(names[1], files.at("outline"));
+      stage.write(names[2], files.at("drill"));
+      stage.publish(names);
+      changed(names.front());
+      return {{"files", names}};
+    }
+    Json board = pcb(args);
+    if (!board.at("valid").get<bool>() && (name != "pcb" || args.contains("output")))
+      throw std::invalid_argument("PCB validation failed: " + board.at("violations").front().dump());
+    if (name == "simulate") {
+      auto result = simulate(args);
+      result["boardChecked"] = true;
+      return result;
+    }
+    if (args.contains("output")) {
+      const auto file = filename(args.at("output"), ".scad");
+      const Staging stage(root);
+      stage.write(file, board.at("scad"));
+      stage.publish({file});
+      changed(file);
+      board.erase("scad");
+      board["output"] = file;
+    }
+    return board;
+  }
+  const auto file = filename(args.at("path"), ".scad");
+  if (name == "read") return {{"path", file}, {"scad", readSource(root / file)}};
+  const Staging stage(root);
+  if (name == "render") {
+    if (!ready) throw std::runtime_error("Renderer unavailable. Run doctor");
+    const auto ext = fs::path(args.at("output").get<std::string>()).extension().string();
+    const auto output = filename(args.at("output"), ext);
+    if (fs::symlink_status(root / output).type() != fs::file_type::not_found)
+      throw std::invalid_argument("Output already exists");
+    (void)readSource(root / file);
+    auto result = render(executable, root / file, stage.dir / output);
+    if (ext == ".echo") {
+      const auto echo = readSource(stage.dir / output);
+      if (echo.starts_with("ERROR:") || echo.contains("\nERROR:"))
+        throw std::runtime_error("OpenSCAD echo failed: " + echo);
+      result["echo"] = echo;
+    }
+    stage.publish({output});
+    changed(output);
+    result["output"] = output;
+    return result;
+  }
+  const auto source = args.at("scad").get<std::string>();
+  if (source.size() > maxSource || source.contains('\0'))
+    throw std::invalid_argument("Invalid SCAD source");
+  stage.write(file, source);
+  if (name == "update") {
+    if (readSource(root / file) != args.at("expected").get<std::string>())
+      throw std::invalid_argument("Source changed. Read it again before updating");
+    fs::rename(stage.dir / file, root / file);
+  } else stage.publish({file});
+  changed(file);
+  return state();
+}
+}  // namespace scadagent
