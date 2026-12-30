@@ -1,0 +1,8 @@
+{
+  "components": [
+    { "name": "V1", "type": "V", "a": "IN", "b": "0", "value": 0, "ac": 1 },
+    { "name": "R1", "type": "R", "a": "IN", "b": "OUT", "value": 1000 },
+    { "name": "C1", "type": "C", "a": "OUT", "b": "0", "value": 0.000001 }
+  ],
+  "sweep": { "type": "ac", "scale": "dec", "points": 20, "start": 1, "stop": 1000000 }
+}

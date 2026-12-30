@@ -49,6 +49,12 @@ int main()
   requests << std::string(1024uz * 1024 + 1, 'x') << '\n';
   requests << R"({"jsonrpc":"2.0","id":21,"method":"ping"})" << '\n';
 
+  requests
+    << R"({"jsonrpc":"2.0","id":22,"method":"tools/call","params":{"name":"vendors","arguments":{"id":"NEX_BAT54"}}})"
+    << '\n';
+  requests
+    << R"({"jsonrpc":"2.0","id":23,"method":"tools/call","params":{"name":"waveform","arguments":{"analysis":"tran","samples":[{"time":0,"voltages":{"out":0}},{"time":1,"voltages":{"out":1}}],"output":"plot.html"}}})"
+    << '\n';
   std::istringstream input(requests.str());
   std::ostringstream output;
   assert(scadagent::serve(input, output, session) == 0);
@@ -89,6 +95,14 @@ int main()
   assert(response(19).at("error").at("code") == -32601);
   assert(response(20).at("result").is_object());
   assert(response(21).at("result").is_object());
+
+  assert(response(22).at("result").at("structuredContent").at("models").size() == 1);
+  assert(response(23).at("result").at("structuredContent").at("output") == "plot.html");
+  assert(fs::file_size(root / "plot.html") > 1000);
+  for (const auto *tool : {"vendors", "schematic", "erc", "drc", "waveform"}) {
+    assert(std::ranges::any_of(response(12).at("result").at("tools"),
+                               [&](const Json& entry) { return entry.at("name") == tool; }));
+  }
 
   const auto parse_errors = std::count_if(messages.begin(), messages.end(), [](const Json& message) {
     return message.contains("error") && message.at("error").at("code") == -32700;

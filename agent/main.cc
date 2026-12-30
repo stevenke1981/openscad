@@ -47,7 +47,19 @@ fs::path program(const char *variable, const std::string& name)
   return {};
 }
 
-int run(int argc, char **argv)
+// Windows narrow argv loses characters outside the active code page. Keep path
+// arguments native and convert inline JSON to UTF-8 before parsing.
+std::string utf8(const fs::path::value_type *arg)
+{
+#ifdef _WIN32
+  const auto bytes = fs::path(arg).u8string();
+  return {reinterpret_cast<const char *>(bytes.data()), bytes.size()};
+#else
+  return arg;
+#endif
+}
+
+int run(int argc, fs::path::value_type **argv)
 {
   fs::path root = fs::current_path();
 #ifdef _WIN32
@@ -62,24 +74,24 @@ int run(int argc, char **argv)
   Json args = Json::object();
   bool supplied = false;
   for (int i = 1; i < argc; ++i) {
-    const std::string arg = argv[i];
-    const auto next = [&]() -> std::string {
+    const auto arg = utf8(argv[i]);
+    const auto next = [&]() {
       if (++i == argc) throw std::invalid_argument("Missing value for " + arg);
       return argv[i];
     };
     if (arg == "--root") root = next();
     else if (arg == "--openscad") renderer = next();
     else if (arg == "--ngspice") ngspice = next();
-    else if (arg == "--output") output = next();
+    else if (arg == "--output") output = utf8(next());
     else if (arg == "--input") {
       if (supplied) throw std::invalid_argument("Only one JSON payload is allowed");
       supplied = true;
-      const auto file = next();
+      const fs::path file = next();
       if (file == "-") args = parseInput(std::cin);
       else {
         std::ifstream data(file, std::ios::binary);
         if (!data) throw std::invalid_argument("Cannot open --input file");
-        const auto ext = fs::path(file).extension();
+        const auto ext = file.extension();
         args = parseInput(data, ext == ".cir" || ext == ".sp" || ext == ".spice");
       }
     } else if (command.empty()) {
@@ -104,13 +116,18 @@ int run(int argc, char **argv)
   const auto result = session.call(command, args);
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
-  if (command == "pcb" && !result.at("valid").get<bool>()) return 3;
+  if ((command == "pcb" || command == "drc" || command == "erc") && !result.at("valid").get<bool>())
+    return 3;
   return 0;
 }
 }  // namespace
 }  // namespace scadagent
 
+#ifdef _WIN32
+extern "C" int wmain(int argc, wchar_t **argv)
+#else
 int main(int argc, char **argv)
+#endif
 {
   try {
     return scadagent::run(argc, argv);

@@ -2,6 +2,8 @@
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The module has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
 
+See [P1 electronics](P1.md) for SVG schematics, AC/DC sweeps, transient sources, the vendor catalog, ERC/DRC, multilayer fabrication and the offline waveform viewer.
+
 Start with the [assembly and SPICE walkthrough](P0.md), [model catalog](skills/openscad-models/SKILL.md), [footprint guide](skills/openscad-footprints/SKILL.md) and [SPICE skill](skills/openscad-spice/SKILL.md). See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
 
 ## Build requirements
@@ -24,7 +26,7 @@ cmake --build build/agent
 
 Enable the optional backend by adding `-DOPENSCAD_AGENT_OCCT23=ON -DCMAKE_PREFIX_PATH="$env:OCCT23GEOMETRY_PREFIX"`. For segment interior projections it evaluates degree-one curves. Native distance calculations handle endpoints, crossings and fallback. Both builds use the same board format.
 
-With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all five skills.
+With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all eleven skills.
 
 ## CLI
 
@@ -123,6 +125,6 @@ Set `-DOPENSCAD_TEST_EXECUTABLE=/absolute/path/to/openscad` at configure time fo
 
 ## Electrical scope
 
-DC treats capacitors as open circuits. Transient simulation uses backward Euler with zero initial capacitor voltage and constant sources. Currents are positive from a to b. Enter resistance in ohms, capacitance in farads, current in amperes, voltage in volts and step in seconds. The sample divider should produce 2.5 V at MID. A board simulation checks the declared pin mapping and copper connectivity before solving the ideal netlist. Use the [SPICE module](P0.md) for nonlinear device models, inductors and restricted deck import. Neither backend supports AC sweeps, parasitic extraction or thermal analysis.
+DC treats capacitors as open circuits. Transient simulation uses backward Euler with zero initial capacitor voltage and constant sources. Currents are positive from a to b. Enter resistance in ohms, capacitance in farads, current in amperes, voltage in volts and step in seconds. The sample divider should produce 2.5 V at MID. A board simulation checks the declared pin mapping and copper connectivity before solving the ideal netlist. Use the [SPICE module](P0.md) for nonlinear device models, inductors and restricted deck import. Use `spice` for AC sweeps. Neither backend performs parasitic extraction or thermal analysis.
 
 The preview shows the board, pads, traces and holes. Optional `placements` add catalog footprints and approximate component bodies. The board has one top copper layer (0.035 mm). Fabrication returns top copper, rectangular outline and drill data. It omits solder mask, silkscreen and plating instructions. Gerber uses metric 4.6 coordinates and drilled pad positions and drill sizes must fit a 0.0001 mm grid. Review the files in a CAM viewer and apply the intended manufacturer rules before use.

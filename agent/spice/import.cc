@@ -1,3 +1,4 @@
+#include "vendor/vendor.h"
 #include "agent.h"
 #include <cstddef>
 #include <system_error>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -88,6 +90,30 @@ double number(std::string_view s, std::string_view where)
   return value;
 }
 
+Json parseWaveform(const std::string& expression, std::size_t line)
+{
+  const std::string where = "SPICE line " + std::to_string(line) + ": ";
+  const std::size_t open = expression.find('(');
+  if (open == std::string::npos || expression.empty() || expression.back() != ')' ||
+      expression.find(')', open) != expression.size() - 1)
+    throw std::invalid_argument(where + "invalid source waveform syntax");
+  const std::string type = upper(std::string_view(expression).substr(0, open));
+  if (type != "PULSE" && type != "SIN")
+    throw std::invalid_argument(where + "only PULSE and SIN are supported");
+  const auto parameters =
+    split(std::string_view(expression).substr(open + 1, expression.size() - open - 2));
+  const std::size_t expected = type == "PULSE" ? 7 : 6;
+  if (parameters.size() != expected)
+    throw std::invalid_argument(where + type + " has the wrong parameter count");
+  Json result{{"type", lower(type)}};
+  const char *pulse_fields[] = {"low", "high", "delay", "rise", "fall", "width", "period"};
+  const char *sin_fields[] = {"offset", "amplitude", "frequency", "delay", "damping", "phase"};
+  const char *const *fields = type == "PULSE" ? pulse_fields : sin_fields;
+  for (std::size_t i = 0; i < expected; ++i)
+    result[fields[i]] = number(parameters[i], type + " parameter");
+  return result;
+}
+
 Json makeComponent(const std::vector<std::string_view>& w, std::size_t line)
 {
   const std::string where = "SPICE line " + std::to_string(line) + ": ";
@@ -108,14 +134,47 @@ Json makeComponent(const std::vector<std::string_view>& w, std::size_t line)
   };
   if (type == 'R' || type == 'C' || type == 'L' || type == 'V' || type == 'I') {
     const bool source = type == 'V' || type == 'I';
-    if (w.size() != 4 && !(source && w.size() == 5))
+    if ((!source && w.size() != 4) || (source && w.size() < 4))
       throw std::invalid_argument(where + "expected name, two nodes, and value");
     pin("a", 1);
     pin("b", 2);
-    const std::size_t value_index = w.size() - 1;
-    if (w.size() == 5 && upper(w[3]) != "DC")
-      throw std::invalid_argument(where + "only DC sources are supported");
-    item["value"] = number(w[value_index], "component value");
+    if (!source) item["value"] = number(w[3], "component value");
+    else {
+      std::size_t index = 3;
+      if (index < w.size() && upper(w[index]) == "DC") ++index;
+      if (index >= w.size() || upper(w[index]).starts_with("PULSE(") ||
+          upper(w[index]).starts_with("SIN("))
+        throw std::invalid_argument(where + "only DC sources with a scalar base value are supported");
+      item["value"] = number(w[index++], "source DC value");
+      bool seen_ac = false, seen_waveform = false;
+      while (index < w.size()) {
+        const std::string keyword = upper(w[index]);
+        if (keyword == "AC") {
+          if (seen_ac || index + 1 >= w.size())
+            throw std::invalid_argument(where + "invalid AC source specification");
+          seen_ac = true;
+          item["ac"] = number(w[index + 1], "source AC magnitude");
+          index += 2;
+          if (index < w.size() && !upper(w[index]).starts_with("PULSE(") &&
+              !upper(w[index]).starts_with("SIN(")) {
+            item["phase"] = number(w[index], "source AC phase");
+            ++index;
+          }
+        } else if (keyword.starts_with("PULSE(") || keyword.starts_with("SIN(")) {
+          if (seen_waveform)
+            throw std::invalid_argument(where + "only one source waveform is supported");
+          std::string expression(w[index++]);
+          while (!expression.ends_with(')') && index < w.size()) {
+            expression.push_back(' ');
+            expression.append(w[index++]);
+          }
+          if (!expression.ends_with(')'))
+            throw std::invalid_argument(where + "unterminated source waveform");
+          item["waveform"] = parseWaveform(expression, line);
+          seen_waveform = true;
+        } else throw std::invalid_argument(where + "unsupported source parameter");
+      }
+    }
   } else if (type == 'D') {
     if (w.size() != 4) throw std::invalid_argument(where + "expected name, two nodes, and model");
     pin("a", 1);
@@ -147,9 +206,20 @@ Json makeComponent(const std::vector<std::string_view>& w, std::size_t line)
   return item;
 }
 
+std::uint64_t positiveInteger(std::string_view text, std::string_view where, std::uint64_t maximum)
+{
+  std::uint64_t value = 0;
+  const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size() || value == 0 ||
+      value > maximum)
+    throw std::invalid_argument(std::string(where) + " must be a bounded positive integer");
+  return value;
+}
+
 struct Deck {
   Json components = Json::array();
   std::map<std::string, std::string> definitions;
+  Json sweep;
   bool transient = false, uic = false;
   double step = 0;
   std::size_t steps = 0;
@@ -196,7 +266,7 @@ Json importSpice(const std::string& text)
 
   Deck deck;
   std::set<std::string> names;
-  bool ended = false, analysis = false, option = false, subckt = false;
+  bool ended = false, analysis = false, option = false, save = false, subckt = false;
   std::string subckt_text;
   std::size_t subckt_line = 0;
   std::string subckt_name;
@@ -250,10 +320,38 @@ Json importSpice(const std::string& text)
       deck.transient = true;
       deck.steps = static_cast<std::size_t>(rounded);
       analysis = true;
+    } else if (op == ".ac") {
+      if (words.size() != 5 || analysis)
+        throw std::invalid_argument(".ac requires scale, points, start, and stop");
+      const std::string scale = lower(words[1]);
+      if (scale != "dec" && scale != "lin" && scale != "oct")
+        throw std::invalid_argument(".ac scale must be dec, lin, or oct");
+      const std::uint64_t points = positiveInteger(words[2], ".ac points", 10000);
+      const double start = number(words[3], ".ac start frequency");
+      const double stop = number(words[4], ".ac stop frequency");
+      deck.sweep = {
+        {"type", "ac"}, {"scale", scale}, {"points", points}, {"start", start}, {"stop", stop}};
+      analysis = true;
+    } else if (op == ".dc") {
+      if (words.size() != 5 || analysis || !identifier(words[1]))
+        throw std::invalid_argument(".dc requires source, start, stop, and step");
+      const double start = number(words[2], ".dc start");
+      const double stop = number(words[3], ".dc stop");
+      const double step = number(words[4], ".dc step");
+      deck.sweep = {{"type", "dc"},
+                    {"source", std::string(words[1])},
+                    {"start", start},
+                    {"stop", stop},
+                    {"step", step}};
+      analysis = true;
     } else if (op == ".option") {
       if (option || words.size() != 2 || lower(words[1]) != "filetype=ascii")
         throw std::invalid_argument("only one .option filetype=ascii is supported");
       option = true;
+    } else if (op == ".save") {
+      if (save || words.size() != 2 || lower(words[1]) != "all")
+        throw std::invalid_argument("only one .save all is supported");
+      save = true;
     } else if (op == ".model") {
       if (words.size() < 4) throw std::invalid_argument(".model definition is incomplete");
       addDefinition(deck, std::string(words[1]), std::string(line), line_no);
@@ -281,16 +379,45 @@ Json importSpice(const std::string& text)
   if (subckt) throw std::invalid_argument("SPICE subcircuit is missing .ends");
   if (!ended) throw std::invalid_argument("SPICE input is missing .end");
   if (!analysis) throw std::invalid_argument("SPICE input requires .op or .tran");
+  if (save && (!deck.sweep.is_object() || (deck.sweep.value("type", std::string()) != "ac" &&
+                                           deck.sweep.value("type", std::string()) != "dc")))
+    throw std::invalid_argument(".save all is only supported with .ac or .dc");
   if (deck.components.empty())
     throw std::invalid_argument("SPICE input must include at least one component");
 
+  std::set<std::string> builtins;
+  const Json builtin_catalog = models(Json::object());
+  for (const Json& model : builtin_catalog.at("models"))
+    builtins.insert(upper(model.at("name").get<std::string>()));
+  std::set<std::string> vendors;
+  const Json vendor_catalog = vendorModels(Json::object());
+  for (const Json& model : vendor_catalog.at("models"))
+    vendors.insert(upper(model.at("name").get<std::string>()));
+
   std::map<std::string, std::string> expected;
-  for (const Json& item : deck.components) {
-    const Json info = device(item);
+  for (Json& item : deck.components) {
+    const std::string type = upper(item.at("type").get<std::string>());
+    if (item.contains("model") && (type == "D" || type == "Q" || type == "M")) {
+      const std::string id = upper(item.at("model").get<std::string>());
+      if (!builtins.contains(id) && !vendors.contains(id)) {
+        const auto definition = deck.definitions.find(id);
+        if (definition != deck.definitions.end()) item["modelCard"] = definition->second;
+      }
+    }
+    Json safe_item = item;
+    safe_item.erase("ac");
+    safe_item.erase("phase");
+    safe_item.erase("waveform");
+    const Json info = device(safe_item);
     if (!info.is_object() || !info.contains("definition") || !info["definition"].is_string())
       throw std::invalid_argument("device validator returned an invalid definition");
     const std::string definition = info["definition"].get<std::string>();
-    if (!definition.empty()) expected.emplace(upper(item["model"].get<std::string>()), definition);
+    if (!definition.empty()) {
+      const std::string id = upper(item.at("model").get<std::string>());
+      const auto [found, inserted] = expected.emplace(id, definition);
+      if (!inserted && found->second != definition)
+        throw std::invalid_argument("Conflicting definitions for model '" + id + "'");
+    }
   }
   for (const auto& [name, definition] : expected) {
     const auto found = deck.definitions.find(name);
@@ -307,6 +434,7 @@ Json importSpice(const std::string& text)
     result["steps"] = deck.steps;
     result["uic"] = deck.uic;
   }
+  if (!deck.sweep.is_null()) result["sweep"] = deck.sweep;
   (void)netlist(result);
   return result;
 }

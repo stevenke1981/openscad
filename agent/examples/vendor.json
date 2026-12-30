@@ -1,0 +1,9 @@
+{
+  "title": "BAT54 forward conduction",
+  "components": [
+    { "name": "V1", "type": "V", "a": "in", "b": "0", "value": 1 },
+    { "name": "R1", "type": "R", "a": "in", "b": "out", "value": 1000 },
+    { "name": "D1", "type": "D", "a": "out", "b": "0", "model": "NEX_BAT54" }
+  ],
+  "sweep": { "type": "dc", "source": "V1", "start": 0, "stop": 1, "step": 0.005 }
+}

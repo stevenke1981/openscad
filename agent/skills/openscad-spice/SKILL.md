@@ -1,6 +1,6 @@
 ---
 name: openscad-spice
-description: Import a restricted SPICE netlist, run DC or transient analysis, and optionally compare with ngspice using the OpenSCAD agent. Use for circuit JSON, `.cir` files, board-linked simulation, or simulation result review.
+description: Import a restricted SPICE netlist, run operating point, AC, DC or transient analysis, and optionally compare with ngspice using the OpenSCAD agent. Use for circuit JSON, `.cir` files, board-linked simulation, or simulation result review.
 ---
 
 # OpenSCAD SPICE
@@ -13,11 +13,11 @@ openscad-agent --root F:/openscad/workspace spice --input F:/openscad/workspace/
 openscad-agent --root F:/openscad/workspace spice '{"netlist":"P0 divider\nV1 IN 0 DC 5\nR1 IN MID 10k\nR2 MID 0 10k\n.op\n.end\n"}'
 ```
 
-Netlists need a title, supported elements, `.op` or `.tran <step> <stop>`, and `.end`. Passive/source elements are `R`, `C`, `L`, `V`, and `I`. Fixed-model device forms are `D`, `Q`, `M`, and `X`; use only exact `.model` or `.subckt` definitions returned by `models` when used. The importer always reserializes accepted input to the safe structured subset. Unsupported controls, includes, continuation or behavioral syntax, and arbitrary simulator commands or model code must be rejected, not forwarded.
+Netlists need a title, supported elements, `.op`, `.ac`, `.dc` or `.tran <step> <stop>`, and `.end`. Passive/source elements are `R`, `C`, `L`, `V`, and `I`. Fixed-model device forms are `D`, `Q`, `M`, and `X`; use definitions from `models` or `vendors`. Only built-in subcircuits are supported. The importer always reserializes accepted input to the safe structured subset. Unsupported controls, includes, continuation or behavioral syntax, and arbitrary simulator commands or model code must be rejected, not forwarded.
 
 For JSON, circuit devices use `name`, `type`, numeric `value` for linear devices, and terminal fields: `a`/`b` for `R C L V I`; `a`/`b`/`model` for `D`; `c`/`b`/`e`/`model` for `Q`; `d`/`g`/`s`/`bulk`/`model` for `M`; `plus`/`minus`/`out`/`model` for `X`. Board-linked circuits also require footprint pad names and nets that match each component's terminals. Optional `pinMap` lists positive 1-based physical pads in electrical terminal order, such as `[1,2,3,3]` for a MOS bulk tied to source.
 
-`netlist` returns normalized SPICE text, `analysis`, and node names; `--output demo.cir` writes the text to a new file. `spice` runs ngspice and returns `analysis`, `voltages`, and branch `currents`; transient runs also return the adaptive `samples` grid. `simulate` uses the agent's separate built-in solver and does not require ngspice. For JSON transient input, `step` and `steps` set the timestep and count; `uic` defaults to `true`, and `false` requests an initial DC operating point.
+`netlist` returns normalized SPICE text, `analysis`, and node names; `--output demo.cir` writes the text to a new file. `spice` runs ngspice and returns `analysis`, `voltages`, and branch `currents`; sweeps and transient runs return the adaptive `samples` grid. `simulate` uses the agent's separate built-in solver and does not require ngspice. For JSON transient input, `step` and `steps` set the timestep and count; `uic` defaults to `true`, and `false` requests an initial DC operating point.
 
 ## Optional ngspice
 
@@ -25,7 +25,7 @@ For JSON, circuit devices use `name`, `type`, numeric `value` for linear devices
 
 ## Limits and verification
 
-- Only `.op` and `.tran` are supported. Never run `.control`, `.include`, arbitrary simulator commands, or user-supplied model code.
+- See [P1](../../P1.md) for sweep settings, waveform sources and numeric device cards. Never run `.control`, `.include`, arbitrary simulator commands, or user-supplied model code.
 - Fixed model definitions are illustrative. The agent is not a general SPICE implementation and does not establish bench behavior, parasitics, thermal behavior, or manufacturer compliance.
 - Preserve exact importer errors and generated normalized input for reproducibility. A successful parse is not proof the analysis is physically valid.
 - Run the agent tests after building:

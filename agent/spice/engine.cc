@@ -1,6 +1,7 @@
 #include "agent.h"
 #include "spice/spice.h"
 #include "agent_process.h"
+#include "advanced/solver.h"
 
 #include <cmath>
 #include <cstddef>
@@ -120,6 +121,8 @@ Json spice(const Json& circuit, const fs::path& executable, const fs::path& dire
   if (executable.empty() || !fs::is_regular_file(executable))
     throw std::runtime_error("Set --ngspice or NGSPICE_BIN to the ngspice console executable");
   const auto deck = netlist(circuit);
+  if (deck.at("analysis") == "ac" || deck.at("analysis") == "dc")
+    return solveSweep(deck, executable, directory);
   const auto source = directory / "simulation.cir";
   const auto raw = directory / "plot.raw";
   if (fs::exists(source) || fs::exists(raw))

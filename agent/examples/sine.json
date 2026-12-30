@@ -1,0 +1,13 @@
+{
+  "components": [
+    {
+      "name": "V1", "type": "V", "a": "IN", "b": "0", "value": 0,
+      "waveform": { "type": "sin", "offset": 0, "amplitude": 1, "frequency": 1000,
+                    "delay": 0, "damping": 0, "phase": 90 }
+    },
+    { "name": "R1", "type": "R", "a": "IN", "b": "OUT", "value": 1000 },
+    { "name": "C1", "type": "C", "a": "OUT", "b": "0", "value": 0.000001 }
+  ],
+  "step": 0.00001,
+  "steps": 100
+}

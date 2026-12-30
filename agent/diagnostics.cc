@@ -1,0 +1,61 @@
+#include "agent.h"
+#include "rules/rules.h"
+#include "schematic/schematic.h"
+#include "spice/spice.h"
+#include "vendor/vendor.h"
+#include "waveform/waveform.h"
+
+#include <exception>
+#include <string>
+
+namespace scadagent {
+Json diagnoseElectronics()
+{
+  Json report{{"ok", true}};
+  const auto check = [&](const char *name, const auto& probe) {
+    try {
+      const bool ok = probe();
+      report[name] = {{"ok", ok}};
+      if (!ok) report["ok"] = false;
+    } catch (const std::exception& e) {
+      report[name] = {{"ok", false}, {"error", e.what()}};
+      report["ok"] = false;
+    }
+  };
+  const Json circuit = Json::parse(R"({"components":[{"name":"V1","type":"V","a":"in","b":"0","value":1},
+      {"name":"R1","type":"R","a":"in","b":"0","value":1000}]})");
+  check("vendors", [&] {
+    const auto n = vendorModels(Json::object()).at("models").size();
+    report["vendorCount"] = n;
+    return n > 0;
+  });
+  check("erc", [&] { return erc(circuit).at("valid") == true; });
+  check("advancedNetlist", [&] {
+    auto ac = circuit;
+    ac["components"][0]["ac"] = 1;
+    ac["sweep"] = {{"type", "ac"}, {"scale", "dec"}, {"points", 10}, {"start", 10}, {"stop", 100}};
+    return netlist(ac).at("analysis") == "ac";
+  });
+  check("schematic",
+        [&] { return !schematic(circuit).at("svg").get_ref<const std::string&>().empty(); });
+  check("multilayer", [&] {
+    const Json board = Json::parse(R"({"layers":2,"width":20,"height":20,
+      "vias":[{"x":10,"y":10,"net":"0","diameter":1,"drill":0.4}]})");
+    return fabricate(board).at("copperLayers").size() == 2;
+  });
+  check("drc", [&] {
+    return !designRules(Json::parse(R"({"width":20,"height":20,
+      "traces":[{"net":"in","points":[[2,2],[4,4]],"width":0.01}]})"))
+              .at("valid")
+              .get<bool>();
+  });
+  check("waveform", [&] {
+    return !waveform(Json::parse(R"({"analysis":"tran","samples":[
+      {"time":0,"voltages":{"out":0}},{"time":1,"voltages":{"out":1}}]})"))
+              .at("html")
+              .get_ref<const std::string&>()
+              .empty();
+  });
+  return report;
+}
+}  // namespace scadagent

@@ -59,6 +59,14 @@ int main(int argc, char *const *argv)
       assert(fs::file_size(output) > 0);
     }
 
+    std::ifstream design(fs::path(__FILE__).parent_path().parent_path() / "examples" /
+                         "multilayer.json");
+    const auto board = scadagent::pcb(scadagent::Json::parse(design));
+    const auto stack = directory / "stack.scad";
+    std::ofstream(stack) << board.at("scad").get<std::string>();
+    const auto rendered = scadagent::render(executable, stack, directory / "stack.csg");
+    assert(!rendered.at("diagnostics").get<std::string>().contains("WARNING:"));
+
     bool rejected_existing_output = false;
     try {
       (void)scadagent::render(executable, source, directory / "render.svg");

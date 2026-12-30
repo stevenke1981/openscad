@@ -1,4 +1,9 @@
 #include "agent.h"
+#include "vendor/vendor.h"
+#include "rules/rules.h"
+#include "schematic/schematic.h"
+#include "waveform/waveform.h"
+#include <utility>
 #include "footprints/footprints.h"
 #include "spice/spice.h"
 #include "models/models.h"
@@ -153,10 +158,14 @@ Json Session::call(const std::string& name, const Json& args)
              {"openscad-agent doctor", "openscad-agent pcb --input divider.json --output board.scad",
               "openscad-agent simulate --input divider.json", "openscad-agent models",
               "openscad-agent footprints", "openscad-agent spice --input diode.cir",
-              "openscad-agent bom --input assembly.json --output parts.csv"}},
+              "openscad-agent bom --input assembly.json --output parts.csv", "openscad-agent vendors",
+              "openscad-agent erc --input assembly.json", "openscad-agent drc --input multilayer.json",
+              "openscad-agent schematic --input assembly.json --output divider.svg",
+              "openscad-agent waveform --input ac.json --output bode.html"}},
             {"limits",
-             "Trusted single-writer workspace. Single top copper layer. simulate uses R/C/I/V. spice "
-             "uses ngspice operating points or transient analysis with R/C/L/I/V/D/Q/M/X and fixed "
+             "Trusted single-writer workspace. One top layer or 2/4/6/8 copper layers. simulate uses "
+             "R/C/I/V. spice "
+             "uses ngspice op/tran/ac/dc with R/C/L/I/V/D/Q/M/X and checked "
              "models. Physical pinMap is one-based."},
             {"tools", definitions}};
   if (name == "state") return state();
@@ -190,15 +199,18 @@ Json Session::call(const std::string& name, const Json& args)
     }
     const auto modelCount = models(Json::object()).at("models").size();
     const auto packageCount = footprints(Json::object()).at("footprints").size();
-    return {{"ok", passed && modelCount && packageCount &&
+    const auto modules = diagnoseElectronics();
+    return {{"ok", passed && modelCount && packageCount && modules.at("ok").get<bool>() &&
                      (!args.value("requireSpice", false) || sp.at("ok").get<bool>())},
             {"ngspice", sp},
+            {"electronics", modules},
             {"models", modelCount},
             {"footprints", packageCount},
             {"geometry", geometryBackend()},
             {"renderer", status},
             {"workspace", "existing directory"},
             {"simulation", {"DC", "RC transient"}},
+            {"spiceAnalyses", {"op", "tran", "ac", "dc"}},
             {"protocol", "MCP stdio"}};
   }
   const auto changed = [&](const std::string& file) {
@@ -213,6 +225,47 @@ Json Session::call(const std::string& name, const Json& args)
     changed(file);
     return file;
   };
+  if (name == "vendors") {
+    if (!args.contains("card")) return vendorModels(args);
+    if (args.size() != 1) throw std::invalid_argument("Provide only card for a local model");
+    return {{"model", parseVendor(args.at("card").get<std::string>())}, {"scope", "local input only"}};
+  }
+  if (name == "erc") return erc(args);
+  if (name == "drc") {
+    auto checked = args;
+    if (!checked.contains("rules")) checked["rules"] = Json::object();
+    auto report = pcb(checked);
+    report.erase("scad");
+    report.erase("expanded");
+    return report;
+  }
+  const auto document = [&](Json result, const char *field, const char *extension) {
+    if (args.contains("output")) {
+      result["output"] = save(extension, result.at(field).get_ref<const std::string&>());
+      result.erase(field);
+    }
+    return result;
+  };
+  if (name == "schematic") {
+    auto result = schematic(args);
+    result["erc"] = erc(args);
+    return document(std::move(result), "svg", ".svg");
+  }
+  if (name == "waveform") {
+    Json plot = args;
+    plot.erase("output");
+    if (!plot.contains("samples")) {
+      auto circuit = plot;
+      circuit.erase("signals");
+      circuit.erase("title");
+      plot = call("spice", circuit);
+      for (const auto *field : {"signals", "title"})
+        if (args.contains(field)) plot[field] = args.at(field);
+    } else if (plot.contains("components") || plot.contains("netlist")) {
+      throw std::invalid_argument("Pass samples or a circuit, not both");
+    }
+    return document(waveform(plot), "html", ".html");
+  }
   if (name == "models") return models(args);
   if (name == "footprints") return footprints(args);
   if (name == "bom") {
@@ -224,9 +277,11 @@ Json Session::call(const std::string& name, const Json& args)
   }
   const bool hasBoard = args.contains("width") || args.contains("height") || args.contains("pads") ||
                         args.contains("traces") || args.contains("placements") ||
-                        args.contains("thickness") || args.contains("clearance");
+                        args.contains("thickness") || args.contains("clearance") ||
+                        args.contains("layers") || args.contains("vias") || args.contains("planes") ||
+                        args.contains("rules");
   if (name == "spice" || name == "netlist") {
-    if (args.contains("netlist") && args.size() != (args.contains("output") ? 2uz : 1uz))
+    if (args.contains("netlist") && args.size() != 1uz + args.count("output") + args.count("title"))
       throw std::invalid_argument("Use either a SPICE netlist or structured circuit fields");
     if (hasBoard) {
       const auto board = pcb(args);
@@ -236,7 +291,7 @@ Json Session::call(const std::string& name, const Json& args)
     Json circuit = Json::object();
     if (args.contains("netlist")) circuit = importSpice(args.at("netlist").get<std::string>());
     else
-      for (const auto *field : {"components", "step", "steps", "uic"})
+      for (const auto *field : {"components", "step", "steps", "uic", "sweep"})
         if (args.contains(field)) circuit[field] = args.at(field);
     if (name == "netlist") {
       auto result = netlist(circuit);
@@ -248,17 +303,34 @@ Json Session::call(const std::string& name, const Json& args)
     result["boardChecked"] = hasBoard;
     return result;
   }
+  if (name == "simulate") {
+    for (const auto& part : args.at("components"))
+      for (const auto *key : {"ac", "waveform", "phase", "model", "modelCard"})
+        if (part.contains(key))
+          throw std::invalid_argument("Use spice for source waveforms or device models");
+  }
   if (name == "simulate" || name == "pcb" || name == "fabricate") {
     if (name == "simulate" && !hasBoard) return simulate(args);
     if (name == "fabricate") {
       Json files = fabricate(args);
       if (!args.contains("output")) return files;
       const auto base = filename(args.at("output"), "");
-      const std::vector<std::string> names{base + ".gtl", base + ".gko", base + ".drl"};
+      std::vector<std::string> names;
       const Staging stage(root);
-      stage.write(names[0], files.at("copper"));
-      stage.write(names[1], files.at("outline"));
-      stage.write(names[2], files.at("drill"));
+      const auto publish = [&](const std::string& suffix, const Json& bytes) {
+        names.push_back(base + suffix);
+        stage.write(names.back(), bytes.get_ref<const std::string&>());
+      };
+      if (files.contains("copperLayers")) {
+        const auto& layers = files.at("copperLayers");
+        for (std::size_t i = 0; i < layers.size(); ++i) {
+          const std::string suffix =
+            i == 0 ? ".gtl" : (i + 1 == layers.size() ? ".gbl" : ".g" + std::to_string(i + 1));
+          publish(suffix, layers.at(i));
+        }
+      } else publish(".gtl", files.at("copper"));
+      publish(".gko", files.at("outline"));
+      publish(".drl", files.at("drill"));
       stage.publish(names);
       changed(names.front());
       return {{"files", names}};

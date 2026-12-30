@@ -5,6 +5,8 @@ description: Create PCB geometry and run board simulation or fabrication output 
 
 # OpenSCAD PCB and Simulation
 
+For a 2, 4, 6 or 8 layer board, use the [multilayer workflow](../../P1.md). Run `erc` and `drc` before `fabricate`.
+
 Use the `pcb`, `simulate`, and `fabricate` commands exposed by `openscad-agent` (or matching MCP tools). Read the control skill first when the CLI, MCP server, build, or executable is not ready. Keep design inputs explicit and review the generated files before presenting them.
 
 ## Prerequisites

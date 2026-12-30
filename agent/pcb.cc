@@ -1,6 +1,8 @@
 #include "agent.h"
 #include "footprints/footprints.h"
 #include "models/models.h"
+#include "multilayer/multilayer.h"
+#include "rules/rules.h"
 #include <cstddef>
 #include <ios>
 #include <utility>
@@ -268,13 +270,31 @@ Json pcb(const Json& input)
 {
   const auto assembly = input.contains("placements") ? place(input) : Json::object();
   const auto& args = assembly.empty() ? input : assembly.at("board");
-  auto result = layout(args);
+  if (!args.contains("layers")) {
+    if (args.contains("planes") || args.contains("vias"))
+      throw std::invalid_argument("Specify layers for vias or planes");
+    for (const auto *group : {"pads", "traces"})
+      if (args.contains(group))
+        for (const auto& item : args.at(group))
+          if (item.contains("layer") && (!item.at("layer").is_number_integer() || item.at("layer") != 1))
+            throw std::invalid_argument("Specify layers for non-top copper");
+  }
+  auto result = args.contains("layers") ? multilayer(args) : layout(args);
+  if (args.contains("rules") || args.contains("layers")) {
+    const auto report = designRules(args);
+    result["rules"] = report.at("rules");
+    for (const auto& item : report.at("violations")) result.at("violations").push_back(item);
+    result["valid"] = result.at("violations").empty();
+  }
   if (!assembly.empty()) {
     auto& violations = result.at("violations");
     for (const auto& violation : assembly.at("violations")) violations.push_back(violation);
     result["valid"] = violations.empty();
-    result.at("scad").get_ref<std::string&>().append("\n").append(
-      assembly.at("bodies").get_ref<const std::string&>());
+    auto& scad = result.at("scad").get_ref<std::string&>();
+    scad += '\n';
+    if (args.contains("layers")) scad += "translate([0,0,layers*explode_layers]) {\n";
+    scad += assembly.at("bodies").get_ref<const std::string&>();
+    if (args.contains("layers")) scad += "\n}\n";
     result["bom"] = assembly.at("bom");
     result["expanded"] = args;
   }

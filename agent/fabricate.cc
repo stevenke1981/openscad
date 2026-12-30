@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "multilayer/factory.h"
 #include <cstddef>
 #include <ios>
 
@@ -59,6 +60,7 @@ Json fabricate(const Json& input)
   if (!board.at("valid").get<bool>())
     throw std::invalid_argument("PCB validation failed: " + board.at("violations").front().dump());
   const auto& args = board.contains("expanded") ? board.at("expanded") : input;
+  if (args.contains("layers")) return multilayerFiles(args);
   const double width = number(args, "width");
   const double height = number(args, "height");
   if (width <= 0.0 || height <= 0.0) throw std::invalid_argument("board dimensions must be positive");

@@ -27,7 +27,9 @@ Json Session::tools() const
   };
   const auto empty = object(Json::object());
   add("help", "Discover commands, input schemas and examples.", empty);
-  add("doctor", "Probe OpenSCAD, catalogs and ngspice. Enable requireSpice for strict readiness.",
+  add("doctor",
+      "Probe OpenSCAD, electronics modules, catalogs and ngspice. Enable requireSpice for strict "
+      "readiness.",
       object({{"requireSpice", {{"type", "boolean"}}}}));
   add("state", "Read the session revision and last published file.", empty);
   const Json text{{"type", "string"}};
@@ -90,6 +92,29 @@ Json Session::tools() const
              {"components", list(component)},
              {"step", number},
              {"steps", {{"type", "integer"}}}};
+  const Json layer{{"type", "integer"}, {"minimum", 1}, {"maximum", 8}};
+  const auto via =
+    object({{"net", text}, {"x", number}, {"y", number}, {"diameter", number}, {"drill", number}},
+           {"net", "x", "y", "diameter", "drill"});
+  const auto plane =
+    object({{"net", text}, {"layer", layer}, {"clearance", number}}, {"net", "layer", "clearance"});
+  props["pads"]["items"]["properties"]["layer"] = layer;
+  props["traces"]["items"]["properties"]["layer"] = layer;
+  props["layers"] = {{"type", "integer"},
+                     {"enum", {2, 4, 6, 8}},
+                     {"description", "Even layer count, top is 1. Omit for a single layer."}};
+  props["vias"] = list(via);
+  props["planes"] = list(plane);
+  props["rules"] = object({{"minTrace", number},
+                           {"minDrill", number},
+                           {"minVia", number},
+                           {"minHoleGap", number},
+                           {"minAnnular", number},
+                           {"minEdge", number}});
+  add("vendors",
+      "Browse traceable device models by id or manufacturer. Supply only card to check a local .model "
+      "line.",
+      object({{"id", text}, {"manufacturer", text}, {"card", text}}));
   add("models", "List generic SPICE models. Optional filter D, Q, M or X.", object({{"type", text}}));
   add("footprints", "List package dimensions and pad offsets in mm. Optionally select a footprint id.",
       object({{"id", text}}));
@@ -99,23 +124,77 @@ Json Session::tools() const
   item["required"] = {"type", "name", "a", "b", "value"};
   add("simulate", "Internal DC or transient R/C/I/V solver. Set step in seconds and steps together.",
       object(linear, {"components"}));
+
+  auto& fields = props["components"]["items"]["properties"];
+  fields["modelCard"] = {{"type", "string"},
+                         {"description", "Local numeric .model card. The id must match model."}};
+  fields["ac"] = number;
+  fields["phase"] = number;
+  fields["waveform"] = object({{"type", {{"type", "string"}, {"enum", {"pulse", "sin"}}}},
+                               {"low", number},
+                               {"high", number},
+                               {"delay", number},
+                               {"rise", number},
+                               {"fall", number},
+                               {"width", number},
+                               {"period", number},
+                               {"offset", number},
+                               {"amplitude", number},
+                               {"frequency", number},
+                               {"damping", number},
+                               {"phase", number}},
+                              {"type"});
+  props["sweep"] = object({{"type", {{"type", "string"}, {"enum", {"ac", "dc"}}}},
+                           {"scale", {{"type", "string"}, {"enum", {"dec", "oct", "lin"}}}},
+                           {"points", {{"type", "integer"}}},
+                           {"source", text},
+                           {"start", number},
+                           {"stop", number},
+                           {"step", number}},
+                          {"type", "start", "stop"});
   props["uic"] = {{"type", "boolean"},
                   {"description", "Use initial conditions for SPICE transient (default true)"}};
+  props["symbols"] = list(object({{"name", text},
+                                  {"x", number},
+                                  {"y", number},
+                                  {"rotation", {{"type", "integer"}, {"enum", {0, 90, 180, 270}}}}},
+                                 {"name", "x", "y"}));
+  props["title"] = text;
+  auto drawing = props;
+  drawing["output"] = {{"type", "string"}, {"description", "New .svg filename"}};
+  add("schematic",
+      "Draw circuit symbols and net labels in SVG. Supply components and optional symbol layout.",
+      object(drawing, {"components"}));
+  add("erc", "Check electrical topology, names, ground returns and source conflicts.",
+      object(props, {"components"}));
+  add("drc", "Check routing, connectivity, placement and manufacturing limits in mm.",
+      object(props, {"width", "height"}));
   auto circuit = props;
   circuit["netlist"] = {{"type", "string"},
                         {"description", "Restricted SPICE deck instead of components"}};
-  add(
-    "spice",
-    "Run ngspice on a validated netlist or component circuit. Returns real values and adaptive samples.",
-    object(circuit));
+  add("spice", "Run ngspice .op, .tran, .ac or .dc. V/I accept ac, phase or a pulse/sin waveform.",
+      object(circuit));
+  auto plot = circuit;
+  plot["signals"] = list(text);
+  plot["output"] = {{"type", "string"}, {"description", "New offline .html filename"}};
+  plot["samples"] = list(Json{{"type", "object"}});
+  for (const auto *key : {"analysis", "backend", "diagnostics"}) plot[key] = text;
+  plot["boardChecked"] = {{"type", "boolean"}};
+  for (const auto *key : {"voltages", "currents", "summary", "nodes", "axis", "metadata"})
+    plot[key] = Json::object();
+  add("waveform",
+      "View AC Bode, DC or transient samples in interactive offline HTML. Pass a circuit or a spice "
+      "result. Signals use v(out) or i(v1).",
+      object(plot));
   circuit["output"] = {{"type", "string"}, {"description", "New .cir filename"}};
-  add("netlist", "Generate or normalize a restricted .op or .tran SPICE deck, optionally saving it.",
+  add("netlist",
+      "Generate or normalize a restricted .op, .tran, .ac or .dc SPICE deck, optionally saving it.",
       object(circuit));
   props["output"] = {{"type", "string"}, {"description", "Optional new .csv filename"}};
   add("bom", "Return a bill of materials from placements. Optionally write a CSV.",
       object(props, {"width", "height", "placements"}));
   props["output"] = path;
-  add("pcb", "Check a single-layer board in mm. Generate SCAD with optional placed 3D parts.",
+  add("pcb", "Check a 1, 2, 4, 6 or 8 layer board in mm. Generate SCAD with optional placed 3D parts.",
       object(props, {"width", "height"}));
   props["output"] = {{"type", "string"}, {"description", "Optional filename stem without extension"}};
   add("fabricate",

@@ -19,6 +19,7 @@ using Point = std::array<double, 2>;
 
 double segmentDistance(Point a, Point b, Point c, Point d);
 std::string_view geometryBackend();
+Json diagnoseElectronics();
 Json pcb(const Json& args);
 Json fabricate(const Json& args);
 Json simulate(const Json& args);

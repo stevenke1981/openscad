@@ -1,0 +1,4 @@
+#pragma once
+namespace scadagent {
+inline constexpr char viewerTemplate[]=R"SCAD_VIEW(@VIEWER_HTML@)SCAD_VIEW";
+} // namespace scadagent

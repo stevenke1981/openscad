@@ -5,6 +5,8 @@ description: Inspect fixed electronic device models for OpenSCAD agent circuit a
 
 # OpenSCAD Simulation Models
 
+Use `vendors` for five datasheet-based approximations or to validate a local numeric D/Q/M card. See [model selection](../../P1.md).
+
 Query `models` before using fixed-model devices in a normalized netlist or ngspice run. It accepts `{}` or an optional type filter. The response is an object containing a `models` array of `{name,type,definition}` entries; matching is case-insensitive and returned model names are canonical.
 
 ```powershell

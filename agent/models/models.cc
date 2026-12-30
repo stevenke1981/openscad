@@ -1,6 +1,7 @@
 #include "agent.h"
 #include <ios>
 #include "models.h"
+#include "vendor/vendor.h"
 
 #include <cmath>
 #include <iomanip>
@@ -72,12 +73,23 @@ double required_value(const Json& component)
   return value;
 }
 
-Model find_model(const std::string& name)
+Json resolveModel(const Json& component)
 {
-  const std::string canonical = upper_ascii(name);
-  for (const Model& model : kModels)
-    if (canonical == model.name) return model;
-  throw std::invalid_argument("unknown model '" + name + "'");
+  const auto canonical = upper_ascii(required_string(component, "model"));
+  for (const Model& model : kModels) {
+    if (canonical != model.name) continue;
+    if (component.contains("modelCard"))
+      throw std::invalid_argument("Cannot override built-in " + canonical);
+    return {{"name", model.name}, {"type", model.type}, {"definition", model.definition}};
+  }
+  if (!component.contains("modelCard")) return vendorModel(canonical);
+  const auto catalog = vendorModels(Json::object());
+  for (const auto& entry : catalog.at("models"))
+    if (entry.at("name") == canonical)
+      throw std::invalid_argument("Cannot override catalog model " + canonical);
+  auto parsed = parseVendor(component.at("modelCard").get<std::string>());
+  if (parsed.at("name") != canonical) throw std::invalid_argument("modelCard name must match model");
+  return parsed;
 }
 
 std::string format_number(double value)
@@ -133,13 +145,14 @@ Json device(const Json& component)
   }
   std::string definition;
   if (type == "D" || type == "Q" || type == "M" || type == "X") {
-    const Model model = find_model(required_string(component, "model"));
-    if (model.type != type)
-      throw std::invalid_argument(name + ": model " + model.name + " does not match type " + type);
+    const auto model = resolveModel(component);
+    const auto id = model.at("name").get<std::string>();
+    if (model.at("type") != type)
+      throw std::invalid_argument(name + ": model " + id + " does not match type " + type);
     line += ' ';
-    line += model.name;
+    line += id;
     if (type == "M") line += " L=10u W=10u";
-    definition = model.definition;
+    definition = model.at("definition").get<std::string>();
   } else {
     const double value = required_value(component);
     const bool source = type == "V" || type == "I";
@@ -156,8 +169,9 @@ Json device(const Json& component)
       if (!pad.is_number_integer() || pad < 1 || pad > 512)
         throw std::invalid_argument(name + ": invalid pinMap number");
   }
-  // name, type, value or model, each terminal, and optional pinMap are exhaustive.
-  if (component.size() != 3 + pins.size() + component.count("pinMap"))
+  // name, type, value or model, each terminal, and optional pinMap and modelCard are exhaustive.
+  if (component.size() != 3 + pins.size() + component.count("pinMap") +
+                            (definition.empty() ? 0uz : component.count("modelCard")))
     throw std::invalid_argument(
       name + ": unexpected device fields. Use only the supported terminals and value or fixed model");
 
