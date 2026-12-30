@@ -2,7 +2,7 @@
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The module has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
 
-See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
+Start with the [assembly and SPICE walkthrough](P0.md), [model catalog](skills/openscad-models/SKILL.md), [footprint guide](skills/openscad-footprints/SKILL.md) and [SPICE skill](skills/openscad-spice/SKILL.md). See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
 
 ## Build requirements
 
@@ -10,7 +10,8 @@ See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/op
 - A compiler with C++23 support
 - nlohmann JSON headers (`json.hpp` or `nlohmann/json.hpp`)
 - OpenSCAD executable for render workflows
-- Optional: `OCCT23Geometry` CMake package for the OCCT-backed geometry backend
+- Optional [ngspice](https://ngspice.sourceforge.io/download.html) console executable for `spice` and solver tests
+- Optional `OCCT23Geometry` CMake package for the OCCT-backed geometry backend
 
 Set `OPENSCAD_BIN` to an absolute OpenSCAD executable for integration testing. From the repository root run
 
@@ -23,20 +24,20 @@ cmake --build build/agent
 
 Enable the optional backend by adding `-DOPENSCAD_AGENT_OCCT23=ON -DCMAKE_PREFIX_PATH="$env:OCCT23GEOMETRY_PREFIX"`. For segment interior projections it evaluates degree-one curves. Native distance calculations handle endpoints, crossings and fallback. Both builds use the same board format.
 
-With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and both skills.
+With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all five skills.
 
 ## CLI
 
 ```text
-openscad-agent [--root DIR] [--openscad EXE] COMMAND [--input FILE|-] [--output NAME]
-openscad-agent [--root DIR] [--openscad EXE] COMMAND JSON
+openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [--input FILE|-] [--output NAME]
+openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND JSON
 ```
 
-The root must already exist. The commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `pcb`, `simulate`, and `fabricate`.
+The root must already exist. The commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `pcb`, `simulate`, `fabricate`, `models`, `footprints`, `bom`, `netlist` and `spice`.
 
 `--input` reads a JSON payload from a file or stdin (`-`). A trusted input file may be outside the configured root. `--output` adds an `output` field to the JSON payload. Check `help` for the payload schema and accepted options for the built version.
 
-OpenSCAD executable lookup order is `--openscad`, `OPENSCAD_BIN`, then `PATH`. `doctor` exits with status `2` if the executable is missing or a temporary cube export to CSG fails. Other command errors use status `1`. The `pcb` command uses status `3` when a preview without output reports violations. Use explicit paths where reproducibility matters.
+OpenSCAD executable lookup order is `--openscad`, `OPENSCAD_BIN`, then `PATH`. `doctor` exits with status `2` if the executable is missing or a temporary cube export to CSG fails. For SPICE, run `doctor '{"requireSpice":true}'` to require a successful ngspice 1 V probe as well. By default inspect `ngspice.ok` separately. Set `NGSPICE_BIN` or pass `--ngspice` for the console executable. Other command errors use status `1`. The `pcb` command uses status `3` when a preview without output reports violations. Use explicit paths where reproducibility matters.
 
 ## MCP server
 
@@ -66,7 +67,7 @@ The MCP server also provides the `openscad://session` resource for current sessi
 - `update` accepts `{ "path": "part.scad", "scad": "sphere(5);", "expected": "cube(10);" }`. `expected` must exactly match the existing SCAD text.
 - `render` accepts `{ "path": "part.scad", "output": "part.stl" }`. Supported extensions are `.png`, `.svg`, `.echo`, `.csg`, `.dxf`, and `.stl`.
 - `pcb` consumes a board JSON payload and can produce a SCAD file with an `output` name. Preview it without `output` first. The result includes `valid` and `violations`, and a requested output is refused when violations exist. The supported board checks cover bounds, clearance, and same-net connectivity.
-- `simulate` accepts an RC circuit payload such as [`examples/rc.json`](examples/rc.json). Each component has `name`, `type` (`R`, `C`, `I`, or `V`), terminals `a` and `b` (use node `"0"` for ground), and numeric `value`. `step` and `steps` can request transient samples together. A combined PCB and circuit payload must include pads named `<component>.1` and `<component>.2` on nets `a` and `b` for every component, including voltage sources.
+- `simulate` accepts an RC circuit payload such as [`examples/rc.json`](examples/rc.json). Each component has `name`, `type` (`R`, `C`, `I`, or `V`), terminals `a` and `b` (use node `"0"` for ground), and numeric `value`. `step` and `steps` can request transient samples together. A combined PCB and circuit payload by default uses explicit or generated pads named `<component>.1` and `<component>.2` on nets `a` and `b` for every component, including voltage sources.
 - `fabricate` consumes a board payload and a basename, then creates files including `.gtl`, `.gko`, and `.drl`.
 
 Example board payload (coordinates and dimensions are in millimeters):
@@ -122,6 +123,6 @@ Set `-DOPENSCAD_TEST_EXECUTABLE=/absolute/path/to/openscad` at configure time fo
 
 ## Electrical scope
 
-DC treats capacitors as open circuits. Transient simulation uses backward Euler with zero initial capacitor voltage and constant sources. Currents are positive from a to b. Enter resistance in ohms, capacitance in farads, current in amperes, voltage in volts and step in seconds. The sample divider should produce 2.5 V at MID. A board simulation checks the declared pin mapping and copper connectivity before solving the ideal netlist. The solver has no nonlinear device models, inductors, SPICE import, AC sweep, parasitic extraction or thermal analysis.
+DC treats capacitors as open circuits. Transient simulation uses backward Euler with zero initial capacitor voltage and constant sources. Currents are positive from a to b. Enter resistance in ohms, capacitance in farads, current in amperes, voltage in volts and step in seconds. The sample divider should produce 2.5 V at MID. A board simulation checks the declared pin mapping and copper connectivity before solving the ideal netlist. Use the [SPICE module](P0.md) for nonlinear device models, inductors and restricted deck import. Neither backend supports AC sweeps, parasitic extraction or thermal analysis.
 
-The preview shows the bare board, pads, traces and holes. Component bodies, footprint libraries and assembly drawings are outside this model. The board has one top copper layer (0.035 mm). Fabrication returns top copper, rectangular outline and drill data. It omits solder mask, silkscreen and plating instructions. Gerber uses metric 4.6 coordinates and drilled pad positions and drill sizes must fit a 0.0001 mm grid. Review the files in a CAM viewer and apply the intended manufacturer rules before use.
+The preview shows the board, pads, traces and holes. Optional `placements` add catalog footprints and approximate component bodies. The board has one top copper layer (0.035 mm). Fabrication returns top copper, rectangular outline and drill data. It omits solder mask, silkscreen and plating instructions. Gerber uses metric 4.6 coordinates and drilled pad positions and drill sizes must fit a 0.0001 mm grid. Review the files in a CAM viewer and apply the intended manufacturer rules before use.

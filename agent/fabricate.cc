@@ -53,11 +53,12 @@ struct Drill {
 
 }  // namespace
 
-Json fabricate(const Json& args)
+Json fabricate(const Json& input)
 {
-  const auto board = pcb(args);
+  const auto board = pcb(input);
   if (!board.at("valid").get<bool>())
     throw std::invalid_argument("PCB validation failed: " + board.at("violations").front().dump());
+  const auto& args = board.contains("expanded") ? board.at("expanded") : input;
   const double width = number(args, "width");
   const double height = number(args, "height");
   if (width <= 0.0 || height <= 0.0) throw std::invalid_argument("board dimensions must be positive");

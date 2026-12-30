@@ -1,0 +1,21 @@
+{
+  "width": 48,
+  "height": 36,
+  "thickness": 1.6,
+  "clearance": 0.4,
+  "placements": [
+    { "name": "V1", "footprint": "HEADER_2", "x": 5, "y": 15, "rotation": 0, "nets": ["vin", "0"], "value": "5 V" },
+    { "name": "R1", "footprint": "AXIAL_10", "x": 17, "y": 15, "rotation": 0, "nets": ["vin", "mid"], "value": "1 kΩ" },
+    { "name": "R2", "footprint": "AXIAL_10", "x": 32, "y": 15, "rotation": 0, "nets": ["mid", "0"], "value": "1 kΩ" }
+  ],
+  "traces": [
+    { "net": "vin", "width": 0.6, "points": [[3.73, 15], [3.73, 10], [12, 10], [12, 15]] },
+    { "net": "mid", "width": 0.6, "points": [[22, 15], [27, 15]] },
+    { "net": "0", "width": 0.6, "points": [[37, 15], [37, 29], [6.27, 29], [6.27, 15]] }
+  ],
+  "components": [
+    { "name": "V1", "type": "V", "a": "vin", "b": "0", "value": 5 },
+    { "name": "R1", "type": "R", "a": "vin", "b": "mid", "value": 1000 },
+    { "name": "R2", "type": "R", "a": "mid", "b": "0", "value": 1000 }
+  ]
+}

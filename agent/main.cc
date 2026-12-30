@@ -11,32 +11,31 @@
 
 namespace scadagent {
 namespace {
-Json parseInput(std::istream& input)
+Json parseInput(std::istream& input, bool deck = false)
 {
   std::string bytes;
   char ch;
   while (input.get(ch)) {
-    if (bytes.size() >= 1024uz * 1024) throw std::invalid_argument("JSON payload exceeds 1 MiB");
+    if (bytes.size() >= 1024uz * 1024) throw std::invalid_argument("Input exceeds 1 MiB");
     bytes.push_back(ch);
   }
   if (input.bad()) throw std::runtime_error("Failed to read input");
+  if (deck) return {{"netlist", bytes}};
   return Json::parse(bytes, [](int depth, Json::parse_event_t, Json&) {
     if (depth > 64) throw std::invalid_argument("JSON nesting exceeds 64 levels");
     return true;
   });
 }
 
-fs::path findRenderer()
+fs::path program(const char *variable, const std::string& name)
 {
-  if (const char *env = std::getenv("OPENSCAD_BIN"); env && *env) return env;
+  if (const char *env = std::getenv(variable); env && *env) return env;
   const auto *path = std::getenv("PATH");
   if (!path) return {};
 #ifdef _WIN32
   constexpr char separator = ';';
-  constexpr auto name = "openscad.exe";
 #else
   constexpr char separator = ':';
-  constexpr auto name = "openscad";
 #endif
   std::istringstream paths(path);
   std::string base;
@@ -51,7 +50,13 @@ fs::path findRenderer()
 int run(int argc, char **argv)
 {
   fs::path root = fs::current_path();
-  fs::path renderer = findRenderer();
+#ifdef _WIN32
+  fs::path renderer = program("OPENSCAD_BIN", "openscad.exe");
+  fs::path ngspice = program("NGSPICE_BIN", "ngspice_con.exe");
+#else
+  fs::path renderer = program("OPENSCAD_BIN", "openscad");
+  fs::path ngspice = program("NGSPICE_BIN", "ngspice");
+#endif
   std::string command;
   std::string output;
   Json args = Json::object();
@@ -64,6 +69,7 @@ int run(int argc, char **argv)
     };
     if (arg == "--root") root = next();
     else if (arg == "--openscad") renderer = next();
+    else if (arg == "--ngspice") ngspice = next();
     else if (arg == "--output") output = next();
     else if (arg == "--input") {
       if (supplied) throw std::invalid_argument("Only one JSON payload is allowed");
@@ -73,7 +79,8 @@ int run(int argc, char **argv)
       else {
         std::ifstream data(file, std::ios::binary);
         if (!data) throw std::invalid_argument("Cannot open --input file");
-        args = parseInput(data);
+        const auto ext = fs::path(file).extension();
+        args = parseInput(data, ext == ".cir" || ext == ".sp" || ext == ".spice");
       }
     } else if (command.empty()) {
       command = arg == "--help" || arg == "-h" ? "help" : arg;
@@ -84,7 +91,7 @@ int run(int argc, char **argv)
     } else throw std::invalid_argument("Unexpected argument. Run openscad-agent help");
   }
   if (command.empty()) command = "help";
-  Session session(root, renderer);
+  Session session(root, renderer, ngspice);
   if (command == "mcp") {
     if (supplied || !output.empty()) throw std::invalid_argument("mcp requires exclusive use of stdio");
     return serve(std::cin, std::cout, session);

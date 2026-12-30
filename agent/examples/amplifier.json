@@ -1,0 +1,8 @@
+{
+  "components": [
+    { "name": "V1", "type": "V", "a": "INP", "b": "0", "value": 1 },
+    { "name": "RF", "type": "R", "a": "OUT", "b": "INM", "value": 100000 },
+    { "name": "RG", "type": "R", "a": "INM", "b": "0", "value": 100000 },
+    { "name": "U1", "type": "X", "plus": "INP", "minus": "INM", "out": "OUT", "model": "OPAMP" }
+  ]
+}

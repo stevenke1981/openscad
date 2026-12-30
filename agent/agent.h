@@ -27,7 +27,7 @@ Json render(const fs::path& executable, const fs::path& source, const fs::path& 
 class Session
 {
 public:
-  Session(const fs::path& root, const fs::path& executable);
+  Session(const fs::path& root, const fs::path& executable, const fs::path& ngspice = {});
   Json tools() const;
   Json call(const std::string& name, const Json& args);
   Json state() const;
@@ -35,6 +35,7 @@ public:
 private:
   fs::path root;
   fs::path executable;
+  fs::path ngspice;
   std::size_t revision = 0;
   std::string lastFile;
 };

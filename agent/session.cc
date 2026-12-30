@@ -1,4 +1,8 @@
 #include "agent.h"
+#include "footprints/footprints.h"
+#include "spice/spice.h"
+#include "models/models.h"
+#include <string_view>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -17,6 +21,27 @@
 namespace scadagent {
 namespace {
 constexpr std::size_t maxSource = 1024uz * 1024;
+
+std::string bomCsv(const Json& parts)
+{
+  std::string csv = "Reference,Footprint,Value\r\n";
+  for (const auto& part : parts) {
+    for (const auto *key : {"name", "footprint", "value"}) {
+      const auto& text = part.at(key).get_ref<const std::string&>();
+      csv += '"';
+      const auto start = text.find_first_not_of(" \t\r\n");
+      if (start != std::string::npos && std::string_view("+-=@").contains(text[start])) csv += '\'';
+      for (const auto ch : text) {
+        if (ch == '"') csv += '"';
+        csv += ch;
+      }
+      csv += "\",";
+    }
+    csv.back() = '\r';
+    csv += '\n';
+  }
+  return csv;
+}
 
 std::string filename(const Json& value, const std::string& extension)
 {
@@ -91,10 +116,11 @@ struct Staging {
 
 }  // namespace
 
-Session::Session(const fs::path& directory, const fs::path& program)
+Session::Session(const fs::path& directory, const fs::path& program, const fs::path& simulator)
 {
   if (!fs::is_directory(directory)) throw std::invalid_argument("--root must be an existing directory");
   root = fs::canonical(directory);
+  if (!simulator.empty()) ngspice = fs::absolute(simulator);
   if (!program.empty()) executable = fs::absolute(program);
 }
 
@@ -119,17 +145,20 @@ Json Session::call(const std::string& name, const Json& args)
       throw std::invalid_argument("Required field: " + key.get<std::string>());
   }
   if (name == "help")
-    return {
-      {"usage",
-       "openscad-agent [--root DIR] [--openscad EXE] COMMAND [JSON | --input FILE|-] [--output NAME]"},
-      {"mcp", "openscad-agent --root DIR mcp (stdio, openscad://session)"},
-      {"examples",
-       {"openscad-agent doctor", "openscad-agent pcb --input divider.json --output board.scad",
-        "openscad-agent simulate --input divider.json"}},
-      {"limits",
-       "Trusted single-writer workspace. Single top copper layer. Ideal linear R/C/I/V models only. PCB "
-       "pins .1 and .2 map to a and b."},
-      {"tools", definitions}};
+    return {{"usage",
+             "openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [JSON | --input "
+             "FILE|-] [--output NAME]"},
+            {"mcp", "openscad-agent --root DIR mcp (stdio, openscad://session)"},
+            {"examples",
+             {"openscad-agent doctor", "openscad-agent pcb --input divider.json --output board.scad",
+              "openscad-agent simulate --input divider.json", "openscad-agent models",
+              "openscad-agent footprints", "openscad-agent spice --input diode.cir",
+              "openscad-agent bom --input assembly.json --output parts.csv"}},
+            {"limits",
+             "Trusted single-writer workspace. Single top copper layer. simulate uses R/C/I/V. spice "
+             "uses ngspice operating points or transient analysis with R/C/L/I/V/D/Q/M/X and fixed "
+             "models. Physical pinMap is one-based."},
+            {"tools", definitions}};
   if (name == "state") return state();
   std::error_code ec;
   const bool ready = !executable.empty() && fs::is_regular_file(executable, ec);
@@ -147,7 +176,25 @@ Json Session::call(const std::string& name, const Json& args)
         status = e.what();
       }
     }
-    return {{"ok", passed},
+    Json sp{{"ok", false}, {"status", "Set --ngspice or NGSPICE_BIN to the console executable"}};
+    if (!ngspice.empty()) {
+      try {
+        const Staging probe(root);
+        const auto sample =
+          spice(importSpice("probe\nV1 in 0 1\nR1 in 0 1k\n.op\n.end\n"), ngspice, probe.dir);
+        if (sample.at("voltages").at("in") != 1.0) throw std::runtime_error("Expected 1 V from probe");
+        sp = {{"ok", true}, {"status", "1 V operating point verified"}};
+      } catch (const std::exception& e) {
+        sp["status"] = e.what();
+      }
+    }
+    const auto modelCount = models(Json::object()).at("models").size();
+    const auto packageCount = footprints(Json::object()).at("footprints").size();
+    return {{"ok", passed && modelCount && packageCount &&
+                     (!args.value("requireSpice", false) || sp.at("ok").get<bool>())},
+            {"ngspice", sp},
+            {"models", modelCount},
+            {"footprints", packageCount},
             {"geometry", geometryBackend()},
             {"renderer", status},
             {"workspace", "existing directory"},
@@ -158,10 +205,50 @@ Json Session::call(const std::string& name, const Json& args)
     ++revision;
     lastFile = file;
   };
+  const auto save = [&](const std::string& extension, const std::string& bytes) {
+    const auto file = filename(args.at("output"), extension);
+    const Staging stage(root);
+    stage.write(file, bytes);
+    stage.publish({file});
+    changed(file);
+    return file;
+  };
+  if (name == "models") return models(args);
+  if (name == "footprints") return footprints(args);
+  if (name == "bom") {
+    const auto assembly = place(args);
+    if (assembly.at("bom").empty()) throw std::invalid_argument("BOM requires placements");
+    Json result{{"bom", assembly.at("bom")}, {"violations", assembly.at("violations")}};
+    if (args.contains("output")) result["output"] = save(".csv", bomCsv(result.at("bom")));
+    return result;
+  }
+  const bool hasBoard = args.contains("width") || args.contains("height") || args.contains("pads") ||
+                        args.contains("traces") || args.contains("placements") ||
+                        args.contains("thickness") || args.contains("clearance");
+  if (name == "spice" || name == "netlist") {
+    if (args.contains("netlist") && args.size() != (args.contains("output") ? 2uz : 1uz))
+      throw std::invalid_argument("Use either a SPICE netlist or structured circuit fields");
+    if (hasBoard) {
+      const auto board = pcb(args);
+      if (!board.at("valid").get<bool>())
+        throw std::invalid_argument("PCB validation failed: " + board.at("violations").front().dump());
+    }
+    Json circuit = Json::object();
+    if (args.contains("netlist")) circuit = importSpice(args.at("netlist").get<std::string>());
+    else
+      for (const auto *field : {"components", "step", "steps", "uic"})
+        if (args.contains(field)) circuit[field] = args.at(field);
+    if (name == "netlist") {
+      auto result = netlist(circuit);
+      if (args.contains("output")) result["output"] = save(".cir", result.at("netlist"));
+      return result;
+    }
+    const Staging stage(root);
+    auto result = spice(circuit, ngspice, stage.dir);
+    result["boardChecked"] = hasBoard;
+    return result;
+  }
   if (name == "simulate" || name == "pcb" || name == "fabricate") {
-    const bool hasBoard = args.contains("width") || args.contains("height") || args.contains("pads") ||
-                          args.contains("traces") || args.contains("thickness") ||
-                          args.contains("clearance");
     if (name == "simulate" && !hasBoard) return simulate(args);
     if (name == "fabricate") {
       Json files = fabricate(args);

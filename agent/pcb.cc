@@ -1,4 +1,6 @@
 #include "agent.h"
+#include "footprints/footprints.h"
+#include "models/models.h"
 #include <cstddef>
 #include <ios>
 #include <utility>
@@ -262,19 +264,44 @@ Json layout(const Json& args)
 
 }  // namespace
 
-Json pcb(const Json& args)
+Json pcb(const Json& input)
 {
+  const auto assembly = input.contains("placements") ? place(input) : Json::object();
+  const auto& args = assembly.empty() ? input : assembly.at("board");
   auto result = layout(args);
+  if (!assembly.empty()) {
+    auto& violations = result.at("violations");
+    for (const auto& violation : assembly.at("violations")) violations.push_back(violation);
+    result["valid"] = violations.empty();
+    result.at("scad").get_ref<std::string&>().append("\n").append(
+      assembly.at("bodies").get_ref<const std::string&>());
+    result["bom"] = assembly.at("bom");
+    result["expanded"] = args;
+  }
   if (args.contains("components")) {
     std::map<std::string, std::string> nets;
     if (args.contains("pads"))
       for (const auto& pad : args.at("pads"))
         nets.emplace(pad.at("name").get<std::string>(), pad.at("net").get<std::string>());
     if (!args.at("components").is_array()) throw std::invalid_argument("components must be an array");
+    std::set<std::string> references;
     for (const auto& part : args.at("components")) {
-      for (const auto& [terminal, suffix] : {std::pair{"a", ".1"}, std::pair{"b", ".2"}}) {
-        const auto pin = part.at("name").get<std::string>() + suffix;
-        const auto expected = part.at(terminal).get<std::string>();
+      const auto ref = part.at("name").get<std::string>();
+      if (!references.insert(ref).second) throw std::invalid_argument("Duplicate reference: " + ref);
+      // Preserve existing two-terminal board data, including non-SPICE net names.
+      const auto type = part.value("type", std::string{});
+      const Json pins = (type.empty() || type == "R" || type == "C" || type == "I" || type == "V")
+                          ? Json::array({part.at("a"), part.at("b")})
+                          : device(part).at("pins");
+      const auto mapping = part.value("pinMap", Json::array());
+      if (part.contains("pinMap") && (!mapping.is_array() || mapping.size() != pins.size()))
+        throw std::invalid_argument(ref + ": pinMap needs one pad number per terminal");
+      for (std::size_t i = 0; i < pins.size(); ++i) {
+        if (!mapping.empty() && (!mapping[i].is_number_integer() || mapping[i] < 1 || mapping[i] > 512))
+          throw std::invalid_argument(ref + ": invalid pinMap number");
+        const auto pin =
+          ref + "." + std::to_string(mapping.empty() ? i + 1 : mapping[i].get<std::size_t>());
+        const auto expected = pins[i].get<std::string>();
         if (!nets.contains(pin) || nets.at(pin) != expected) {
           result["valid"] = false;
           result["violations"].push_back(

@@ -22,7 +22,7 @@ openscad-agent --root F:/openscad/workspace doctor
 
 ## Example workflow
 
-The board payload is JSON supplied to `pcb`. This board model uses millimeters and supports board `width`, `height`, optional `thickness` (default 1.6) and `clearance` (default 0.2), plus `pads` and `traces` arrays. Pads have unique `name`, `net`, `x`, `y`, `diameter`, and optional `drill`. Traces have `net`, positive `width`, and at least two `[x,y]` points. Preview without an output first. The result reports `valid` and `violations`. An output request is refused when violations exist. For `simulate`, include a `components` array with `name`, `type`, terminals `a` and `b`, and numeric `value`. Each component requires matching pads named `<component>.1` and `<component>.2` on nets `a` and `b`, including voltage sources.
+The board payload is JSON supplied to `pcb`. This board model uses millimeters and supports board `width`, `height`, optional `thickness` (default 1.6) and `clearance` (default 0.2), plus `pads` and `traces` arrays. Pads have unique `name`, `net`, `x`, `y`, `diameter`, and optional `drill`. Traces have `net`, positive `width`, and at least two `[x,y]` points. Preview without an output first. The result reports `valid` and `violations`. An output request is refused when violations exist. For `simulate`, include a `components` array with `name`, `type`, terminals `a` and `b`, and numeric `value`. Use `footprints` to select placements and `bom` to export a parts list. For fixed models, inspect `models` then use `netlist` and `spice`. See the [assembly example](../../examples/assembly.json). By default each two-terminal component requires matching pads named `<component>.1` and `<component>.2` on nets `a` and `b`, including voltage sources.
 
 ```json
 {

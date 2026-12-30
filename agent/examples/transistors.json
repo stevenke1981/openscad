@@ -1,0 +1,16 @@
+{
+  "components": [
+    {"name": "V1", "type": "V", "a": "vin", "b": "0", "value": 5},
+    {"name": "L1", "type": "L", "a": "vin", "b": "vcc", "value": 0.001},
+    {"name": "R1", "type": "R", "a": "vcc", "b": "npn_out", "value": 1000},
+    {"name": "RB1", "type": "R", "a": "vcc", "b": "b1", "value": 10000},
+    {"name": "Q1", "type": "Q", "model": "NPN", "c": "npn_out", "b": "b1", "e": "0"},
+    {"name": "R2", "type": "R", "a": "0", "b": "pnp_out", "value": 1000},
+    {"name": "RB2", "type": "R", "a": "0", "b": "b2", "value": 10000},
+    {"name": "Q2", "type": "Q", "model": "PNP", "c": "pnp_out", "b": "b2", "e": "vcc"},
+    {"name": "R3", "type": "R", "a": "vcc", "b": "nmos_out", "value": 1000},
+    {"name": "M3", "type": "M", "model": "NMOS", "d": "nmos_out", "g": "vcc", "s": "0", "bulk": "0"},
+    {"name": "R4", "type": "R", "a": "0", "b": "pmos_out", "value": 1000},
+    {"name": "M4", "type": "M", "model": "PMOS", "d": "pmos_out", "g": "0", "s": "vcc", "bulk": "vcc"}
+  ]
+}
