@@ -1,0 +1,48 @@
+{
+  "action": "inspect",
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "motion-demo",
+    "revision": 0,
+    "units": { "length": "mm", "angle": "deg", "electrical": "SI" },
+    "events": [],
+    "origin": {
+      "sheets": [{ "id": "main" }],
+      "parts": [],
+      "junctions": [],
+      "wires": [],
+      "board": {
+        "width": 20,
+        "height": 20,
+        "layers": 2,
+        "placements": [],
+        "vias": [],
+        "traces": [],
+        "planes": []
+      }
+    }
+  },
+  "layers": [
+    { "name": "bottom-mask", "kind": "soldermask", "material": "LPI", "thicknessMm": 0.01 },
+    { "name": "L2", "kind": "copper", "material": "copper", "thicknessMm": 0.035 },
+    { "name": "core", "kind": "dielectric", "material": "FR4", "thicknessMm": 1.6 },
+    { "name": "L1", "kind": "copper", "material": "copper", "thicknessMm": 0.035 },
+    { "name": "top-mask", "kind": "soldermask", "material": "LPI", "thicknessMm": 0.01 }
+  ],
+  "parts": [
+    {
+      "id": "lid",
+      "box": [8, 8, 2],
+      "transform": { "x": 30, "y": 10, "z": 8 }
+    }
+  ],
+  "motion": {
+    "partId": "lid",
+    "subdivisions": 8,
+    "toleranceMm": 0.1,
+    "samples": [
+      { "id": "away", "transform": { "x": 30, "y": 10, "z": 8, "rotationZ": 0 } },
+      { "id": "above-board", "transform": { "x": 10, "y": 10, "z": 4, "rotationZ": 90 } }
+    ]
+  }
+}

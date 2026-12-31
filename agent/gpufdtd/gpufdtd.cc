@@ -1,5 +1,6 @@
 #include "gpufdtd.h"
 #include "../fdtd/fdtd.h"
+#include "../absorber/absorber.h"
 #include "agent.h"
 
 #include <algorithm>
@@ -244,9 +245,11 @@ Json gpufdtd(const Json& input)
     Json cpu = input;
     cpu.erase("backend");
     cpu.erase("action");
+    cpu.erase("deviceIndex");
     auto r = fdtd(cpu);
     r["backend"] = "cpu";
     r["device"] = "CPU";
+    r["deviceIndex"] = nullptr;
     return r;
   };
   if (action == "run" && backend == "cpu") return run_cpu();
@@ -272,6 +275,17 @@ Json gpufdtd(const Json& input)
       throw std::runtime_error("No double-precision OpenCL GPU device is available");
     return run_cpu();
   }
+  std::size_t deviceIndex = 0;
+  if (input.contains("deviceIndex")) {
+    const Json& value = input.at("deviceIndex");
+    if ((!value.is_number_integer() && !value.is_number_unsigned()) || value.get<long long>() < 0)
+      throw std::invalid_argument("deviceIndex must be a nonnegative integer");
+    deviceIndex = value.get<std::size_t>();
+  }
+  if (deviceIndex >= devices.size())
+    throw std::invalid_argument("deviceIndex is outside the OpenCL device list");
+  rt.dev = devices[deviceIndex].first;
+  rt.name = devices[deviceIndex].second;
   if (!rt.dev) throw std::runtime_error("No OpenCL GPU device selected");
   const Json& args = input;
   for (const auto *key : {"nx", "ny", "nz", "steps", "sampleStride"})
@@ -336,6 +350,9 @@ Json gpufdtd(const Json& input)
           pec[q] = static_cast<unsigned char>(p);
         }
   }
+  const absorber::Grid absorberGrid{.nx = sx, .ny = sy, .nz = sz};
+  const auto boundary = absorber::configure(args, absorberGrid, dx, dy, dz, er[0]);
+  absorber::apply(boundary, absorberGrid, dx, dy, dz, er, sig);
   const Json& so = args.at("source");
   const Json& po = args.at("probe");
   auto const vec3 = [](const Json& a) {
@@ -385,7 +402,8 @@ Json gpufdtd(const Json& input)
     {"summary", Json{{"sourceFrequencyHz", number(so, "frequencyHz", 0)},
                      {"sampleCount", (steps + stride - 1) / stride},
                      {"materialBoxCount", ma.value("boxes", Json::array()).size()},
-                     {"cflSafety", safety}}}};
+                     {"cflSafety", safety}}},
+    {"boundary", absorber::describe(boundary)}};
   ci err = 0;
   rt.ctx = rt.createContext(nullptr, 1, &rt.dev, nullptr, nullptr, &err);
   rt.check(err, "clCreateContext");
@@ -534,6 +552,7 @@ Json gpufdtd(const Json& input)
   reference["energyJ"] = energy;
   reference["backend"] = "opencl";
   reference["device"] = rt.name;
+  reference["deviceIndex"] = deviceIndex;
   reference["summary"]["sampleCount"] = sample_count;
   return reference;
 #else

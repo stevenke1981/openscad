@@ -233,7 +233,7 @@ Json multilayer(const Json& board)
   if (!pads_json.is_array() || !traces_json.is_array() || !vias_json.is_array() ||
       !planes_json.is_array())
     throw std::invalid_argument("pads, traces, vias and planes must be arrays");
-  if (pads_json.size() > 512 || traces_json.size() > 512 || vias_json.size() > 512 ||
+  if (pads_json.size() > 2048 || traces_json.size() > 2048 || vias_json.size() > 4096 ||
       planes_json.size() > 8)
     throw std::invalid_argument("multilayer board exceeds supported item counts");
 
@@ -258,8 +258,8 @@ Json multilayer(const Json& board)
       violations.push_back({{"type", "out_of_bounds"}, {"item", name}});
     const int first = drill > 0 ? 1 : pad_layer;
     const int last = drill > 0 ? layers : pad_layer;
-    if (shapes.size() + static_cast<std::size_t>(last - first + 1) > 1024)
-      throw std::invalid_argument("multilayer board exceeds 1024 copper shapes");
+    if (shapes.size() + static_cast<std::size_t>(last - first + 1) > 8192)
+      throw std::invalid_argument("multilayer board exceeds 8192 copper shapes");
     for (int current = first; current <= last; ++current)
       shapes.push_back({.net = net,
                         .label = name,
@@ -286,7 +286,7 @@ Json multilayer(const Json& board)
     if (line_width <= 0) throw std::invalid_argument("trace width must be positive");
     if (!value.contains("points") || !value.at("points").is_array() || value.at("points").size() < 2)
       throw std::invalid_argument("trace requires at least two points");
-    if (value.at("points").size() > 2049 || total_segments + value.at("points").size() - 1 > 2048)
+    if (value.at("points").size() > 4097 || total_segments + value.at("points").size() - 1 > 8192)
       throw std::invalid_argument("multilayer board exceeds supported trace segment count");
     total_segments += value.at("points").size() - 1;
     std::vector<Point> points;
@@ -294,8 +294,8 @@ Json multilayer(const Json& board)
     for (const Point p : points)
       if (!inBounds(p, line_width / 2, width, height))
         violations.push_back({{"type", "out_of_bounds"}, {"item", "trace " + std::to_string(i)}});
-    if (shapes.size() >= 1024)
-      throw std::invalid_argument("multilayer board exceeds 1024 copper shapes");
+    if (shapes.size() >= 8192)
+      throw std::invalid_argument("multilayer board exceeds 8192 copper shapes");
     Shape trace{.net = net,
                 .label = "trace " + std::to_string(i),
                 .layer = trace_layer,
@@ -340,8 +340,8 @@ Json multilayer(const Json& board)
       throw std::invalid_argument("buried via endpoints must both be inner layers");
     if (!inBounds(center, diameter / 2, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", label}});
-    if (shapes.size() + static_cast<std::size_t>(to_layer - from_layer + 1) > 1024)
-      throw std::invalid_argument("multilayer board exceeds 1024 copper shapes");
+    if (shapes.size() + static_cast<std::size_t>(to_layer - from_layer + 1) > 8192)
+      throw std::invalid_argument("multilayer board exceeds 8192 copper shapes");
     for (int current = from_layer; current <= to_layer; ++current)
       shapes.push_back({.net = net,
                         .label = label,
@@ -376,7 +376,7 @@ Json multilayer(const Json& board)
     planes.push_back({.net = net, .layer = plane_layer, .clearance = plane_clearance});
   }
 
-  if (shapes.size() > 1024) throw std::invalid_argument("multilayer board exceeds 1024 copper shapes");
+  if (shapes.size() > 8192) throw std::invalid_argument("multilayer board exceeds 8192 copper shapes");
   const std::size_t plane_offset = shapes.size();
   std::vector<std::size_t> net_parent(shapes.size() + planes.size());
   for (std::size_t i = 0; i < net_parent.size(); ++i) net_parent[i] = i;
@@ -392,7 +392,7 @@ Json multilayer(const Json& board)
     for (std::size_t j = i + 1; j < shapes.size(); ++j) {
       if (shapes[i].layer != shapes[j].layer) continue;
       const std::size_t work = shapes[i].segments.size() * shapes[j].segments.size();
-      if (work > 2'000'000 - distance_budget)
+      if (work > 40'000'000 - distance_budget)
         throw std::invalid_argument("multilayer board exceeds supported geometric DRC workload");
       distance_budget += work;
       const double gap = shapeDistance(shapes[i], shapes[j]);
@@ -420,7 +420,7 @@ Json multilayer(const Json& board)
     (void)hole;
     for (const auto& shape : shapes) {
       const std::size_t work = shape.segments.size();
-      if (work > 2'000'000 - drill_work)
+      if (work > 40'000'000 - drill_work)
         throw std::invalid_argument("multilayer board exceeds supported drill-clearance workload");
       drill_work += work;
     }

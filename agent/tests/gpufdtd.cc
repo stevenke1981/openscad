@@ -1,12 +1,15 @@
 #include "../gpufdtd/gpufdtd.h"
 #include "../fdtd/fdtd.h"
+#include "../absorber/absorber.h"
 #include "agent.h"
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 namespace {
 void need(bool ok, const std::string& why)
@@ -69,6 +72,16 @@ void test_device_listing_and_explicit_failure()
   auto gpu = scadagent::eda::gpufdtd(a);
   need(gpu.at("backend") == "opencl" && !gpu.at("device").get<std::string>().empty(),
        "GPU result must identify its actual OpenCL device");
+  need(gpu.at("deviceIndex") == 0, "default GPU selection should report index zero");
+  auto invalidDevice = a;
+  invalidDevice["deviceIndex"] = devices.at("devices").size();
+  bool rejectedDevice = false;
+  try {
+    (void)scadagent::eda::gpufdtd(invalidDevice);
+  } catch (const std::invalid_argument&) {
+    rejectedDevice = true;
+  }
+  need(rejectedDevice, "out-of-range GPU device index must be rejected");
   const auto& x = cpu.at("samples");
   const auto& y = gpu.at("samples");
   need(x.size() == y.size(), "GPU and CPU sample counts should match");
@@ -104,6 +117,61 @@ void test_gpu_input_bounds()
   }
   need(rejected, "out-of-range voxel boxes must be rejected before GPU buffer use");
 }
+void test_graded_absorber()
+{
+  scadagent::Json cfg{
+    {"boundary",
+     {{"type", "gradedLoss"}, {"thicknessCells", 7}, {"targetReflection", 0.01}, {"order", 3}}}};
+  scadagent::eda::absorber::Grid const grid{.nx = 24, .ny = 24, .nz = 24};
+  auto const boundary = scadagent::eda::absorber::configure(cfg, grid, 1e-3, 1e-3, 1e-3, 1.0);
+  const std::vector<double> er(24uz * 24 * 24, 1.0);
+  std::vector<double> sigma(er.size(), 0.0);
+  scadagent::eda::absorber::apply(boundary, grid, 1e-3, 1e-3, 1e-3, er, sigma);
+  need(boundary.sigmaMaxSm > 0 && sigma[0] > sigma[(12 * 24 + 12) * 24 + 12],
+       "graded absorber should taper conductivity toward the interior");
+  auto a = fixture();
+  a["nx"] = 24;
+  a["ny"] = 24;
+  a["nz"] = 24;
+  a["steps"] = 2000;
+  a["source"]["index"] = {12, 12, 12};
+  a["probe"]["index"] = {12, 12, 12};
+  a["source"]["frequencyHz"] = 8e9;
+  a["frequenciesHz"] = {6e9, 8e9, 10e9};
+  auto pec = scadagent::eda::fdtd(a);
+  a["boundary"] = cfg.at("boundary");
+  auto absorbed = scadagent::eda::fdtd(a);
+  need(absorbed.at("boundary").at("type") == "gradedLoss", "absorber configuration should be reported");
+  const double energyRatio = absorbed.at("energyJ").get<double>() / pec.at("energyJ").get<double>();
+  need(energyRatio < 0.7, "graded absorbing boundary should reduce late reflected field energy, ratio=" +
+                            std::to_string(energyRatio));
+  const auto& pecSamples = pec.at("samples");
+  const auto& absSamples = absorbed.at("samples");
+  double pecLate = 0, absLate = 0;
+  for (std::size_t i = 0; i < pecSamples.size(); ++i)
+    if (pecSamples[i].at("timeS").get<double>() > 1.5e-9) {
+      pecLate = std::max(pecLate, std::abs(pecSamples[i].at("fieldVPerM").get<double>()));
+      absLate = std::max(absLate, std::abs(absSamples[i].at("fieldVPerM").get<double>()));
+    }
+  need(absLate < pecLate * 0.98, "graded layer should reduce the late reflected probe pulse, ratio=" +
+                                   std::to_string(absLate / pecLate));
+  auto devices = scadagent::eda::gpufdtd(scadagent::Json{{"action", "devices"}});
+  if (devices.at("available").get<bool>()) {
+    a["steps"] = 120;
+    a["backend"] = "opencl";
+    auto gpu = scadagent::eda::gpufdtd(a);
+    auto cpuSmall = a;
+    cpuSmall.erase("backend");
+    auto reference = scadagent::eda::fdtd(cpuSmall);
+    const auto& x = reference.at("samples");
+    const auto& y = gpu.at("samples");
+    for (std::size_t i = 0; i < x.size(); ++i) {
+      const double xv = x[i].at("fieldVPerM").get<double>(), yv = y[i].at("fieldVPerM").get<double>();
+      need(std::abs(xv - yv) <= 1e-7 + std::abs(xv) * 2e-5,
+           "graded boundary GPU and CPU fields must agree");
+    }
+  }
+}
 }  // namespace
 int main()
 {
@@ -111,6 +179,7 @@ int main()
     test_cpu_entry_matches_existing();
     test_device_listing_and_explicit_failure();
     test_gpu_input_bounds();
+    test_graded_absorber();
     std::cout << "GPU FDTD tests passed\n";
     return EXIT_SUCCESS;
   } catch (const std::exception& e) {

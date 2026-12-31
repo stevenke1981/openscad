@@ -140,7 +140,8 @@ int run(int argc, fs::path::value_type **argv)
   const auto result = session.call(command, args);
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
-  if ((command == "gpufdtd" || command == "sparsefem" || command == "bsimdc" || command == "foundry" ||
+  if ((command == "cam" || command == "bga" || command == "multigpu" || command == "motion" ||
+       command == "gpufdtd" || command == "sparsefem" || command == "bsimdc" || command == "foundry" ||
        command == "globalroute" || command == "x2" || command == "dfm" || command == "ecadfit" ||
        command == "fdtd" || command == "fem" || command == "boardem" || command == "mos" ||
        command == "process" || command == "fanout" || command == "planes" || command == "finish" ||

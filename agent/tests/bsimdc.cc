@@ -117,14 +117,33 @@ int main(int argc, char *const *argv)
                      scalar(np.at("charges"), "s") + scalar(np.at("charges"), "b")) < 1e-18,
             "terminal charges conserve charge");
     require(scalar(np.at("capacitances"), "cdd") > 0, "junction capacitance is nonzero");
+    const double ccol = scalar(np.at("capacitances"), "cdd") + scalar(np.at("capacitances"), "cgd") +
+                        scalar(np.at("capacitances"), "csd") + scalar(np.at("capacitances"), "cbd");
+    require(std::abs(ccol) < 1e-12, "capacitance matrix columns conserve charge");
     require(scalar(np.at("leakage"), "junctionDrain") != 0 && scalar(np.at("leakage"), "gateBody") > 0,
             "junction and gate leakage are exposed");
     const Json pm = bsimdc(request(model(true, true), true));
     require(pm.at("samples").size() == 16 && scalar(pm.at("samples").back(), "id") < 0,
             "PMOS level54 polarity");
+    Json uppercasePmos = model(true, true);
+    uppercasePmos["type"] = "PMOS";
+    const Json upperPm = bsimdc(request(uppercasePmos, true));
+    require(std::abs(scalar(upperPm.at("samples").back(), "id") -
+                     scalar(pm.at("samples").back(), "id")) < 1e-12,
+            "uppercase PMOS model type uses PMOS threshold polarity");
     const Json cold = bsimdc(request(model(false, true), false, 0));
     require(std::abs(scalar(cold.at("samples").back(), "id") - scalar(np, "id")) > 1e-7,
             "temperature affects channel and junction current");
+    const auto shortChannel = evaluateBsimDc(model(false, true), 10e-6, 0.35e-6, 27, 1, 1.2, 0, 0);
+    const auto longChannel = evaluateBsimDc(model(false, false), 10e-6, 0.35e-6, 27, 1, 1.2, 0, 0);
+    require(shortChannel > longChannel, "DVT short-channel threshold correction raises current");
+    Json diodeSweep = request(model(false, true), false);
+    diodeSweep["sweep"] = {{"type", "vds"}, {"start", 0.0}, {"stop", -0.4}, {"step", -0.1}};
+    diodeSweep["bias"]["vgs"] = -10.0;
+    const Json nonlinearCap = bsimdc(diodeSweep);
+    require(scalar(nonlinearCap.at("samples").back().at("capacitances"), "cdd") >
+              scalar(nonlinearCap.at("samples").front().at("capacitances"), "cdd"),
+            "junction capacitance rises under forward bias");
     require(std::abs(evaluateBsimDc(model(false, true), 10e-6, 1e-6, 27, 1, 1.5, 0, 0) -
                      scalar(np, "id")) < 1e-12,
             "callable terminal evaluator");

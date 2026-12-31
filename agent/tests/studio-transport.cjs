@@ -20,7 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
-  "gpufdtd", "sparsefem", "bsimdc", "foundry", "globalroute", "x2", "dfm", "ecadfit",
+  "cam","bga","multigpu","motion","gpufdtd", "sparsefem", "bsimdc", "foundry", "globalroute", "x2", "dfm", "ecadfit",
   "fdtd", "fem", "boardem", "mos", "process", "fanout", "planes", "finish",
   "maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup",
   "dense", "field", "delay", "bsim", "copper",
@@ -204,7 +204,7 @@ for (const root of [cli,mcp]) fs.writeFileSync(path.join(root,"device.mod"),exam
 cases.push(["bsim",{action:"inspect",path:"device.mod"}]);
 cases.push(["copper", example("copper"), exact ? 0 : 3]);
 if(exact)cases.push(["copper",{...example("copper"),action:"step",output:"copper.step"}]);
-for(const name of ["gpufdtd","sparsefem","bsimdc","foundry","globalroute","x2","dfm","fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
+for(const name of ["cam","bga","multigpu","gpufdtd","sparsefem","bsimdc","foundry","globalroute","x2","dfm","fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
   assert.equal(diagnostic.electronics[name].ok,true);
   cases.push([name,example(name)]);
 }
@@ -216,6 +216,8 @@ cases.push(["finish",example("finish"),exact?0:3]);
 if(exact)cases.push(["finish",{...example("finish"),action:"step",output:"finished.step"}]);
 cases.push(["x2",{...example("x2"),output:"board-x2.gbr"}]);
 cases.push(["x2",{...example("x2"),rules:{minTrackMm:1},output:"blocked.gbr"},1]);
+cases.push(["cam",{path:"board-x2.gbr",fileFunction:"Copper,L1,Top"}]);
+cases.push(["motion",example("motion"),exact?0:3]);
 cases.push(["ecadfit",example("ecadfit"),exact?0:3]);
 if(exact)cases.push(["ecadfit",{...example("ecadfit"),action:"step",output:"fit.step"}]);
 const terminal=invoke("bsimdc",example("bsimdc"));

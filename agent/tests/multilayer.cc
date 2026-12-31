@@ -114,6 +114,18 @@ int main()
   assert(hasType(closed_antipads, "plane_split"));
 
   mustThrow([] { (void)scadagent::multilayer({{"width", 10}, {"height", 10}, {"layers", 3}}); });
+  {
+    Json board{{"width", 1000}, {"height", 20}, {"layers", 8}, {"pads", Json::array()}};
+    for (int i = 0; i < 129; ++i)
+      board["pads"].push_back({{"name", "OLD" + std::to_string(i)},
+                               {"net", "N"},
+                               {"x", i * 4 + 2},
+                               {"y", 10},
+                               {"diameter", 0.5},
+                               {"drill", 0.2}});
+    const Json result = scadagent::multilayer(board);
+    assert(!result.at("violations").empty());
+  }
   mustThrow([] {
     (void)scadagent::multilayer({{"width", 10},
                                  {"height", 10},
@@ -137,8 +149,8 @@ int main()
   });
 
   mustThrow([] {
-    Json board{{"width", 1000}, {"height", 20}, {"layers", 8}, {"pads", Json::array()}};
-    for (int i = 0; i < 129; ++i)
+    Json board{{"width", 4100}, {"height", 20}, {"layers", 8}, {"pads", Json::array()}};
+    for (int i = 0; i < 1025; ++i)
       board["pads"].push_back({{"name", "P" + std::to_string(i)},
                                {"net", "N"},
                                {"x", i * 4 + 2},

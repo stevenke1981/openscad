@@ -1,5 +1,6 @@
 #include "../foundry/foundry.h"
 #include <cassert>
+#include <cmath>
 #include <exception>
 #include <fstream>
 #include "agent.h"
@@ -65,6 +66,32 @@ int main()
   include["files"]["root.lib"] =
     ".include common/params.lib\n.lib tt\n.include models/core.lib\n.endl tt\n";
   assert(foundry(include).at("model").at("parameters").at("vth0") == 0.42);
+  auto wrapped = request;
+  wrapped["files"]["root.lib"] =
+    ".lib tt\n.lib core\n.include common/params.lib\n.include models/core.lib\n.endl core\n.endl tt\n";
+  const auto wrappedResult = foundry(wrapped);
+  assert(wrappedResult.at("corner") == "TT");
+  assert(wrappedResult.at("model").at("parameters").at("vth0") == 0.42);
+  auto siBins = request;
+  siBins["files"]["root.lib"] = ".include models/core.lib\n";
+  siBins["files"]["models/core.lib"] =
+    ".MoDeL ncore nmos level=54 version=4.8.2 BINUNIT=2 TOXE=2.5n VTHO=0.42 U0=500 "
+    "\n   + LMIN=0.2u LMAX=0.5u WMIN=0.5u WMAX=4u LVTH0=35n\n";
+  const auto siResult = foundry(siBins);
+  assert(siResult.at("geometry").at("binUnit") == "metre");
+  assert(std::abs(siResult.at("model").at("parameters").at("vth0").get<double>() - 0.52) < 1e-12);
+  auto micron = siBins;
+  micron["files"]["models/core.lib"] =
+    ".model ncore nmos level=54 binunit=1 toxe=2.5n vth0=0.42 u0=500 lmin=0.2u lvth0=0.035 wvth0=0.02 "
+    "pvth0=0.007\n";
+  const auto scaled = foundry(micron);
+  assert(scaled.at("geometry").at("binUnit") == "micron");
+  assert(std::abs(scaled.at("model").at("parameters").at("vth0").get<double>() - 0.56) < 1e-12);
+  micron["files"]["models/core.lib"] =
+    ".model ncore nmos level=54 binunit=2 toxe=2.5n vth0=0.42 u0=500 lmin=0.2\n";
+  assert(rejects(micron));
+  assert(std::abs(siResult.at("geometry").at("bin").at("lmin").get<double>() - 0.2e-6) < 1e-20);
+  assert(siResult.at("normalizedCard").get<std::string>().find("BINUNIT") == std::string::npos);
   auto cycle = request;
   cycle["files"]["root.lib"] = ".include root.lib\n";
   assert(rejects(cycle));

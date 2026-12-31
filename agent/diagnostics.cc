@@ -66,21 +66,24 @@ Json diagnoseElectronics()
     });
   }
   for (const auto *name :
-       {"gpufdtd", "sparsefem", "bsimdc",  "foundry", "globalroute", "x2",     "dfm",    "ecadfit",
-        "fdtd",    "fem",       "boardem", "mos",     "process",     "fanout", "planes", "finish",
-        "maxwell", "compact",   "pdk",     "hdi",     "escape",      "zones",  "stackup"}) {
+       {"cam",     "bga",         "multigpu", "motion", "gpufdtd", "sparsefem", "bsimdc",
+        "foundry", "globalroute", "x2",       "dfm",    "ecadfit", "fdtd",      "fem",
+        "boardem", "mos",         "process",  "fanout", "planes",  "finish",    "maxwell",
+        "compact", "pdk",         "hdi",      "escape", "zones",   "stackup"}) {
     bool available = true;
     check(name, [&] {
       const auto result = probe(name, studio::engineeringExample(name));
       const std::string_view tool(name);
-      if (tool == "ecadfit" || tool == "finish" || tool == "stackup") {
+      if (tool == "motion" || tool == "ecadfit" || tool == "finish" || tool == "stackup") {
         available = result.value("backendAvailable", false);
         return available ? result.at("valid") == true
                          : result.at("valid") == false && !result.contains("step");
       }
       if (!result.value("valid", true)) return false;
       if (tool == "dfm") return result.at("checks") > 0 && result.at("issues").empty();
-      if (tool == "globalroute") return result.contains("board");
+      if (tool == "cam") return result.at("objectCount") > 0;
+      if (tool == "multigpu") return result.at("ordered") == true && !result.at("results").empty();
+      if (tool == "bga" || tool == "globalroute") return result.contains("board");
       if (tool == "x2") return result.at("objectCount") > 0 && result.contains("gerber");
       if (tool == "gpufdtd" || tool == "sparsefem" || tool == "fdtd" || tool == "fem" ||
           tool == "boardem")
@@ -94,8 +97,8 @@ Json diagnoseElectronics()
       if (tool == "hdi") return !result.at("changes").empty();
       return !result.at("vias").empty();
     });
-    if (std::string_view(name) == "ecadfit" || std::string_view(name) == "finish" ||
-        std::string_view(name) == "stackup")
+    if (std::string_view(name) == "motion" || std::string_view(name) == "ecadfit" ||
+        std::string_view(name) == "finish" || std::string_view(name) == "stackup")
       report[name]["backendAvailable"] = available;
   }
   bool copperAvailable = false;

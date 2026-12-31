@@ -10,6 +10,8 @@
   "slice": {"z": 4, "nx": 12, "ny": 10},
   "tolerance": 1e-8,
   "maxIterations": 2000,
+  "backend": "auto",
+  "deviceIndex": 0,
   "materials": {
     "boxes": [
       {"min": [0, 0, 0], "max": [5, 5, 2], "er": 4.2, "sigmaSm": 0.01},

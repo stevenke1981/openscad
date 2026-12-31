@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <exception>
 #include <fstream>
+#include <string>
 
 int main()
 {
@@ -48,6 +49,39 @@ int main()
       sigBottomVia = true;
   assert(sigTopTrace && sigBottomVia && clkTopTrace && layerTopTrace);
 
+  // With 64 straight lanes, a congestion heuristic must not buy gratuitous layer changes.
+  auto lanes = request;
+  auto& laneBoard = lanes["board"];
+  laneBoard["width"] = 20;
+  laneBoard["height"] = 68;
+  laneBoard["pads"] = Json::array();
+  lanes["connections"] = Json::array();
+  lanes["searchBudget"] = 1000000;
+  for (int i = 0; i < 64; ++i) {
+    const auto net = "N" + std::to_string(i);
+    const auto from = net + "P0", to = net + "P1";
+    for (int x : {1, 19})
+      laneBoard["pads"].push_back({{"name", x == 1 ? from : to},
+                                   {"net", net},
+                                   {"x", x},
+                                   {"y", i + 2},
+                                   {"diameter", 0.55},
+                                   {"layer", 1}});
+    lanes["connections"].push_back(
+      {{"id", net}, {"net", net}, {"from", from}, {"to", to}, {"fromLayer", 1}, {"toLayer", 1}});
+  }
+  const auto parallel = globalroute(lanes);
+  assert(parallel.at("valid") == true && parallel.at("traces").size() == 64);
+  assert(parallel.at("vias").empty() && parallel.at("violations").empty());
+  assert(parallel.at("report").at("totalCost") == 64 * 18);
+  auto offGrid = lanes;
+  offGrid["connections"] = Json::array({lanes["connections"][0]});
+  offGrid["board"]["pads"] = Json::array({laneBoard["pads"][0], laneBoard["pads"][1]});
+  offGrid["board"]["pads"][0]["x"] = 0.9;
+  offGrid["board"]["pads"][1]["x"] = 19.1;
+  const auto stubs = globalroute(offGrid);
+  assert(stubs.at("valid") == true && stubs.at("vias").empty());
+  assert(std::abs(stubs.at("report").at("totalCost").get<double>() - 18.2) < 1e-9);
   const auto rejects = [](const Json& args) {
     try {
       (void)globalroute(args);

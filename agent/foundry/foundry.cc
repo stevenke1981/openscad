@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -217,7 +218,8 @@ void collect(const FileMap& files, const std::string& path, const std::string& f
   stack.push_back(path);
   loaded.insert(path);
   auto params = inherited;
-  std::string active;
+  std::vector<std::string> active;
+  std::vector<std::map<std::string, double>> scopes;
   for (const auto& line : physical(source->second)) {
     std::string_view rest(line);
     const std::string head = upper(word(rest));
@@ -225,7 +227,15 @@ void collect(const FileMap& files, const std::string& path, const std::string& f
       const std::string childName = word(rest);
       if (childName.empty() || !trim(rest).empty())
         throw std::invalid_argument(".include requires one path");
-      collect(files, resolve(path, childName), filter, params, out, stack, loaded, depth + 1, &params);
+      ModelMap childModels;
+      const std::string childFilter = active.empty() ? filter : std::string{};
+      collect(files, resolve(path, childName), childFilter, params, childModels, stack, loaded,
+              depth + 1, &params);
+      for (auto& [childCorner, models] : childModels) {
+        auto& target = out[active.empty() ? childCorner : active.front()];
+        target.insert(target.end(), std::make_move_iterator(models.begin()),
+                      std::make_move_iterator(models.end()));
+      }
       continue;
     }
     if (head == ".LIB") {
@@ -243,27 +253,36 @@ void collect(const FileMap& files, const std::string& path, const std::string& f
         const std::string childCorner = upper(word(rest));
         if (!safeToken(childCorner) || !trim(rest).empty())
           throw std::invalid_argument("external .lib requires path and corner");
-        if (!filter.empty() && childCorner != filter) continue;
-        collect(files, child, childCorner, params, out, stack, loaded, depth + 1);
+        if (active.empty() && !filter.empty() && childCorner != filter) continue;
+        ModelMap childModels;
+        collect(files, child, childCorner, params, childModels, stack, loaded, depth + 1);
+        for (auto& [unused, models] : childModels) {
+          (void)unused;
+          auto& target = out[active.empty() ? childCorner : active.front()];
+          target.insert(target.end(), std::make_move_iterator(models.begin()),
+                        std::make_move_iterator(models.end()));
+        }
         continue;
       }
-      if (!active.empty()) throw std::invalid_argument("nested local .lib unsupported");
-      active = upper(first);
-      if (!safeToken(active) || !trim(rest).empty())
+      const std::string local = upper(first);
+      if (!safeToken(local) || !trim(rest).empty())
         throw std::invalid_argument("invalid local .lib corner");
+      scopes.push_back(params);
+      active.push_back(local);
       continue;
     }
     if (head == ".ENDL") {
       if (active.empty()) throw std::invalid_argument(".endl without local .lib");
       const auto name = upper(word(rest));
-      if ((!name.empty() && name != active) || !trim(rest).empty())
+      if ((!name.empty() && name != active.back()) || !trim(rest).empty())
         throw std::invalid_argument(".endl corner mismatch");
-      active.clear();
-      params = inherited;
+      active.pop_back();
+      params = std::move(scopes.back());
+      scopes.pop_back();
       continue;
     }
-    const std::string corner = active.empty() ? filter : active;
-    if (!filter.empty() && !active.empty() && active != filter) continue;
+    const std::string corner = active.empty() ? filter : active.front();
+    if (!filter.empty() && !active.empty() && active.front() != filter) continue;
     if (head == ".PARAM") {
       for (const auto& [key, value] : assignments(rest)) params[key] = spiceValue(value, params);
       continue;
@@ -354,18 +373,17 @@ Json foundry(const Json& args)
   if (!corner.empty()) request["corner"] = corner;
   if (!requestedModel.empty()) request["model"] = requestedModel;
   Json result = process(request);
+  result["sourceDialect"] = "SPICE/BSIM3-4";
   Json diagnostics = result.value("warnings", Json::array());
   static const std::set<std::string> nativeKeys{
-    "vth0",    "u0",      "tox",     "toxe",     "k1",       "k2",      "phi",    "ua",      "ub",
-    "uc",      "vsat",    "at",      "ute",      "tnom",     "eta0",    "rdsw",   "lint",    "wint",
-    "dlc",     "dwc",     "pclm",    "pdiblc1",  "pdiblc2",  "cgso",    "cgdo",   "cgbo",    "cj",
-    "cjsw",    "cjswg",   "cbd",     "cbs",      "nch",      "nfactor", "voff",   "voffcv",  "kt1",
-    "kt2",     "lambda",  "js",      "jss",      "jssw",     "jsswg",   "jsd",    "jsws",    "jswd",
-    "jswgs",   "jswgd",   "mj",      "mjsw",     "mjswg",    "mjd",     "pb",     "pbsw",    "pbswg",
-    "fc",      "xti",     "n",       "ijthdfwd", "ijthsfwd", "igbmod",  "igcmod", "aigbacc", "aigbinv",
-    "bigbacc", "bigbinv", "cigbacc", "cigbinv",  "eigbinv",  "aigc",    "bigc",   "cigc",    "dvt0",
-    "dvt1",    "dvt2",    "dvt0w",   "dvt1w",    "dvt2w",    "k3",      "k3b",    "cit",     "xj",
-    "ua1",     "ub1",     "uc1",     "xt"};
+    "vth0",   "u0",      "tox",     "toxe",    "k1",      "k2",   "phi",   "ua",    "ub",      "uc",
+    "vsat",   "at",      "ute",     "tnom",    "eta0",    "rdsw", "lint",  "wint",  "dlc",     "dwc",
+    "pclm",   "pdiblc1", "pdiblc2", "cgso",    "cgdo",    "cgbo", "cbd",   "cbs",   "nfactor", "voff",
+    "kt1",    "kt2",     "lambda",  "nch",     "dvt0",    "dvt1", "dvt2",  "dvt0w", "dvt1w",   "dvt2w",
+    "k3",     "k3b",     "xj",      "js",      "jsw",     "jswg", "jss",   "jssw",  "jsswg",   "jsd",
+    "jsws",   "jswd",    "jswgs",   "jswgd",   "cj",      "cjd",  "cjs",   "cjsw",  "cjswg",   "mj",
+    "mjd",    "mjs",     "mjsw",    "mjswg",   "pb",      "pbsw", "pbswg", "fc",    "xti",     "tt",
+    "igbmod", "aigbacc", "aigbinv", "bigbacc", "bigbinv", "n"};
   auto& nativeModel = result["model"];
   auto& nativeParams = nativeModel["parameters"];
   std::string_view cardFields = result.at("normalizedCard").get_ref<const std::string&>();

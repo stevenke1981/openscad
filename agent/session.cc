@@ -164,6 +164,10 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent boardroute --input board.json",
               "openscad-agent pairroute --input pairroute.json",
               "openscad-agent pairroute --input vias.json",
+              "openscad-agent cam --input cam.json",
+              "openscad-agent bga --input bga.json",
+              "openscad-agent multigpu --input multigpu.json",
+              "openscad-agent motion --input motion.json",
               "openscad-agent gpufdtd --input gpufdtd.json",
               "openscad-agent sparsefem --input sparsefem.json",
               "openscad-agent bsimdc --input bsimdc.json",
@@ -448,32 +452,38 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" || name == "foundry" ||
-      name == "globalroute" || name == "x2" || name == "dfm" || name == "fdtd" || name == "fem" ||
-      name == "boardem" || name == "mos" || name == "process" || name == "ecadfit" || name == "fanout" ||
-      name == "planes" || name == "finish" || name == "maxwell" || name == "compact" || name == "pdk" ||
-      name == "hdi" || name == "escape" || name == "zones" || name == "stackup" || name == "dense" ||
-      name == "copper" || name == "field" || name == "delay" || name == "pairroute" ||
-      name == "meander" || name == "impedance" || name == "reroute" || name == "subckt" ||
-      name == "assembly" || name == "boardroute" || name == "diffpair" || name == "precision" ||
-      name == "device" || name == "transient" || name == "shove" || name == "layerchange" ||
-      name == "autoroute" || name == "eda" || name == "studio" || name == "editor" ||
-      name == "routing" || name == "catalog" || name == "mechanical" || name == "nonlinear") {
+  if (name == "cam" || name == "bga" || name == "multigpu" || name == "gpufdtd" || name == "sparsefem" ||
+      name == "bsimdc" || name == "foundry" || name == "globalroute" || name == "x2" || name == "dfm" ||
+      name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
+      (name == "motion" || name == "ecadfit") || name == "fanout" || name == "planes" ||
+      name == "finish" || name == "maxwell" || name == "compact" || name == "pdk" || name == "hdi" ||
+      name == "escape" || name == "zones" || name == "stackup" || name == "dense" || name == "copper" ||
+      name == "field" || name == "delay" || name == "pairroute" || name == "meander" ||
+      name == "impedance" || name == "reroute" || name == "subckt" || name == "assembly" ||
+      name == "boardroute" || name == "diffpair" || name == "precision" || name == "device" ||
+      name == "transient" || name == "shove" || name == "layerchange" || name == "autoroute" ||
+      name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
+      name == "mechanical" || name == "nonlinear") {
     auto request = args;
     request.erase("output");
+    if (name == "cam" && request.contains("path")) {
+      if (request.contains("gerber")) throw std::invalid_argument("Choose inline Gerber or .gbr path");
+      request["gerber"] = readSource(root / filename(request.at("path"), ".gbr"));
+      request.erase("path");
+    }
     if ((name == "process" || name == "pdk") && request.contains("path")) {
       if (request.contains("card")) throw std::invalid_argument("Choose inline PDK card or path");
       request["card"] = readSource(root / filename(request.at("path"), ".lib"));
       request.erase("path");
     }
-    if ((name == "ecadfit" || name == "finish" || name == "stackup") &&
+    if (((name == "motion" || name == "ecadfit") || name == "finish" || name == "stackup") &&
         request.contains("housingPath")) {
       if (request.contains("housingStep"))
         throw std::invalid_argument("Choose housingStep or housingPath");
       request["housingStep"] = readSource(root / filename(request.at("housingPath"), ".step"));
       request.erase("housingPath");
     }
-    if (name == "ecadfit" && request.contains("parts")) {
+    if ((name == "motion" || name == "ecadfit") && request.contains("parts")) {
       std::size_t total = 0;
       for (auto& part : request.at("parts")) {
         if (!part.contains("path")) continue;
@@ -517,18 +527,19 @@ Json Session::call(const std::string& name, const Json& args)
           throw std::invalid_argument("No valid copper layer to export");
         return document(std::move(result), "gerber", ".gbr");
       }
-      if (name == "ecadfit" || name == "finish" || name == "stackup" || name == "mechanical" ||
-          name == "precision" || name == "assembly" || name == "copper") {
+      if ((name == "motion" || name == "ecadfit") || name == "finish" || name == "stackup" ||
+          name == "mechanical" || name == "precision" || name == "assembly" || name == "copper") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" || name == "foundry" ||
-          name == "globalroute" || name == "x2" || name == "dfm" || name == "fdtd" || name == "fem" ||
-          name == "boardem" || name == "mos" || name == "process" || name == "fanout" ||
-          name == "nonlinear" || name == "transient" || name == "device" || name == "subckt" ||
-          name == "impedance" || name == "field" || name == "compact" || name == "maxwell" ||
-          name == "pdk" || name == "escape") {
+      if (name == "cam" || name == "bga" || name == "multigpu" || name == "gpufdtd" ||
+          name == "sparsefem" || name == "bsimdc" || name == "foundry" || name == "globalroute" ||
+          name == "x2" || name == "dfm" || name == "fdtd" || name == "fem" || name == "boardem" ||
+          name == "mos" || name == "process" || name == "fanout" || name == "nonlinear" ||
+          name == "transient" || name == "device" || name == "subckt" || name == "impedance" ||
+          name == "field" || name == "compact" || name == "maxwell" || name == "pdk" ||
+          name == "escape") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

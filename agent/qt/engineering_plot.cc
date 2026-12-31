@@ -443,6 +443,47 @@ void copperPlot(QGraphicsScene& scene, const Json& result)
         17, 222);
 }
 
+void jobPlot(QGraphicsScene& scene, const Json& data)
+{
+  label(scene, "Field jobs   /   Input order", 16, 10);
+  int i = 0;
+  for (const auto& job : data.at("results")) {
+    if (i >= 7) {
+      label(scene, "More jobs in JSON", 16, 217);
+      break;
+    }
+    const double y = 40 + 24 * i;
+    scene.addRect(14, y, 400, 22, Qt::NoPen, QColor(i % 2 == 0 ? "#183848" : "#112c3a"));
+    const bool ok = job.at("valid") == true;
+    label(scene, QString::fromStdString(job.at("id").get<std::string>()).left(16), 20, y);
+    label(scene, QString::fromStdString(job.at("tool").get<std::string>()), 175, y);
+    label(scene, ok ? QString::fromStdString(job.at("backend").get<std::string>()) : "Failed", 312, y,
+          ok ? "#68e3ce" : "#ff8a73");
+    ++i;
+  }
+}
+void motionPlot(QGraphicsScene& scene, const Json& data)
+{
+  const auto& samples = data.at("samples");
+  if (samples.empty()) return;
+  const double limit = data.at("uncertaintyMm");
+  double peak = 0;
+  for (const auto& pose : samples) peak = std::max(peak, pose.at("minimumDistanceMm").get<double>());
+  const double max = std::max({peak, 1e-6, limit});
+  label(scene, "Sampled distance (mm)   /   Dashed line = allowance", 14, 8);
+  scene.addRect(36, 44, 372, 154, QPen(QColor("#476779")), QColor("#102939"));
+  const double step = 372. / samples.size();
+  for (std::size_t i = 0; i < samples.size(); ++i) {
+    const auto& pose = samples[i];
+    const double height = std::max(2., 154 * pose.at("minimumDistanceMm").get<double>() / max);
+    scene.addRect(36 + (i + 0.08) * step, 198 - height, 0.84 * step, height, Qt::NoPen,
+                  QColor(pose.at("valid") == true ? "#43c7b1" : "#fa7b6c"));
+  }
+  const double y = 198 - 154 * limit / max;
+  scene.addLine(36, y, 408, y, QPen(QColor("#ffd182"), 2, Qt::DashLine));
+  label(scene, QString("Peak %1 mm").arg(number(peak)), 36, 207);
+  label(scene, QString("%1 sampled poses").arg(samples.size()), 248, 207);
+}
 void assemblyBounds(QGraphicsScene& scene, const Json& result)
 {
   const auto& board = result.at("boardBoundsMm");
@@ -509,8 +550,12 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
   if (artwork) {
     xmin = 0;
     ymin = 0;
-    xmax = result.at("artwork").at("width");
-    ymax = result.at("artwork").at("height");
+    if (result.contains("boundsMm")) {
+      xmin = std::min(0., result.at("boundsMm")[0][0].get<double>());
+      ymin = std::min(0., result.at("boundsMm")[0][1].get<double>());
+    }
+    xmax = xmin + result.at("artwork").at("width").get<double>();
+    ymax = ymin + result.at("artwork").at("height").get<double>();
   }
   if (!(xmax > xmin) || !(ymax > ymin)) return;
   const double scale = std::min(360 / (xmax - xmin), 178 / (ymax - ymin));
@@ -537,7 +582,8 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
     for (const auto& stroke : art.at("strokes")) {
       QPainterPath line;
       for (const auto& point : stroke.at("points")) {
-        const QPointF p(left + point[0].get<double>() * scale, bottom - point[1].get<double>() * scale);
+        const QPointF p(left + (point[0].get<double>() - xmin) * scale,
+                        bottom - (point[1].get<double>() - ymin) * scale);
         if (line.elementCount() == 0) line.moveTo(p);
         else line.lineTo(p);
       }
@@ -546,10 +592,11 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
     }
     for (const auto& flash : art.at("flashes")) {
       const double d = scale * flash.at("diameter").get<double>();
-      scene.addEllipse(left + scale * flash.at("x").get<double>() - d / 2,
-                       bottom - scale * flash.at("y").get<double>() - d / 2, d, d, Qt::NoPen, color);
+      scene.addEllipse(left + scale * (flash.at("x").get<double>() - xmin) - d / 2,
+                       bottom - scale * (flash.at("y").get<double>() - ymin) - d / 2, d, d, Qt::NoPen,
+                       color);
     }
-    if (result.at("kind") == "profile")
+    if (result.value("kind", "") == "profile")
       scene.addRect(left, bottom - ymax * scale, xmax * scale, ymax * scale, QPen(color, 1.5));
     label(scene,
           QString("%1 · %2 objects")
@@ -723,7 +770,10 @@ void EngineeringPlot::resizeEvent(QResizeEvent *event)
 bool EngineeringPlot::showResult(const Json& result)
 {
   scene()->clear();
-  if (result.contains("boardBoundsMm")) assemblyBounds(*scene(), result);
+  if (result.contains("ordered") && result.contains("results")) jobPlot(*scene(), result);
+  else if (result.contains("sampling") && result.contains("minimumDistanceMm"))
+    motionPlot(*scene(), result);
+  else if (result.contains("boardBoundsMm")) assemblyBounds(*scene(), result);
   else if (result.contains("fieldSlice")) fieldSlicePlot(*scene(), result);
   else if (result.contains("potential") && result.at("potential").is_object())
     fieldMap(*scene(), result);

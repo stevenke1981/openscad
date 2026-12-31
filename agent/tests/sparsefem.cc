@@ -1,4 +1,5 @@
 #include "../fem/fem.h"
+#include "../gpufem/gpufem.h"
 #include "../sparsefem/sparsefem.h"
 #include "agent.h"
 
@@ -93,7 +94,45 @@ int main()
   failed["tolerance"] = 1e-12;
   failed["maxIterations"] = 1;
   assert(rejects([&] { (void)sparsefem(failed); }));
-  const auto sample = sparsefem(example());
+  auto automaticRequest = small;
+  automaticRequest["backend"] = "auto";
+  const auto automatic = sparsefem(automaticRequest);
+  assert(automatic.at("backend") == "cpu" || automatic.at("backend") == "opencl");
+  const auto devices = scadagent::eda::gpu::openclDevices();
+  if (!devices.empty()) {
+    auto gpuRequest = small;
+    gpuRequest["backend"] = "opencl";
+    gpuRequest["deviceIndex"] = 0;
+    const auto gpuResult = sparsefem(gpuRequest);
+    assert(gpuResult.at("backend") == "opencl");
+    const double gpuPeak = gpuResult.at("samples")[0].at("peakField").get<double>();
+    assert(std::abs(gpuPeak - sparsePeak) / std::max(sparsePeak, 1e-30) < 1e-7);
+    for (std::size_t j = 0; j < sparse.at("fieldSlice").size(); ++j)
+      for (std::size_t i = 0; i < sparse.at("fieldSlice")[j].size(); ++i) {
+        const double cpuValue = sparse.at("fieldSlice")[j][i].get<double>();
+        const double gpuValue = gpuResult.at("fieldSlice")[j][i].get<double>();
+        assert(std::abs(gpuValue - cpuValue) <= 1e-6 * std::max(1.0, std::abs(cpuValue)));
+      }
+    std::cout << "OpenCL agreement: device=" << gpuResult.at("device")
+              << " relativePeakError=" << std::abs(gpuPeak - sparsePeak) / std::max(sparsePeak, 1e-30)
+              << '\n';
+    auto invalidDevice = gpuRequest;
+    invalidDevice["deviceIndex"] = devices.size();
+    assert(rejects([&] { (void)sparsefem(invalidDevice); }));
+    auto automaticInvalidDevice = automaticRequest;
+    automaticInvalidDevice["deviceIndex"] = devices.size();
+    const auto fallback = sparsefem(automaticInvalidDevice);
+    assert(fallback.at("backend") == "cpu" && fallback.contains("fallbackReason"));
+  } else {
+    auto gpuRequest = small;
+    gpuRequest["backend"] = "opencl";
+    assert(rejects([&] { (void)sparsefem(gpuRequest); }));
+    assert(automatic.at("backend") == "cpu");
+    assert(automatic.contains("fallbackReason"));
+  }
+  auto exampleRequest = example();
+  exampleRequest["backend"] = "auto";
+  const auto sample = sparsefem(exampleRequest);
   assert(sample.at("fieldSlice").is_array());
   return 0;
 }

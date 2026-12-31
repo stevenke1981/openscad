@@ -2,6 +2,42 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.12.0 製程分箱、GPU 場解、HDI 佈線、CAM 與運動公差
+
+從 fork 的 `86c37982c54cdfc9a5ca7bf6fa2b959169d7b120` 重新建置基準並跑過 101/101。新增模組在 C++23 的 agent 目錄，保留 OpenSCAD 主程式的 C++17 設定。[操作說明](agent/VALIDATION.md) 和 [Skill](agent/skills/openscad-validation/SKILL.md) 列出輸入、結果判讀與邊界。PASS 僅涵蓋表內實測案例。
+
+| 參考能力 | 實作與驗證 | 尚缺項目與優先順序 |
+|---|---|---|
+| ngspice BSIM3/4、四端電流 | PASS。[bsimphysics](agent/bsimphysics/bsimphysics.cc) 擴充短通道與窄寬閾值、溫度相依接面電流、非線性耗盡電荷與簡化閘極至基體漏電。[測試](agent/tests/bsimdc.cc) 驗證 PMOS 大小寫、電流與電荷守恆、電容矩陣。合成 NMOS 49 / PMOS 54 對 ngspice 47 的掃描最大電流差分別為 329.813 / 243.883 µA，正向接面最大差分別為 1.392 / 1.660 pA。 | P0。通道仍簡化。完整原生 BSIM3/4、GIDL、NQS、雜訊及完整閘極漏電未完成。NOT_RUN 實廠偏壓與 AC 電容資料比對。 |
+| 廠商 PDK 與幾何分箱 | PASS。[foundry 測試](agent/tests/foundry.cc) 涵蓋虛擬 include、巢狀 lib、縮排續行、單位與不支援欄位。[pdkdeck](agent/pdkdeck/pdkdeck.cc) 在選中模型後計算支援的 L/W/P 係數。[BSIM4 手冊](https://www.simetrix.co.uk/supplementary/Docs/BSIM4/BSIM4_Manual.pdf#page=179) 中 BINUNIT 控制分箱係數尺度，幾何上下限仍按 SI 和 SPICE 後綴解析。 | P0。BLOCKED 未取得授權廠商 deck 和黃金資料。複雜幾何修正、完整方言與製程統計未涵蓋。 |
+| GPU 三維 FEM | PASS。[sparsefem 測試](agent/tests/sparsefem.cc) 驗證場切片、殘差與拒絕未收斂結果。CPU 組裝 Nédélec 四面體和控制 BiCGSTAB，[OpenCL](agent/gpufem/gpufem.cc) 計算複數 CSR 矩陣向量乘積。909 邊、600 四面體測例殘差 9.7982×10⁻⁹，小案例 GPU 峰值相對差 5.81×10⁻⁹。 | P1。求解迴圈仍往返主機記憶體，大網格收斂、FEM 開放邊界和全 GPU 常駐求解未驗證。 |
+| FDTD 吸收邊界 | PASS。[gradedLoss](agent/absorber/absorber.cc) 在外壁前加入分級電導率。[測試](agent/tests/gpufdtd.cc) 比較 CPU 和 OpenCL 時序，24³、2,000 步的 CPU 脈衝案例末端能量低於 PEC 的 70%，晚期探針峰值低於 98%。 | P1。尚無 CPML、寬頻反射上界或斜入射校正。targetReflection 是輸入設計值。 |
+| 多 GPU | PASS。[測試](agent/tests/multigpu.cc) 以注入的雙裝置驗證並行、順序、部分失敗與無卡退回。單張實體 RTX 3060 執行兩種求解器。 | P1。BLOCKED 主機只有一張 GPU。未證實多卡加速，僅分派獨立工作，未做單一網格分割。 |
+| HDI 全域佈線 | PASS。[globalroute](agent/globalroute/globalroute.cc) 以分層空間索引搜尋障礙物，重排重布時以擁塞引導候選，以輸出線長與換層成本評比。[測試](agent/tests/globalroute.cc) 覆蓋跨層、預算不足、64 條平行線無額外過孔、偏離格點端點成本。 | P0。單批最多 64 條連線、100,000 個三維格點、4 輪搜尋。固定既有銅箔，未達工業級整板重布與量產認證。 |
+| 大型 BGA | PASS。[32×32 測試](agent/tests/bga.cc) 產生 1,024 個焊盤、1,024 條 dogbone 與 2,048 個相鄰層微孔，通過最終多層 DRC。[容量測試](agent/tests/multilayer.cc) 覆蓋原 1,024 銅形狀上限和新 8,192 上限。 | P0。限局部 L1–L2–L3 疊孔逃線。1,024 腳完整扇出至目標端與真實板廠疊孔限制 NOT_RUN。 |
+| Gerber X2 CAM | PASS。[cam 測試](agent/tests/cam.cc) 回讀銅、阻焊、錫膏、絲印、板框五種輸出，拒絕幾何、網路或腳位不符和不完整指令。可指定第二份 Gerber 逐物件比較。 | P0。限 [Gerber](https://www.ucamco.com/en/gerber) 的 X2 輸出子集，僅線性路徑、圓光圈與區域等。外部 CAM 互認、光圈巨集、任意圓弧及等價圖形正規化 NOT_RUN。 |
+| OCCT23 裝配公差與運動 | PASS。[motion 測試](agent/tests/motion.cc) 驗證碰撞交集體積、保守間距、無後端狀態及安全末姿 STEP 回讀。安裝版範例 9 個姿態最小間距 1.31 mm。 | P0。只驗證平移與歐拉角取樣，continuousMotionProven 固定為 false。未做連續掃掠碰撞或完整 GD&T 公差鏈。 |
+
+### 驗證環境與效能
+
+Windows x64，Ryzen 9 3900X，RTX 3060 12 GB，WinLibs GCC 16.2，Qt 6.12.1，Release。以下時間皆為毫秒，僅能比較同一列的案例。
+
+| 量測項目 | 基準 p50 | 1.12 p50 | 判讀 |
+|---|---:|---:|---|
+| stream，重複 1 組 | 2.713 | 2.688 | p95 從 3.126 增至 3.574。 |
+| stream，交替 4 組 | 12.515 | 2.226 | p95 從 13.592 降至 2.790。 |
+| stream，交替 9 組 | 12.418 | 12.805 | 超出快取容量，p50 增加約 3.1%，p95 約 13.82。 |
+| gpufdtd 範例，96×48×24、120 步 | CPU 379.47 | OpenCL 271.61 | 兩者均為 1.12。最大探針波形差除以 CPU 峰值為 2.39×10⁻¹²。 |
+| sparsefem 範例，5×5×4、3 個頻點 | CPU 258.18 | OpenCL 1086.01 | 兩者均為 1.12。小網格 GPU 較慢，最大場峰差除以 CPU 峰值為 5.58×10⁻¹⁰。 |
+
+[stream 測速](agent/tests/stream-alternating.cjs) 比較 1.11 和 1.12 的常駐 CLI，每種先暖機，再交錯量測各 20 次，每次 36 個 compact 請求，逐筆斷言結果相等。只重用成功的純記憶體請求，採 8 筆、合計 8 MiB 上限。場解以範例分別指定 cpu 或 opencl，移除 deviceIndex，先暖機，再交替順序各跑 5 次，計入每次啟動 CLI 與 OpenCL 初始化。
+
+| 驗證對象 | 觀察結果 |
+|---|---|
+| 建置與診斷 | PASS。Qt + OCCT23 Release CTest 105/105。關閉兩者的 C++ deterministic gate 99/99。兩組有重疊，不合併計數。初次 gate 期間修正路徑成本導致 UNKNOWN，固定原始碼後已重跑。JavaScript check、beautify --check、異動 C++ 來源 clang-tidy 通過，當地 clang-format 23.1.7 與 CI 22.1.8 版本不同。 |
+| Qt 與專案同步 | PASS。Qt 離屏工作台、C++17 host 載入模組、鍵盤操作、拒絕過期寫入及取消訂閱。初版與最終畫面經檢視，調大 BGA 範例佔板比例。沿用現有 OpenSCAD 主程式匯出 assembly.csg 成功。NOT_RUN 本輪完整桌面主視窗互動、不同桌面佈景。 |
+| 安裝版 CLI、MCP、Skills | PASS。help 79 工具，doctor 要求繪圖與模擬時成功。啟用 STEP 的 [跨通道測試](agent/tests/studio-transport.cjs) 84 個請求、16 次通知。無 STEP 版 77 個請求、9 次通知。安裝範例與 Skill 可讀。 |
+
 ## 1.11.0 三維場解、四端電流、HDI、Gerber X2 與機電裝配
 
 基準為 fork 的 `d1b817790314a549596cabe6329bfab6a0762e15`，改版前重跑 92/92。C++23 模組置於 agent，保留 OpenSCAD 主程式的 C++17 設定。操作與輸入限制見 [使用說明](agent/FABRICATION.md) 和 [Skill](agent/skills/openscad-production/SKILL.md)。表中 PASS 指下列具體案例。完整商用等效性仍待驗證。

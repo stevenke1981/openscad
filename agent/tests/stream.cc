@@ -1,5 +1,7 @@
 #include "agent.h"
 #include "batch/stream.h"
+#include "batch/response_cache.h"
+#include "batch/batch.h"
 #include <cassert>
 #include <filesystem>
 #include <sstream>
@@ -8,6 +10,14 @@ int main()
 {
   using scadagent::Json;
   scadagent::Session session(std::filesystem::current_path(), {});
+  scadagent::ResponseCache cache;
+  for (int i = 0; i < 8; ++i) cache.remember(std::to_string(i), std::to_string(i));
+  assert(*cache.find("0") == "0");
+  cache.remember("8", "8");
+  assert(!cache.find("1") && *cache.find("0") == "0");
+  cache.remember("big", std::string(8uz * 1024 * 1024, 'b'));
+  assert(!cache.find("big"));
+  assert(!scadagent::repeatableAnalysis({{"name", "sparsefem"}, {"arguments", {{"backend", "auto"}}}}));
   const auto initial = session.state();
   const std::string good =
     R"({"requests":[{"name":"impedance","arguments":{"action":"analyze","width":0.25,"height":0.18,"er":4.2,"thickness":0.035}}]})";

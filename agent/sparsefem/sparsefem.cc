@@ -1,4 +1,5 @@
 #include "sparsefem.h"
+#include "../gpufem/gpufem.h"
 
 #include <algorithm>
 #include <array>
@@ -6,8 +7,12 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <format>
+#include <functional>
+#include <limits>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <numbers>
 #include <set>
@@ -100,7 +105,7 @@ double norm(const std::vector<Complex>& a)
 {
   return std::sqrt(std::max(0.0, dotc(a, a).real()));
 }
-std::vector<Complex> multiply(const Sparse& a, const std::vector<Complex>& x)
+std::vector<Complex> multiplyCpu(const Sparse& a, const std::vector<Complex>& x)
 {
   std::vector<Complex> y(a.size());
   for (std::size_t i = 0; i < a.size(); ++i)
@@ -112,8 +117,9 @@ struct IterativeResult {
   std::size_t iterations = 0;
   double residual = 1;
 };
-IterativeResult bicgstab(const Sparse& a, const std::vector<Complex>& b, double tolerance,
-                         std::size_t maxIterations)
+IterativeResult bicgstab(
+  const Sparse& a, const std::vector<Complex>& b, double tolerance, std::size_t maxIterations,
+  const std::function<std::vector<Complex>(const std::vector<Complex>&)>& multiply)
 {
   const auto n = b.size();
   IterativeResult result{.x = std::vector<Complex>(n), .iterations = 0, .residual = 1};
@@ -135,7 +141,7 @@ IterativeResult bicgstab(const Sparse& a, const std::vector<Complex>& b, double 
     const Complex beta = (rho / rhoOld) * (alpha / omega);
     for (std::size_t i = 0; i < n; ++i) p[i] = r[i] + beta * (p[i] - omega * v[i]);
     for (std::size_t i = 0; i < n; ++i) phat[i] = p[i] / diagonal[i];
-    v = multiply(a, phat);
+    v = multiply(phat);
     const Complex denominator = dotc(shadow, v);
     if (std::abs(denominator) <= 1e-30) break;
     alpha = rho / denominator;
@@ -147,7 +153,7 @@ IterativeResult bicgstab(const Sparse& a, const std::vector<Complex>& b, double 
       return result;
     }
     for (std::size_t i = 0; i < n; ++i) shat[i] = s[i] / diagonal[i];
-    t = multiply(a, shat);
+    t = multiply(shat);
     const Complex tt = dotc(t, t);
     if (std::abs(tt) <= 1e-30) break;
     omega = dotc(t, s) / tt;
@@ -166,9 +172,7 @@ IterativeResult bicgstab(const Sparse& a, const std::vector<Complex>& b, double 
                 result.residual));
 }
 
-}  // namespace
-
-Json sparsefem(const Json& args)
+Json runSparse(const Json& args, bool useOpenCl, std::size_t deviceIndex)
 {
   need(args.is_object(), "fem request must be an object");
   const std::set<std::string> allowed{"width", "height",       "thickness",     "mesh",
@@ -429,9 +433,31 @@ Json sparsefem(const Json& args)
                       [](std::size_t total, const auto& row) { return total + row.size(); });
     need(nnz * maxIterations * args.at("frequenciesHz").size() <= 250'000'000,
          "sparse FEM iteration budget exceeded; reduce mesh/sweep or maxIterations");
-    const auto solution = bicgstab(system, rhs, tolerance, maxIterations);
+    std::unique_ptr<gpu::OpenClCsr> gpuMatrix;
+    if (useOpenCl) {
+      std::vector<unsigned> rowOffsets{0}, columns;
+      std::vector<double> real, imag;
+      columns.reserve(nnz);
+      real.reserve(nnz);
+      imag.reserve(nnz);
+      for (const auto& row : system) {
+        for (const auto& [column, value] : row) {
+          need(column <= std::numeric_limits<unsigned>::max(), "CSR column index exceeds OpenCL range");
+          columns.push_back(static_cast<unsigned>(column));
+          real.push_back(value.real());
+          imag.push_back(value.imag());
+        }
+        need(columns.size() <= std::numeric_limits<unsigned>::max(), "CSR offsets exceed OpenCL range");
+        rowOffsets.push_back(static_cast<unsigned>(columns.size()));
+      }
+      gpuMatrix = std::make_unique<gpu::OpenClCsr>(rowOffsets, columns, real, imag, deviceIndex);
+    }
+    const auto applyMatrix = [&](const std::vector<Complex>& vector) {
+      return gpuMatrix ? gpuMatrix->multiply(vector) : multiplyCpu(system, vector);
+    };
+    const auto solution = bicgstab(system, rhs, tolerance, maxIterations, applyMatrix);
     auto field = solution.x;
-    const auto ax = multiply(system, field);
+    const auto ax = applyMatrix(field);
     double normResidual = 0, rhsNorm = 0, maxField = 0;
     for (std::size_t i = 0; i < edgeCount; ++i) {
       normResidual += std::norm(ax[i] - rhs[i]);
@@ -509,6 +535,58 @@ Json sparsefem(const Json& args)
            {{"method", "jacobi-bicgstab-complex"},
             {"tolerance", tolerance},
             {"maxIterations", maxIterations}}}};
+}
+
+}  // namespace
+
+Json sparsefem(const Json& args)
+{
+  need(args.is_object(), "sparsefem request must be an object");
+  const std::string backend = args.value("backend", std::string("cpu"));
+  need(backend == "cpu" || backend == "auto" || backend == "opencl",
+       "backend must be cpu, auto, or opencl");
+  std::size_t deviceIndex = 0;
+  if (args.contains("deviceIndex")) {
+    need(args.at("deviceIndex").is_number_integer(), "deviceIndex must be a nonnegative integer");
+    if (args.at("deviceIndex").is_number_unsigned()) {
+      const auto index = args.at("deviceIndex").get<std::uint64_t>();
+      need(index <= 1024, "deviceIndex is out of range");
+      deviceIndex = static_cast<std::size_t>(index);
+    } else {
+      const auto index = args.at("deviceIndex").get<std::int64_t>();
+      need(index >= 0 && index <= 1024, "deviceIndex is out of range");
+      deviceIndex = static_cast<std::size_t>(index);
+    }
+  }
+  Json request = args;
+  request.erase("backend");
+  request.erase("deviceIndex");
+  const auto runCpu = [&](const std::string& fallback) {
+    auto result = runSparse(request, false, 0);
+    result["backend"] = "cpu";
+    result["device"] = "CPU";
+    if (!fallback.empty()) result["fallbackReason"] = fallback;
+    return result;
+  };
+  if (backend == "cpu") return runCpu("");
+  try {
+    const auto devices = gpu::openclDevices();
+    if (devices.empty()) {
+      if (backend == "opencl") throw std::runtime_error("No double-precision OpenCL GPU is available");
+      return runCpu("No double-precision OpenCL GPU is available");
+    }
+    if (deviceIndex >= devices.size()) {
+      if (backend == "opencl") throw std::invalid_argument("OpenCL deviceIndex is out of range");
+      return runCpu("OpenCL deviceIndex is out of range");
+    }
+    auto result = runSparse(request, true, deviceIndex);
+    result["backend"] = "opencl";
+    result["device"] = devices[deviceIndex];
+    return result;
+  } catch (const std::exception& error) {
+    if (backend == "opencl") throw;
+    return runCpu(error.what());
+  }
 }
 
 }  // namespace scadagent::eda

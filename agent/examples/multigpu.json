@@ -1,0 +1,43 @@
+{
+  "fallback": "cpu",
+  "jobs": [
+    {
+      "id": "fdtd-board",
+      "tool": "gpufdtd",
+      "arguments": {
+        "nx": 10,
+        "ny": 10,
+        "nz": 8,
+        "dxMm": 1.5,
+        "dyMm": 1.5,
+        "dzMm": 1.5,
+        "steps": 40,
+        "sampleStride": 2,
+        "materials": { "backgroundEr": 1.0 },
+        "source": {
+          "component": "ex",
+          "index": [2, 5, 4],
+          "frequencyHz": 2400000000
+        },
+        "probe": { "component": "ex", "index": [7, 5, 4] },
+        "frequenciesHz": [2000000000, 2400000000],
+        "slice": { "component": "ex", "axis": "z", "index": 4 }
+      }
+    },
+    {
+      "id": "fem-board",
+      "tool": "sparsefem",
+      "arguments": {
+        "width": 20,
+        "height": 16,
+        "thickness": 8,
+        "mesh": [2, 2, 2],
+        "epsr": 4.2,
+        "conductivity": 0.01,
+        "frequenciesHz": [5900000000],
+        "source": { "x": 10, "y": 8, "z": 4, "axis": "x", "amplitude": 1 },
+        "slice": { "z": 4, "nx": 5, "ny": 5 }
+      }
+    }
+  ]
+}

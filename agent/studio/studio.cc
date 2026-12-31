@@ -1,3 +1,7 @@
+#include "cam/cam.h"
+#include "bga/bga.h"
+#include "multigpu/multigpu.h"
+#include "motion/motion.h"
 #include "gpufdtd/gpufdtd.h"
 #include "sparsefem/sparsefem.h"
 #include "bsimdc/bsimdc.h"
@@ -62,6 +66,10 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "cam") return Json::parse(camSample);
+  if (name == "bga") return Json::parse(bgaSample);
+  if (name == "multigpu") return Json::parse(multigpuSample);
+  if (name == "motion") return Json::parse(motionSample);
   if (name == "gpufdtd") return Json::parse(gpufdtdSample);
   if (name == "sparsefem") return Json::parse(sparsefemSample);
   if (name == "bsimdc") return Json::parse(bsimdcSample);
@@ -123,6 +131,10 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "cam") return eda::cam(args);
+  if (name == "bga") return eda::bga(args);
+  if (name == "multigpu") return eda::multigpu(args);
+  if (name == "motion") return eda::motion(args);
   if (name == "gpufdtd") return eda::gpufdtd(args);
   if (name == "sparsefem") return eda::sparsefem(args);
   if (name == "bsimdc") return eda::bsimdc(args);

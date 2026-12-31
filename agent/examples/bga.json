@@ -1,0 +1,34 @@
+{
+  "board": {
+    "width": 5,
+    "height": 5,
+    "thickness": 1.6,
+    "clearance": 0.08,
+    "layers": 4,
+    "pads": [],
+    "traces": [],
+    "vias": []
+  },
+  "bga": {
+    "name": "U1",
+    "origin": [1.3, 1.3],
+    "rows": 4,
+    "cols": 4,
+    "pitch": 0.8,
+    "padDiameter": 0.25,
+    "nets": [
+      {"row":0,"col":0,"net":"N_A1"}, {"row":0,"col":1,"net":"N_A2"},
+      {"row":0,"col":2,"net":"N_A3"}, {"row":0,"col":3,"net":"N_A4"},
+      {"row":1,"col":0,"net":"N_B1"}, {"row":1,"col":1,"net":"N_B2"},
+      {"row":1,"col":2,"net":"N_B3"}, {"row":1,"col":3,"net":"N_B4"},
+      {"row":2,"col":0,"net":"N_C1"}, {"row":2,"col":1,"net":"N_C2"},
+      {"row":2,"col":2,"net":"N_C3"}, {"row":2,"col":3,"net":"N_C4"},
+      {"row":3,"col":0,"net":"N_D1"}, {"row":3,"col":1,"net":"N_D2"},
+      {"row":3,"col":2,"net":"N_D3"}, {"row":3,"col":3,"net":"N_D4"}
+    ]
+  },
+  "via": {"diameter": 0.2, "drill": 0.1},
+  "traceWidth": 0.12,
+  "escapeRadius": 0.45,
+  "maxCandidates": 8
+}

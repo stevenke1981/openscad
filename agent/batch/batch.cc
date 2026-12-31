@@ -17,8 +17,11 @@ bool repeatableAnalysis(const Json& item)
       args.contains("housingPath"))
     return false;
   const auto& name = item.at("name").get_ref<const std::string&>();
-  return name == "bsimdc" || name == "foundry" || name == "dfm" || name == "x2" ||
-         name == "globalroute" || name == "sparsefem" || name == "compact" || name == "maxwell" ||
+  if (name == "sparsefem") return args.value("backend", "cpu") == "cpu";
+  if (name == "boardem" && args.value("method", "") == "sparsefem")
+    return args.at("simulation").value("backend", "cpu") == "cpu";
+  return name == "cam" || name == "bga" || name == "bsimdc" || name == "foundry" || name == "dfm" ||
+         name == "x2" || name == "globalroute" || name == "compact" || name == "maxwell" ||
          name == "mos" || name == "fdtd" || name == "fem" || name == "planes" || name == "process" ||
          name == "fanout" || name == "zones" || name == "field" || name == "impedance" ||
          (name == "boardem" && args.value("method", "") != "gpufdtd");
@@ -45,12 +48,13 @@ Json evaluateBatch(Session& session, const Json& requests)
         throw std::invalid_argument("Use name and arguments without output");
       const auto action = args.value("action", "");
       const bool read =
-        name == "bsimdc" || name == "foundry" || name == "dfm" || name == "x2" ||
-        name == "globalroute" || name == "gpufdtd" || name == "sparsefem" || name == "fdtd" ||
-        name == "fem" || name == "boardem" || name == "mos" || name == "process" || name == "fanout" ||
-        name == "planes" || name == "zones" || name == "maxwell" || name == "escape" ||
-        name == "compact" || name == "pdk" ||
-        ((name == "ecadfit" || name == "stackup" || name == "finish") && action == "inspect") ||
+        name == "multigpu" || name == "cam" || name == "bga" || name == "bsimdc" || name == "foundry" ||
+        name == "dfm" || name == "x2" || name == "globalroute" || name == "gpufdtd" ||
+        name == "sparsefem" || name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" ||
+        name == "process" || name == "fanout" || name == "planes" || name == "zones" ||
+        name == "maxwell" || name == "escape" || name == "compact" || name == "pdk" ||
+        ((name == "motion" || name == "ecadfit" || name == "stackup" || name == "finish") &&
+         action == "inspect") ||
         name == "field" || (name == "bsim" && action == "inspect") || name == "impedance" ||
         name == "device" || name == "subckt" ||
         (name == "eda" && (action == "inspect" || action == "solve" || action == "netlist")) ||

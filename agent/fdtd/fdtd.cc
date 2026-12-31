@@ -1,4 +1,5 @@
 #include "fdtd.h"
+#include "../absorber/absorber.h"
 
 #include <algorithm>
 #include <array>
@@ -86,7 +87,7 @@ Json fdtd(const Json& args)
 {
   if (!args.is_object()) throw std::invalid_argument("fdtd arguments must be an object");
   fields(args, {"nx", "ny", "nz", "dxMm", "dyMm", "dzMm", "steps", "sampleStride", "cflSafety",
-                "materials", "source", "probe", "frequenciesHz", "slice"});
+                "materials", "source", "probe", "frequenciesHz", "slice", "boundary"});
   const Grid g{.x = uint_field(args, "nx"), .y = uint_field(args, "ny"), .z = uint_field(args, "nz")};
   const std::size_t n = g.x * g.y * g.z;
   if (g.x < 3 || g.y < 3 || g.z < 3 || g.x > 256 || g.y > 256 || g.z > 256 || n > max_cells)
@@ -133,6 +134,9 @@ Json fdtd(const Json& args)
           }
     }
   }
+  const absorber::Grid absorberGrid{.nx = g.x, .ny = g.y, .nz = g.z};
+  const auto boundary = absorber::configure(args, absorberGrid, dx, dy, dz, ber);
+  absorber::apply(boundary, absorberGrid, dx, dy, dz, er, sigma);
   if (!args.contains("source") || !args.at("source").is_object() || !args.contains("probe") ||
       !args.at("probe").is_object())
     throw std::invalid_argument("source and probe objects are required");
@@ -316,6 +320,7 @@ Json fdtd(const Json& args)
                              {"units", "V/m"}}},
               {"maxAbsFieldVPerM", maxfield},
               {"energyJ", energy},
+              {"boundary", absorber::describe(boundary)},
               {"summary", Json{{"sourceFrequencyHz", sf},
                                {"sampleCount", times.size()},
                                {"materialBoxCount", ma.value("boxes", Json::array()).size()},

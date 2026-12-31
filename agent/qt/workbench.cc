@@ -77,6 +77,10 @@ QString toolTitle(const QString& tool)
   if (tool == "globalroute") return "Global board route";
   if (tool == "x2") return "Gerber X2 export";
   if (tool == "dfm") return "Design for manufacturing";
+  if (tool == "cam") return "Gerber X2 readback";
+  if (tool == "multigpu") return "Multi-GPU field sweep";
+  if (tool == "motion") return "Motion and tolerance";
+  if (tool == "bga") return "BGA breakout";
   if (tool == "ecadfit") return "ECAD mechanical fit / STEP";
   if (tool == "pairroute") return "Differential pair route";
   if (tool == "meander") return "Length tune";
@@ -92,7 +96,7 @@ bool usesProject(const QString& tool)
   return tool == "pairroute" || tool == "vias" || tool == "delay" || tool == "dense" ||
          tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly" ||
          tool == "hdi" || tool == "stackup" || tool == "zones" || tool == "planes" || tool == "finish" ||
-         tool == "boardem" || tool == "x2" || tool == "dfm" || tool == "ecadfit";
+         tool == "boardem" || tool == "x2" || tool == "dfm" || tool == "motion" || tool == "ecadfit";
 }
 
 std::filesystem::path localPath(const QString& value);
@@ -307,6 +311,22 @@ QString summarize(const Json& result)
                .arg(metric(result.at("summary"), "mappedPads"),
                     metric(result.at("summary"), "dogboneTraces"),
                     metric(result.at("summary"), "microvias"));
+  if (result.contains("sampling"))
+    lines << QString("%1 poses · minimum %2 mm · allowance %3 mm")
+               .arg(metric(result, "sampleCount"), metric(result, "minimumDistanceMm"),
+                    metric(result, "uncertaintyMm"));
+  if (result.contains("ordered"))
+    lines << QString("%1 jobs · GPU count %2")
+               .arg(result.at("results").size())
+               .arg(metric(result, "deviceCount"));
+  if (result.contains("compared"))
+    lines << QString("CAM · %1 objects · %2")
+               .arg(metric(result, "objectCount"),
+                    result.at("compared") == true ? "reference matched" : "no reference");
+  if (result.contains("command") && result.contains("reason"))
+    lines << QString("Command %1 · %2")
+               .arg(metric(result, "command"),
+                    QString::fromStdString(result.at("reason").get<std::string>()));
   if (result.contains("attributeCount") && result.contains("objectCount"))
     lines << QString("Gerber X2 · layer %1 · %2 attributes · %3 objects")
                .arg(metric(result, "layer"), metric(result, "attributeCount"),
@@ -404,11 +424,11 @@ private:
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
     for (const auto *name :
-         {"pairroute", "vias",    "delay",     "field",     "dense",   "bsim",        "copper",
-          "maxwell",   "compact", "pdk",       "hdi",       "escape",  "zones",       "stackup",
-          "fdtd",      "fem",     "mos",       "process",   "fanout",  "planes",      "finish",
-          "boardem",   "gpufdtd", "sparsefem", "bsimdc",    "foundry", "globalroute", "x2",
-          "dfm",       "ecadfit", "meander",   "impedance", "reroute", "subckt",      "assembly"})
+         {"pairroute", "vias",    "delay",   "field",     "dense",   "bsim",    "copper",      "maxwell",
+          "compact",   "pdk",     "hdi",     "escape",    "zones",   "stackup", "fdtd",        "fem",
+          "mos",       "process", "fanout",  "planes",    "finish",  "cam",     "multigpu",    "bga",
+          "motion",    "boardem", "gpufdtd", "sparsefem", "bsimdc",  "foundry", "globalroute", "x2",
+          "dfm",       "ecadfit", "meander", "impedance", "reroute", "subckt",  "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use live project", this);
@@ -541,8 +561,8 @@ private:
     status_->setPalette(colors);
     const auto name = tool();
     const bool artifact = name == "zones" || name == "planes" || name == "x2" || name == "stackup" ||
-                          name == "finish" || name == "ecadfit" || name == "assembly" ||
-                          name == "copper";
+                          name == "finish" || (name == "ecadfit" || name == "motion") ||
+                          name == "assembly" || name == "copper";
     const bool waveform = name == "compact" || name == "mos" || name == "bsimdc" || name == "subckt";
     liveProject_->setVisible(usesProject(name));
     applyButton_->setVisible(usesProject(name) && !artifact);
@@ -643,21 +663,22 @@ private:
           throw std::invalid_argument("No live project is available");
         args["project"] = liveState.at("project");
         if (name == "zones" || name == "planes" || name == "boardem" || name == "x2" || name == "dfm" ||
-            name == "ecadfit")
+            (name == "ecadfit" || name == "motion"))
           args.erase("board");
         if (name == "boardem" || name == "zones" || name == "planes" || name == "stackup" ||
-            name == "finish" || name == "hdi" || name == "x2" || name == "dfm" || name == "ecadfit")
+            name == "finish" || name == "hdi" || name == "x2" || name == "dfm" ||
+            (name == "ecadfit" || name == "motion"))
           args.erase("path");
         if (name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
             name != "planes" && name != "finish" && name != "boardem" && name != "x2" && name != "dfm" &&
-            name != "ecadfit")
+            name != "ecadfit" && name != "motion")
           args["expectedRevision"] = liveState.at("revision");
         request["arguments"] = args;
         liveRevision_ = liveState.at("revision").get<std::size_t>();
         liveProjectId_ = liveState.at("project").at("id").get<std::string>();
         fromLive = name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
                    name != "planes" && name != "finish" && name != "boardem" && name != "x2" &&
-                   name != "dfm" && name != "ecadfit";
+                   name != "dfm" && name != "ecadfit" && name != "motion";
       }
       clearResult();
       resultFromLive_ = fromLive;
@@ -680,9 +701,10 @@ private:
         if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
             name == "hdi" || name == "maxwell" || name == "escape" || name == "fdtd" || name == "fem" ||
             name == "mos" || name == "process" || name == "fanout" || name == "planes" ||
-            name == "finish" || name == "boardem" || name == "gpufdtd" || name == "sparsefem" ||
-            name == "bsimdc" || name == "foundry" || name == "globalroute" || name == "x2" ||
-            name == "dfm" || name == "ecadfit") {
+            name == "finish" || name == "boardem" || name == "bga" || name == "multigpu" ||
+            name == "cam" || name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" ||
+            name == "foundry" || name == "globalroute" || name == "x2" || name == "dfm" ||
+            (name == "ecadfit" || name == "motion")) {
           if (request.at("arguments").contains("output"))
             throw std::invalid_argument("Use the export button for file output");
           Session session(root, {}, {});
@@ -721,6 +743,10 @@ private:
       views_->setTabText(0, (tool() == "pdk" || tool() == "process" || tool() == "foundry")
                               ? "Parameters"
                             : (tool() == "stackup" || tool() == "finish") ? "Layers"
+                            : tool() == "motion"                          ? "Clearance"
+                            : tool() == "cam"                             ? "Artwork"
+                            : tool() == "multigpu"                        ? "Devices"
+                            : tool() == "bga"                             ? "Breakout"
                             : (tool() == "ecadfit")                       ? "Mechanical"
                             : (tool() == "fdtd" || tool() == "fem" || tool() == "boardem" ||
                                tool() == "gpufdtd" || tool() == "sparsefem")

@@ -1,4 +1,5 @@
 #include "process.h"
+#include "../pdkdeck/pdkdeck.h"
 
 #include "../bsim/bsim.h"
 #include "agent.h"
@@ -265,7 +266,8 @@ Json process(const Json& args)
   if (matches.size() != 1)
     throw std::invalid_argument(
       "model/bin selection is ambiguous; specify a model and non-overlapping geometry");
-  const Card& selected = *matches.front();
+  Card selected = *matches.front();
+  const auto binUnit = applyBinning(selected.p, w, l);
   const auto level = selected.p.find("LEVEL");
   if (level == selected.p.end()) throw std::invalid_argument("selected model requires LEVEL");
   if (level->second != 49 && level->second != 14 && level->second != 54)
@@ -314,7 +316,7 @@ Json process(const Json& args)
   return {{"corner", requestedCorner.empty() ? "default" : requestedCorner},
           {"model", std::move(model)},
           {"normalizedCard", normalized},
-          {"geometry", {{"w", w}, {"l", l}, {"bin", std::move(bin)}}},
+          {"geometry", {{"w", w}, {"l", l}, {"bin", std::move(bin)}, {"binUnit", binUnit}}},
           {"warnings", std::move(warnings)},
           {"bsimWarnings", inspected.value("warnings", Json::array())},
           {"bsimModel", fullModel}};

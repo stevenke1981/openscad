@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+For GPU field sweeps, device binning, BGA breakout, Gerber CAM comparison and sampled assembly motion, see [Validation](VALIDATION.md) and the [workflow skill](skills/openscad-validation/SKILL.md).
+
 For sparse FEM, OpenCL FDTD, PDK selection and DC, HDI routing, Gerber X2, DFM and STEP part fit, see [Fabrication and analysis](FABRICATION.md) and the [workflow skill](skills/openscad-production/SKILL.md).
 
 For 3D PCB fields, geometry-binned MOS models, stacked BGA fanout, connected zones and mask or silk finishes, see [PCB physics and manufacturing](PHYSICS.md) and the [workflow skill](skills/openscad-physics/SKILL.md).

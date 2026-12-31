@@ -1,5 +1,6 @@
 #include "bsimdc.h"
 
+#include "../bsimphysics/bsimphysics.h"
 #include "../mos/mos.h"
 #include "agent.h"
 
@@ -16,8 +17,6 @@
 namespace scadagent::eda {
 namespace {
 constexpr std::size_t MaxSamples = 1001;
-constexpr double Kq = 8.617333262145e-5;
-constexpr double Eg = 1.12;
 
 std::string lower(std::string value)
 {
@@ -171,143 +170,50 @@ struct Value {
   double drainJunction = 0, sourceJunction = 0, gateLeakage = 0;
 };
 
-double diodeIs(const Model& m, double area, double perimeter, double gatePerimeter, double tempC,
-               bool source)
-{
-  const double js = get(m, source ? "jss" : "jsd", get(m, "js"));
-  const double jsw =
-    get(m, source ? "jsws" : "jswd", source ? get(m, "jssw", get(m, "jsw")) : get(m, "jsw"));
-  const double jswg =
-    get(m, source ? "jswgs" : "jswgd", source ? get(m, "jsswg", get(m, "jswg")) : get(m, "jswg"));
-  const double is0 = js * area + jsw * perimeter + jswg * gatePerimeter;
-  if (is0 < 0) throw std::invalid_argument("junction saturation current density cannot be negative");
-  const double tk = tempC + 273.15, tnom = m.tnom + 273.15;
-  const double xti = get(m, "xti", 3.0);
-  const double exponent = -Eg / Kq * (1.0 / tk - 1.0 / tnom);
-  const double scale = std::pow(tk / tnom, xti) * std::exp(std::clamp(exponent, -100.0, 100.0));
-  const double result = is0 * scale;
-  if (!std::isfinite(result))
-    throw std::invalid_argument("temperature-scaled junction Is is non-finite");
-  return result;
-}
-
-double depletionCharge(double voltage, double c0, double vj, double grading, double fc)
-{
-  if (c0 == 0) return 0;
-  if (vj <= 0 || grading < 0 || grading > 1 || fc <= 0 || fc >= 1)
-    throw std::invalid_argument("junction capacitance parameters are nonphysical");
-  const double vfc = fc * vj;
-  const auto primitive = [&](double v) {
-    const double base = std::max(1e-12, 1.0 - v / vj);
-    if (std::abs(grading - 1.0) < 1e-9) return -c0 * vj * std::log(base);
-    return c0 * vj * (1.0 - std::pow(base, 1.0 - grading)) / (1.0 - grading);
-  };
-  if (voltage <= vfc) return primitive(voltage);
-  const double cfc = c0 * std::pow(1.0 - fc, -grading);
-  return primitive(vfc) + cfc * (voltage - vfc);
-}
-
-double diodeCharge(const Model& m, double area, double perimeter, double gatePerimeter, double voltage,
-                   bool source)
-{
-  const double cj = get(m, source ? "cjs" : "cjd", get(m, "cj"));
-  const double cjsw = get(m, "cjsw");
-  const double cjswg = get(m, "cjswg");
-  const double mj = get(m, source ? "mjs" : "mjd", get(m, "mj", 0.5));
-  const double mjsw = get(m, "mjsw", 0.33);
-  const double mjswg = get(m, "mjswg", mjsw);
-  const double pb = get(m, "pb", 0.8), pbsw = get(m, "pbsw", pb), pbswg = get(m, "pbswg", pbsw);
-  const double fc = get(m, "fc", 0.5);
-  return depletionCharge(voltage, cj * area, pb, mj, fc) +
-         depletionCharge(voltage, cjsw * perimeter, pbsw, mjsw, fc) +
-         depletionCharge(voltage, cjswg * gatePerimeter, pbswg, mjswg, fc);
-}
-
-double junctionCurrent(const Model& m, double is, double vAnodeCathode, double tempC)
-{
-  const double n = get(m, "n", 1.0);
-  if (n <= 0 || n > 10) throw std::invalid_argument("junction emission N must be in (0,10]");
-  const double vt = Kq * (tempC + 273.15) * n;
-  const double e = std::exp(std::clamp(vAnodeCathode / vt, -100.0, 100.0));
-  return is * (e - 1.0);
-}
-
 Value evaluate(const Model& m, double tempC, const std::array<double, 4>& v)
 {
   Json channelModel = m.channel;
-  const auto polarity = static_cast<double>(m.polarity);
-  const double internalSource = polarity * (v[0] - v[2]) < 0 ? v[0] : v[2];
-  const double vbs = polarity * (v[3] - internalSource);
-  const double phi = get(m, "phi", 0.7);
   const double tox = m.level == 49 ? get(m, "tox") : get(m, "toxe");
-  const double weff = m.width - 2 * (get(m, "wint") + get(m, "dwc"));
-  const double leff = m.length - 2 * (get(m, "lint") + get(m, "dlc"));
-  if (weff <= 0 || leff <= 0) throw std::invalid_argument("effective MOS geometry must be positive");
-  double thresholdCorrection = 0;
-  if (get(m, "dvt0") != 0 || get(m, "dvt0w") != 0 || get(m, "k3") != 0) {
-    const double xj = get(m, "xj", std::max(leff / 3, 1e-9));
-    if (xj <= 0) throw std::invalid_argument("XJ must be positive");
-    const double characteristic = std::sqrt((11.7 / 3.9) * tox * xj);
-    const double vbi = 0.7 + phi;
-    const double longCorrection =
-      get(m, "dvt0") * std::exp(std::clamp(-get(m, "dvt1") * leff / characteristic, -100.0, 100.0)) *
-      (1 + get(m, "dvt2") * vbs) * (vbi - phi);
-    const double narrowCorrection =
-      get(m, "dvt0w") * std::exp(std::clamp(-get(m, "dvt1w") * weff / characteristic, -100.0, 100.0)) *
-      (1 + get(m, "dvt2w") * vbs) * (vbi - phi);
-    const double widthCorrection = get(m, "k3") * tox / weff * (1 - get(m, "k3b") * vbs) * (vbi - phi);
-    thresholdCorrection = -longCorrection - narrowCorrection + widthCorrection;
-    channelModel["parameters"]["vth0"] = m.p.at("vth0") + polarity * thresholdCorrection;
-  }
+  const double thresholdCorrection =
+    bsimThresholdCorrection(m.original, m.width, m.length, v[0], v[2], v[3]);
+  channelModel["parameters"]["vth0"] = m.p.at("vth0") + thresholdCorrection;
   const auto channel = evaluateMos(channelModel, m.width, m.length, tempC, v[0], v[1], v[2], v[3]);
   Value out;
   out.current[0] = channel.id;
   out.current[2] = -channel.id;
   out.charge = {channel.qd, channel.qg, channel.qs, channel.qb};
   const double gateD = m.width, gateS = m.width;
-  const double isD = diodeIs(m, m.areaD, m.perimD, gateD, tempC, false);
-  const double isS = diodeIs(m, m.areaS, m.perimS, gateS, tempC, true);
   // NMOS: bulk is the junction anode; PMOS: diffusion is the anode.
   const double vjD = m.polarity > 0 ? v[3] - v[0] : v[0] - v[3];
   const double vjS = m.polarity > 0 ? v[3] - v[2] : v[2] - v[3];
-  const double diodeD = junctionCurrent(m, isD, vjD, tempC);
-  const double diodeS = junctionCurrent(m, isS, vjS, tempC);
-  out.drainJunction = m.polarity > 0 ? -diodeD : diodeD;
-  out.sourceJunction = m.polarity > 0 ? -diodeS : diodeS;
+  const auto diodeD =
+    bsimJunction(m.original, tempC, m.polarity < 0, false, m.areaD, m.perimD, gateD, vjD);
+  const auto diodeS =
+    bsimJunction(m.original, tempC, m.polarity < 0, true, m.areaS, m.perimS, gateS, vjS);
+  out.drainJunction = diodeD.currentIntoDiffusion;
+  out.sourceJunction = diodeS.currentIntoDiffusion;
   out.current[0] += out.drainJunction;
   out.current[2] += out.sourceJunction;
   out.current[3] -= out.drainJunction + out.sourceJunction;
 
   if (get(m, "igbmod") != 0) {
-    if (get(m, "igbmod") != 1) throw std::invalid_argument("only IGBMOD=0 or 1 is supported");
-    const double vgb = v[1] - v[3];
-    const bool inversion = polarity * vgb >= 0;
-    const double a = get(m, inversion ? "aigbinv" : "aigbacc");
-    const double b = get(m, inversion ? "bigbinv" : "bigbacc");
-    const double field = std::abs(vgb) / tox;
-    if (a < 0 || b < 0) throw std::invalid_argument("gate tunneling coefficients cannot be negative");
-    const double gateLeak = field == 0 ? 0
-                                       : a * m.width * m.length * field * field *
-                                           std::exp(std::clamp(-b / field, -100.0, 0.0));
-    if (!std::isfinite(gateLeak)) throw std::invalid_argument("gate leakage is non-finite");
-    out.gateLeakage = std::copysign(gateLeak, vgb);
+    out.gateLeakage =
+      bsimGateBodyLeakage(m.original, m.width, m.length, tox, v[1], v[3], m.polarity < 0);
     out.current[1] += out.gateLeakage;
     out.current[3] -= out.gateLeakage;
   }
 
   // Depletion charge uses the integrated nonlinear C(V) law and remains finite
   // above FC by linearly continuing the capacitance at the forward-bias limit.
-  const double qdAnode =
-    diodeCharge(m, m.areaD, m.perimD, gateD, vjD, false) + get(m, "tt") * std::max(0.0, diodeD);
-  const double qsAnode =
-    diodeCharge(m, m.areaS, m.perimS, gateS, vjS, true) + get(m, "tt") * std::max(0.0, diodeS);
-  out.charge[0] += m.polarity > 0 ? -qdAnode : qdAnode;
-  out.charge[2] += m.polarity > 0 ? -qsAnode : qsAnode;
-  out.charge[3] -= (m.polarity > 0 ? -qdAnode : qdAnode) + (m.polarity > 0 ? -qsAnode : qsAnode);
+  out.charge[0] += diodeD.chargeOnDiffusion;
+  out.charge[2] += diodeS.chargeOnDiffusion;
+  out.charge[3] -= diodeD.chargeOnDiffusion + diodeS.chargeOnDiffusion;
   const double sum = out.charge[0] + out.charge[1] + out.charge[2] + out.charge[3];
-  if (!std::isfinite(sum) || !std::isfinite(out.current[0]) || !std::isfinite(out.current[2]) ||
-      !std::isfinite(out.current[3]))
-    throw std::invalid_argument("BSIMDC produced a non-finite result");
+  if (!std::isfinite(sum)) throw std::invalid_argument("BSIMDC produced non-finite terminal charge");
+  for (double const x : out.charge)
+    if (!std::isfinite(x)) throw std::invalid_argument("BSIMDC produced non-finite terminal charge");
+  for (double const x : out.current)
+    if (!std::isfinite(x)) throw std::invalid_argument("BSIMDC produced non-finite terminal current");
   return out;
 }
 
@@ -389,9 +295,11 @@ Json bsimdc(const Json& args)
       vp[col] += h;
       vm[col] -= h;
       const Value plus = evaluate(m, tempC, vp), minus = evaluate(m, tempC, vm);
-      for (std::size_t row = 0; row < 4; ++row)
-        capacitances[std::string("c") + names[row] + names[col]] =
-          (plus.charge[row] - minus.charge[row]) / (2 * h);
+      for (std::size_t row = 0; row < 4; ++row) {
+        const double cap = (plus.charge[row] - minus.charge[row]) / (2 * h);
+        if (!std::isfinite(cap)) throw std::invalid_argument("BSIMDC capacitance is non-finite");
+        capacitances[std::string("c") + names[row] + names[col]] = cap;
+      }
     }
     Json currents = Json::object(), charges = Json::object();
     for (std::size_t terminal = 0; terminal < 4; ++terminal) {
@@ -431,7 +339,9 @@ Json bsimdc(const Json& args)
         ("DVT0/1/2, DVT0W/1W/2W and K3/K3B add a reduced short/narrow-channel threshold "
          "correction. IGBMOD=1 adds a reduced Fowler-Nordheim gate-to-body leakage term. GIDL, "
          "NQS, noise and full BSIM3/4 parameter coverage are not implemented."),
-        "W/L in m, U0 in cm^2/V/s, temperature in degC."})}};
+        "W/L in m, U0 in cm^2/V/s, temperature in degC.",
+        ("Equation references: UC Berkeley BSIM3v3.3 MOSFET Model User Manual, sections 3.2-3.7; "
+         "https://ngspice.sourceforge.io/external-documents/models/bsim330_manual.pdf")})}};
 }
 
 }  // namespace scadagent::eda

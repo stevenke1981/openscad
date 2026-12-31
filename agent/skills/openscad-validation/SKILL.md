@@ -1,0 +1,14 @@
+---
+name: openscad-validation
+description: Validate OpenSCAD EDA model bins and four-terminal DC, run OpenCL field sweeps, check BGA escape and HDI routing, compare Gerber X2 layers or inspect sampled mechanical clearance.
+---
+
+# Check a design revision
+
+1. Use an existing isolated workspace. Run help and doctor or MCP tools/list and doctor. Record the project revision and tool version. Confirm the required OCCT, simulator and OpenCL capabilities. Keep proprietary model files local.
+2. Load only the example for the requested tool. Use the same JSON via Qt, CLI --input or MCP tools/call. Keep source units explicit and record the full arguments. See [validation guide](../../VALIDATION.md).
+3. For devices, use foundry to select a corner and bin at the actual W/L. Stop on unsupported native parameters. Check bsimdc against an independent bias sweep. Do not generalize from a synthetic model.
+4. For fields, compare a CPU run with an explicit OpenCL run. Record device, residual or late-time probe response and grid. Check multigpu rows individually. A CPU fallback or a one-device run cannot demonstrate multi-device speedup.
+5. For layout, check bga pad and via counts, then validate globalroute connectivity and multilayer rules separately. For cam pass the expected fileFunction and an independent reference when available. Record compared and any failing command.
+6. For motion review every sampled pose, rejected pair and clearance lower bound. Reject invalid or unavailable results. Only request STEP output at an authorized workspace path. A passing sample set leaves continuous motion unresolved.
+7. After a revision notification reload the live project before applying a reviewed edit. Preserve invalid results and diagnostics. Return evidence, units, limits and output paths.

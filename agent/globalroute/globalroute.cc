@@ -72,6 +72,83 @@ struct Obstacle {
   Point a, b;
 };
 
+class ObstacleIndex
+{
+public:
+  ObstacleIndex(const std::vector<Obstacle>& obstacles, int nx, int ny, int layers, double cellSize,
+                double margin)
+    : items(obstacles),
+      cell(cellSize),
+      columns(nx),
+      rows(ny),
+      buckets(static_cast<std::size_t>(nx) * ny * layers),
+      global(static_cast<std::size_t>(layers)),
+      seen(obstacles.size(), 0)
+  {
+    std::size_t inserted = 0;
+    for (std::size_t id = 0; id < items.size(); ++id) {
+      const auto& item = items[id];
+      const double pad = item.radius + margin;
+      const int x0 =
+        std::max(0, static_cast<int>(std::floor((std::min(item.a[0], item.b[0]) - pad) / cell)));
+      const int y0 =
+        std::max(0, static_cast<int>(std::floor((std::min(item.a[1], item.b[1]) - pad) / cell)));
+      const int x1 = std::min(
+        columns - 1, static_cast<int>(std::floor((std::max(item.a[0], item.b[0]) + pad) / cell)));
+      const int y1 =
+        std::min(rows - 1, static_cast<int>(std::floor((std::max(item.a[1], item.b[1]) + pad) / cell)));
+      if (x1 < x0 || y1 < y0) continue;
+      const std::size_t count = static_cast<std::size_t>(x1 - x0 + 1) * (y1 - y0 + 1);
+      auto& layerGlobal = global[static_cast<std::size_t>(item.layer - 1)];
+      if (count > 512 || inserted + count > 300000) {
+        layerGlobal.push_back(id);
+        continue;
+      }
+      for (int y = y0; y <= y1; ++y)
+        for (int x = x0; x <= x1; ++x) buckets[index(x, y, item.layer)].push_back(id);
+      inserted += count;
+    }
+  }
+
+  template <typename Function>
+  void each(Point a, Point b, int layer, Function&& function)
+  {
+    ++generation;
+    if (generation == 0) {
+      std::ranges::fill(seen, 0);
+      generation = 1;
+    }
+    const auto visit = [&](std::size_t id) {
+      if (seen[id] != generation) {
+        seen[id] = generation;
+        function(items[id]);
+      }
+    };
+    for (const auto id : global.at(static_cast<std::size_t>(layer - 1))) visit(id);
+    const int x0 = std::max(0, static_cast<int>(std::floor(std::min(a[0], b[0]) / cell)));
+    const int y0 = std::max(0, static_cast<int>(std::floor(std::min(a[1], b[1]) / cell)));
+    const int x1 = std::min(columns - 1, static_cast<int>(std::floor(std::max(a[0], b[0]) / cell)));
+    const int y1 = std::min(rows - 1, static_cast<int>(std::floor(std::max(a[1], b[1]) / cell)));
+    if (x1 < x0 || y1 < y0) return;
+    for (int y = y0; y <= y1; ++y)
+      for (int x = x0; x <= x1; ++x)
+        for (const auto id : buckets[index(x, y, layer)]) visit(id);
+  }
+
+private:
+  std::size_t index(int x, int y, int layer) const
+  {
+    return (static_cast<std::size_t>(layer - 1) * rows + y) * columns + x;
+  }
+
+  const std::vector<Obstacle>& items;
+  double cell;
+  int columns, rows;
+  std::vector<std::vector<std::size_t>> buckets, global;
+  std::vector<std::uint32_t> seen;
+  std::uint32_t generation = 0;
+};
+
 struct Pad {
   std::string name, net;
   Point at;
@@ -107,7 +184,6 @@ struct Routed {
   Json vias = Json::array();
   Json layers = Json::array();
   double cost = 0;
-  std::size_t expanded = 0;
 };
 
 Point nodePoint(const Node& node, double grid)
@@ -188,34 +264,51 @@ std::vector<Obstacle> obstacles(const Json& board)
 }
 
 bool edgeSafe(Point a, Point b, int layer, const std::string& net, double radius, double clearance,
-              double width, double height, const std::vector<Obstacle>& items)
+              double width, double height, ObstacleIndex& items)
 {
   if (std::min(a[0], b[0]) < radius + clearance - 1e-9 ||
       std::min(a[1], b[1]) < radius + clearance - 1e-9 ||
       std::max(a[0], b[0]) > width - radius - clearance + 1e-9 ||
       std::max(a[1], b[1]) > height - radius - clearance + 1e-9)
     return false;
-  for (const auto& obstacle : items) {
-    if (obstacle.layer != layer || obstacle.net == net) continue;
+  bool safe = true;
+  items.each(a, b, layer, [&](const Obstacle& obstacle) {
+    if (obstacle.net == net) return;
     if (segmentDistance(a, b, obstacle.a, obstacle.b) + 1e-9 < radius + obstacle.radius + clearance)
-      return false;
-  }
-  return true;
+      safe = false;
+  });
+  return safe;
 }
 
 bool viaSafe(Point at, int from, int to, const std::string& net, double radius, double clearance,
-             double width, double height, const std::vector<Obstacle>& items)
+             double width, double height, ObstacleIndex& items)
 {
   if (at[0] < radius + clearance - 1e-9 || at[1] < radius + clearance - 1e-9 ||
       at[0] > width - radius - clearance + 1e-9 || at[1] > height - radius - clearance + 1e-9)
     return false;
-  for (int layer = from; layer <= to; ++layer)
-    for (const auto& obstacle : items) {
-      if (obstacle.layer != layer || obstacle.net == net) continue;
+  for (int layer = from; layer <= to; ++layer) {
+    bool safe = true;
+    items.each(at, at, layer, [&](const Obstacle& obstacle) {
+      if (obstacle.net == net) return;
       if (segmentDistance(at, at, obstacle.a, obstacle.b) + 1e-9 < radius + obstacle.radius + clearance)
-        return false;
-    }
+        safe = false;
+    });
+    if (!safe) return false;
+  }
   return true;
+}
+
+double crowdPenalty(Point a, Point b, int layer, const std::string& net, double radius, double clearance,
+                    double influence, ObstacleIndex& items)
+{
+  double result = 0;
+  items.each(a, b, layer, [&](const Obstacle& obstacle) {
+    if (obstacle.net == net) return;
+    const double gap =
+      segmentDistance(a, b, obstacle.a, obstacle.b) - radius - obstacle.radius - clearance;
+    if (gap < influence) result += (influence - std::max(0.0, gap)) / influence;
+  });
+  return result;
 }
 
 std::string_view viaKind(int from, int to, int layers)
@@ -242,7 +335,8 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
   else need(startLayer == source.layer, "fromLayer does not match surface pad " + source.name);
   if (target.through) goalLayer = connection.toLayer;
   else need(goalLayer == target.layer, "toLayer does not match surface pad " + target.name);
-  auto items = obstacles(board);
+  const auto shapes = obstacles(board);
+  ObstacleIndex items(shapes, nx, ny, layerCount, grid, width / 2 + clearance + 2 * grid);
   const int sx = std::clamp(static_cast<int>(std::llround(source.at[0] / grid)), 0, nx - 1);
   const int sy = std::clamp(static_cast<int>(std::llround(source.at[1] / grid)), 0, ny - 1);
   const int gx = std::clamp(static_cast<int>(std::llround(target.at[0] / grid)), 0, nx - 1);
@@ -279,7 +373,6 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
     if (current.id == goalId) break;
     const Node node = decode(current.id, nx, ny);
     const Point a = nodePoint(node, grid);
-    const double congestionBias = attempt == 0 ? 1e-6 : static_cast<double>(attempt) * 2e-6;
     for (const auto& [dx, dy] : steps) {
       const Node next{.x = node.x + dx, .y = node.y + dy, .layer = node.layer};
       if (next.x < 0 || next.y < 0 || next.x >= nx || next.y >= ny) continue;
@@ -288,7 +381,12 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
                     items))
         continue;
       const auto id = nodeId(next, nx, ny);
-      const double cost = current.g + std::hypot(dx * grid, dy * grid) + congestionBias;
+      const double length = std::hypot(dx * grid, dy * grid);
+      const double crowd = attempt == 0 ? 0.
+                                        : crowdPenalty(a, b, next.layer, connection.net, width / 2,
+                                                       clearance, 2 * grid, items);
+      const double crowdWeight = attempt * 0.12;
+      const double cost = current.g + length * (1 + crowdWeight * crowd);
       if (cost + 1e-12 >= best[id]) continue;
       best[id] = cost;
       previous[id] = current.id;
@@ -302,7 +400,7 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
         continue;
       const Node next{.x = node.x, .y = node.y, .layer = nextLayer};
       const auto id = nodeId(next, nx, ny);
-      const double cost = current.g + viaCost + congestionBias;
+      const double cost = current.g + viaCost + attempt * 1e-7;
       if (cost + 1e-12 >= best[id]) continue;
       best[id] = cost;
       previous[id] = current.id;
@@ -321,8 +419,7 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
   need(!path.empty() && path.front().layer == startLayer && path.back().layer == goalLayer,
        "route reconstruction lost endpoint layers");
   Routed result;
-  result.cost = best[goalId];
-  result.expanded = 1;
+  // Congestion steers the search. Rank all candidates by the same physical cost.
   std::vector<Point> run{source.at, nodePoint(path.front(), grid)};
   int runLayer = path.front().layer;
   std::size_t traceIndex = 0, viaIndex = 0;
@@ -341,6 +438,9 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
       clean.push_back(point);
     }
     if (clean.size() < 2) return;
+    // Include off-grid pad stubs and count collinear segments only after simplification.
+    for (std::size_t i = 1; i < clean.size(); ++i)
+      routed.cost += std::hypot(clean[i][0] - clean[i - 1][0], clean[i][1] - clean[i - 1][1]);
     const std::string id = "gr_" + connection.id + "_t" + std::to_string(index);
     Json jsonPoints = Json::array();
     for (const auto p : clean) jsonPoints.push_back({p[0], p[1]});
@@ -351,6 +451,7 @@ Routed routeOne(const Connection& connection, const Json& board, const std::map<
   for (std::size_t i = 1; i < path.size(); ++i) {
     const Point currentPoint = nodePoint(path[i], grid);
     if (path[i].layer != runLayer) {
+      result.cost += viaCost;
       flush(run, runLayer, result, traceIndex++);
       const Point at = nodePoint(path[i - 1], grid);
       const int from = std::min(runLayer, path[i].layer), to = std::max(runLayer, path[i].layer);
@@ -489,7 +590,7 @@ Json globalroute(const Json& args)
     auto order = baseOrder;
     if (pass == 1) std::ranges::reverse(order);
     else if (pass > 1 && !order.empty())
-      std::ranges::rotate(order, order.begin() + (pass - 1) % order.size()).begin();
+      std::ranges::rotate(order, order.begin() + (pass - 1) % order.size());
     Json work = source;
     if (!work.contains("pads")) work["pads"] = Json::array();
     if (!work.contains("traces")) work["traces"] = Json::array();

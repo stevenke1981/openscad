@@ -1,4 +1,5 @@
 #include "x2.h"
+#include "cam/cam.h"
 #include "dfm/dfm.h"
 #include "planes/planes.h"
 #include "agent.h"
@@ -182,14 +183,21 @@ Json x2(const Json& args)
   }
   requireX2(out.count > 0, "No objects for selected X2 artwork");
   const std::string polarity = mask ? "Negative" : "Positive";
-  std::string gerber = "%TF.GenerationSoftware,OpenSCAD,EDAStudio,1.11.0*%\n%TF.FileFunction," +
+  std::string gerber = "%TF.GenerationSoftware,OpenSCAD,EDAStudio,1.12.0*%\n%TF.FileFunction," +
                        function + "*%\n%TF.FilePolarity," + polarity + "*%\n%FSLAX46Y46*%\n%MOMM*%\n";
   gerber += out.definitions;
   gerber += "%LPD*%\nG01*\n";
   gerber += out.objects;
   gerber += "M02*\n";
   requireX2(gerber.size() <= 1024uz * 1024, "Reduce X2 artwork to at most one MiB");
+  const auto readback = cam({{"gerber", gerber}, {"fileFunction", function}});
+  if (!readback.at("valid").get<bool>())
+    throw std::invalid_argument("X2 readback: " + readback.at("reason").get<std::string>());
+  requireX2(readback.at("objectCount") == out.count && readback.at("regions").size() == regions.size() &&
+              readback.at("artwork").at("flashes").size() == flashes.size(),
+            "CAM object count mismatch");
   return {{"valid", true},
+          {"camVerified", true},
           {"layer", layer},
           {"kind", kind},
           {"fileFunction", function},
