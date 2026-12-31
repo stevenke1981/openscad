@@ -132,6 +132,7 @@ void routeMap(QGraphicsScene& scene, const Json& data)
                        y - mount.at("y").get<double>() * scale - r, 2 * r, 2 * r,
                        QPen(QColor("#72919d")), QColor("#091722"));
     }
+    const bool revB = data.contains("thermal");
     for (const auto& part : data.at("parts")) {
       const auto& box = part.at("box");
       const auto ref = part.at("ref").get<std::string>();
@@ -140,7 +141,23 @@ void routeMap(QGraphicsScene& scene, const Json& data)
       if (!ref.starts_with("TP"))
         scene.addRect(px - a / 2, py - b / 2, a, b, QPen(QColor("#c5d7dc"), 1));
       double tx = px - 10, ty = py - b / 2 - 19;
-      if (ref == "J1") {
+      if (revB) {
+        if (ref == "J1") {
+          tx = px - 10;
+          ty = py - b / 2 - 19;
+        } else if (ref == "U1" || ref == "R1" || ref == "F1" || ref == "D2") {
+          ty = py + b / 2 + 2;
+        } else if (ref == "R2" || ref == "R3") {
+          tx = ref == "R2" ? px - 39 : px + 9;
+          ty = py - 8;
+        } else if (ref == "C1" || ref == "C2") {
+          tx = ref == "C1" ? px - 34 : px + 14;
+          ty = py + 2;
+        } else if (ref == "D1") {
+          tx = px - 31;
+          ty = py - 3;
+        } else if (ref.starts_with("TP")) tx = px - 14;
+      } else if (ref == "J1") {
         tx = px - 18;
         ty = py - 7;
       } else if (ref == "R1" || ref == "U1") {
@@ -162,6 +179,26 @@ void routeMap(QGraphicsScene& scene, const Json& data)
     }
     label(scene, "L2 GND     L3 3V3", 125, 8);
     label(scene, "TP1  5V      TP2  3V3      TP3  GND      M3 × 4", 58, 222);
+    if (revB) {
+      const auto& t = data.at("transient");
+      const auto& heat = data.at("thermal");
+      for (const bool electrical : {true, false}) {
+        const auto& rows = (electrical ? t : heat).at("samples");
+        const double start = electrical ? 0. : heat.at("ambientC").get<double>();
+        const double span = electrical ? 3.6 : std::max(1., heat.at("riseC").get<double>());
+        const double left = electrical ? 27 : 227;
+        label(scene, electrical ? "Vout   0–1500 µs" : "Junction   0–180 s", left, 248);
+        QPainterPath plot;
+        for (const auto& row : rows) {
+          const double u = left + 172 * row[0].get<double>() / rows.back()[0].get<double>();
+          const double v = 310 - 40 * (row[electrical ? 2 : 1].get<double>() - start) / span;
+          if (row[0] == 0) plot.moveTo(u, v);
+          else plot.lineTo(u, v);
+        }
+        scene.addLine(left, 311, left + 172, 311, QPen(QColor("#72919d")));
+        scene.addPath(plot, QPen(QColor(electrical ? copper[0] : copper[1]), 2));
+      }
+    }
   }
   if (data.contains("pads") && data.contains("summary")) {
     // Draw the pad at each physical ball centre. The blind drill remains hollow.

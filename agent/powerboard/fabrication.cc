@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <initializer_list>
 #include "powerboard.h"
+#include "revb.h"
 #include "dfm/dfm.h"
 #include "multilayer/factory.h"
 #include "planes/planes.h"
@@ -18,7 +19,7 @@
 
 namespace scadagent::eda::power {
 namespace {
-Json legend()
+Json legend(bool b)
 {
   // Single stroke glyphs on a 3 by 5 grid, lowest row 0,1,2.
   const std::map<char, std::string> glyph{{'0', "0CE20"},
@@ -27,6 +28,8 @@ Json legend()
                                           {'3', "CE20 68"},
                                           {'4', "C68 E2"},
                                           {'5', "EC6820"},
+                                          {'F', "0CE 68"},
+                                          {'B', "0CD86 6820"},
                                           {'V', "C31 15E"},
                                           {'G', "EC0287"},
                                           {'N', "0C2E"},
@@ -66,7 +69,23 @@ Json legend()
       x += 1.55;
     }
   };
-  label(15.7, 30.2, "5V");
+  if (b) {
+    label(17.7, 29, "5V");
+    label(9.7, 22, "J1");
+    label(4.7, 8, "R2");
+    label(16, 8, "R3");
+    label(21, 13, "F1");
+    label(32.5, 13, "D2");
+    label(30, 26, "D3");
+    label(38.5, 19, "K");
+    label(24.5, 25, "K");
+    label(25, 6, "P4");
+    label(29, 6, "B");
+    line({{36, 14.6}, {36, 17.5}});
+    line({{26.7, 21}, {26.7, 25}});
+    line({{5.1, 14.7}, {16.9, 14.7}, {16.9, 21.3}, {5.1, 21.3}, {5.1, 14.7}});
+  } else label(15.7, 30.2, "5V");
+  const auto first = strokes.size();
   label(25, 30.2, "3V3");
   label(35, 30.2, "GND");
   label(19.4, 24.85, "C1");
@@ -79,14 +98,19 @@ Json legend()
   label(47.7, 21.3, "J2");
   label(51, 18.5, "3V3");
   label(51, 16, "GND");
-  label(9.3, 6, "J1");
-  label(16, 5, "P4");
-  label(20, 5, "5V");
-  label(24.4, 5, "3V3");
+  if (!b) {
+    label(9.3, 6, "J1");
+    label(16, 5, "P4");
+    label(20, 5, "5V");
+    label(24.4, 5, "3V3");
+  }
   line({{19.5, 16}, {27.4, 16}, {27.4, 20.35}, {19.5, 20.35}, {19.5, 16}});
   line({{19.5, 16.35}, {27.4, 16.35}});
   line({{32.8, 9.6}, {39.2, 9.6}, {39.2, 12.4}, {32.8, 12.4}, {32.8, 9.6}});
   line({{46.9, 14.8}, {50.5, 14.8}, {50.5, 21}, {46.9, 21}, {46.9, 14.8}});
+  if (b)
+    for (std::size_t i = first; i < strokes.size(); ++i)
+      for (auto& p : strokes[i]["points"]) p[0] = p[0].get<double>() + 24;
   return {{"strokes", strokes}};
 }
 void checkKeepouts(const Json& design)
@@ -98,7 +122,8 @@ void checkKeepouts(const Json& design)
       const double u = c - a, v = d - b, n = u * u + v * v;
       const double s = n > 0 ? std::clamp(((x - a) * u + (y - b) * v) / n, 0., 1.) : 0;
       if (std::hypot(x - a - s * u, y - b - s * v) < radius + width / 2)
-        throw std::runtime_error("Copper inside mounting keepout");
+        throw std::runtime_error(
+          std::format("Copper inside mounting keepout {},{}: {},{} to {},{}", x, y, a, b, c, d));
     };
     for (const auto& p : board.at("pads"))
       check(p.at("x"), p.at("y"), p.at("x"), p.at("y"), p.at("diameter"));
@@ -114,7 +139,8 @@ Json fabricate(const Json& design, bool includeFiles)
 {
   const auto& board = design.at("board");
   checkKeepouts(design);
-  const auto silk = legend();
+  const bool b = design.contains("revision");
+  const auto silk = legend(b);
   const auto check = dfm({{"board", board}, {"silk", silk}});
   if (!check.at("valid").get<bool>())
     throw std::runtime_error("Power board DFM " + check.at("issues").dump());
@@ -139,10 +165,19 @@ Json fabricate(const Json& design, bool includeFiles)
                        {8, 35},
                        {8, 28},
                        {1, 28}}}});
-  const auto fill = planes({{"board", board}, {"zones", zones}});
+  // Leave a window around the connector's slotted lands. Ground returns
+  // under both CC resistors and the protection network connect to L2.
+  if (b)
+    for (auto& zone : zones)
+      zone["points"] = {{1, 8},   {8, 8},  {8, 1},  {72, 1}, {72, 8}, {79, 8},  {79, 28}, {72, 28},
+                        {72, 35}, {8, 35}, {8, 28}, {1, 28}, {1, 21}, {17, 21}, {17, 15}, {1, 15}};
+
   Json summary = Json::array();
-  for (const auto& plane : fill.at("fills")) {
-    if (plane.at("areaMm2") <= 0 || plane.at("thermalCount") != (plane.at("layer") == 2 ? 7 : 5))
+  // Each plane is on its own layer and has its own net. Tile them independently.
+  for (const auto& zone : zones) {
+    const auto plane = planes({{"board", board}, {"zones", Json::array({zone})}}).at("fills").at(0);
+    if (plane.at("areaMm2") <= 0 ||
+        plane.at("thermalCount") != (plane.at("layer") == 2 ? (b ? 9 : 7) : 5))
       throw std::runtime_error("Incomplete power plane");
     summary.push_back({{"layer", plane.at("layer")},
                        {"net", plane.at("net")},
@@ -166,7 +201,7 @@ Json fabricate(const Json& design, bool includeFiles)
                                                                         {"F_Silk", "silk", 1},
                                                                         {"Edge", "profile", 1}}) {
     Json query{{"board", board}, {"kind", kind}, {"layer", layer}, {"silk", silk}};
-    if (layer == 2 || layer == 3) query["zones"] = zones;
+    if (layer == 2 || layer == 3) query["zones"] = Json::array({zones[layer - 2]});
     const auto x = x2(query);
     if (!x.value("camVerified", false)) throw std::runtime_error("Power board CAM " + name);
     files[name + ".gbr"] = x.at("gerber");
@@ -176,6 +211,7 @@ Json fabricate(const Json& design, bool includeFiles)
   for (const auto& p : design.at("mounts"))
     npth += std::format("X{:.4f}Y{:.4f}\n", p.at("x").get<double>(), p.at("y").get<double>());
   files["NPTH.drl"] = npth + "M30\n";
+  if (b) revb::plate(files, board);
   result["files"] = files;
   return result;
 }

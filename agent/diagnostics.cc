@@ -45,6 +45,11 @@ Json diagnoseElectronics()
   const auto probe = [](const std::string& name, const Json& args) {
     return studio::dispatch({{"tool", name}, {"arguments", args}});
   };
+  check("powerboardB", [&] {
+    const auto b = probe("powerboard", {{"revision", "B"}, {"fabrication", true}});
+    return b.at("valid") == true && b.at("thermal").at("withinRange") == true &&
+           b.at("manufacturing").at("independentCam").at("valid") == true;
+  });
   for (const auto *name : {"pairroute", "meander", "reroute", "impedance", "subckt"}) {
     check(name, [&] {
       const auto response = probe(name, studio::engineeringExample(name));

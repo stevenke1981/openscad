@@ -329,6 +329,33 @@ int main(int argc, char **argv)
     require(!exportGerber->isEnabled() && summary->text().contains("enclosure", Qt::CaseInsensitive),
             "Unchecked or conflicting case must block required export");
     capture("workbench-power-conflict");
+    auto *revB = widget->findChild<QPushButton *>("powerRevisionB");
+    require(revB && revB->isVisible(), "Missing Rev B switch");
+    input->setPlainText(R"({"fabrication":true,"lidHeightMm":16})");
+    revB->setFocus();
+    QTest::keyClick(revB, Qt::Key_Space);
+    require(execute() && summary->text().contains("CAM pass") && exportGerber->isEnabled(),
+            "Rev B CAM check");
+    capture("workbench-revb");
+    widget->resize(640, 420);
+    capture("workbench-revb-compact");
+    widget->resize(1024, 680);
+    input->setPlainText(
+      R"({"revision":"B","assemblyToleranceMm":0.85,"requireOcct":true,"fabrication":true})");
+    (void)execute();
+    require(!exportGerber->isEnabled() && summary->text().contains("enclosure", Qt::CaseInsensitive),
+            "Rev B tolerance must block export");
+    capture("workbench-revb-conflict");
+    input->setPlainText(R"({"revision":"B","step":true,"fabrication":false})");
+    (void)execute();
+    if (summary->text().contains("OCCT unavailable"))
+      require(!exportGerber->isEnabled(), "STEP unavailable");
+    else {
+      require(exportGerber->isEnabled() && exportGerber->text().contains("STEP"), "Rev B STEP only");
+      const auto path = root / "p4b.step";
+      saveTo(path);
+      require(std::filesystem::file_size(path) > 10000, "Empty Rev B STEP");
+    }
     const int hdiIndex = tool->findData(QStringLiteral("hdi"));
     require(hdiIndex >= 0, "HDI tool is missing");
     tool->setCurrentIndex(hdiIndex);

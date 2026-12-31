@@ -166,6 +166,7 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent pairroute --input vias.json",
               "openscad-agent cam --input cam.json",
               "openscad-agent powerboard --input powerboard.json",
+              "openscad-agent powerboard --input powerboard-b.json",
               "openscad-agent filterboard --input filterboard.json",
               "openscad-agent wholeboard --input wholeboard.json",
               "openscad-agent partition --input partition.json",

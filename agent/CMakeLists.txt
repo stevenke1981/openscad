@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSCADAgent VERSION 1.14.0 LANGUAGES CXX)
+project(OpenSCADAgent VERSION 1.15.0 LANGUAGES CXX)
 
 if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
@@ -82,8 +82,8 @@ endforeach()
 agent_library(openscad-agent-corners process/process.cc)
 target_link_libraries(openscad-agent-corners PRIVATE OpenSCAD::EDA openscad-agent-pdk openscad-agent-bsim openscad-agent-spiceexpr)
 target_link_libraries(openscad-agent-wholeboard PRIVATE openscad-agent-globalroute)
-target_sources(openscad-agent-powerboard PRIVATE powerboard/library.cc powerboard/simulation.cc powerboard/fabrication.cc)
-target_sources(openscad-agent-mechanical PRIVATE powerboard/enclosure.cc)
+target_sources(openscad-agent-powerboard PRIVATE powerboard/input.cc powerboard/protection.cc powerboard/slots.cc powerboard/audit.cc powerboard/library.cc powerboard/simulation.cc powerboard/fabrication.cc)
+target_sources(openscad-agent-mechanical PRIVATE powerboard/enclosure.cc powerboard/assembly.cc)
 target_link_libraries(openscad-agent-powerboard PRIVATE openscad-agent-wholeboard openscad-agent-catalog openscad-agent-mechanical openscad-agent-x2 openscad-agent-dfm)
 target_link_libraries(openscad-agent-filterboard PRIVATE openscad-agent-x2 openscad-agent-dfm openscad-agent-cam)
 target_sources(openscad-agent-mos PRIVATE bsimdc/bsimdc.cc bsimphysics/bsimphysics.cc)
@@ -213,9 +213,15 @@ if(BUILD_TESTING)
   find_program(NGSPICE_TEST_EXECUTABLE NAMES ngspice_con.exe ngspice)
   find_program(NODE_TEST_EXECUTABLE NAMES node)
   if(NODE_TEST_EXECUTABLE)
+    add_test(NAME agent-power-revb-project COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/build-power.cjs" "$<TARGET_FILE:openscad-agent>" --test
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/powerboard-b.json")
     add_test(NAME agent-power-project COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/examples/build-power.cjs" "$<TARGET_FILE:openscad-agent>" --test)
     if(NGSPICE_TEST_EXECUTABLE)
+      add_test(NAME agent-power-revb-spice COMMAND "${NODE_TEST_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/build-power.cjs" "$<TARGET_FILE:openscad-agent>" --test
+        "${CMAKE_CURRENT_SOURCE_DIR}/examples/powerboard-b.json" "${NGSPICE_TEST_EXECUTABLE}")
       add_test(NAME agent-power-spice COMMAND "${NODE_TEST_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/examples/build-power.cjs" "$<TARGET_FILE:openscad-agent>" --test
         "${CMAKE_CURRENT_SOURCE_DIR}/examples/powerboard.json" "${NGSPICE_TEST_EXECUTABLE}")

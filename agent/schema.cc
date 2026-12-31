@@ -352,9 +352,15 @@ Json Session::tools() const
               {"output", text}},
              {"board", "bga", "via", "traceWidth", "escapeLength"}));
   add("powerboard",
-      "Route a four-layer USB-C 5 V to 3.3 V board. DC equivalent, thermal planes and OCCT enclosure "
+      "USB-C 5V to 3.3V. Set revision B for protected native socket, transient, thermal, independent "
+      "CAM and OCCT tolerance "
       "check. Set fabrication for X2 and separate drill files.",
-      object({{"inputV", number},
+      object({{"revision", text},
+              {"ambientC", number},
+              {"assemblyToleranceMm", number},
+              {"step", {{"type", "boolean"}}},
+              {"auditFiles", {{"type", "object"}, {"additionalProperties", {{"type", "string"}}}}},
+              {"inputV", number},
               {"loadMa", number},
               {"ledOhm", number},
               {"lidHeightMm", number},

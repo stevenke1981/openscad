@@ -209,6 +209,9 @@ for(const name of ["powerboard","filterboard","partition","wholeboard","cam","bg
   cases.push([name,example(name)]);
 }
 cases.push(["powerboard",{...example("powerboard"),output:"rail.json"}]);
+assert.equal(diagnostic.electronics.powerboardB.ok,true);
+cases.push(["powerboard",{...example("powerboard-b"),requireOcct:false,output:"revb.json"}]);
+cases.push(["powerboard",{revision:"B",assemblyToleranceMm:.85,requireOcct:true},3]);
 cases.push(["powerboard",{lidHeightMm:6,requireOcct:true},3]);
 cases.push(["zones",{...example("zones"),output:"plane.gbr"}]);
 cases.push(["stackup",example("stackup"),exact?0:3]);
@@ -251,8 +254,8 @@ assert.equal(expected[4].changes.length, 2);
 assert.equal(expected.at(-3).cursor.value,terminal.samples[10].id);
 assert.equal(expected.at(-1).revision,6);
 // The subscription tracks workspace documents. Scope has its own revision.
-// The powerboard bundle adds one workspace publication on both backends.
-const publications = exact ? 17 : 10;
+// The powerboard bundle adds two workspace publications on both backends.
+const publications = exact ? 18 : 11;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -283,7 +286,7 @@ for (const root of [cli, mcp]) {
   if (exact)
     assert.ok(fs.readFileSync(path.join(root, "model.step"), "utf8").startsWith("ISO-10303-21;"));
 }
-for (const file of ["rail.json", project, "batch.json", "pair.json", "catalog.json", "next.json", "routed.json"])
+for (const file of ["revb.json", "rail.json", project, "batch.json", "pair.json", "catalog.json", "next.json", "routed.json"])
   assert.equal(
     fs.readFileSync(path.join(cli, file), "utf8"),
     fs.readFileSync(path.join(mcp, file), "utf8"),

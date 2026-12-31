@@ -31,8 +31,18 @@ Json simulate(const Json& design, double input, double loadMa)
       {{"type", name.substr(0, 1)}, {"name", name}, {"a", a}, {"b", b}, {"value", v}});
     deck += std::format("{} {} {} {}\n", name, a, b, v);
   };
-  add("VbusIn", pin("J1", 7), pin("J1", 8), input);
-  add("Vdrop", pin("U1", 2), "REF", input - nominal);
+  const bool b = design.contains("revision");
+  const double bias = b ? .0001 : 0, diode = b ? .30 : 0, fuse = b ? 1.5 : 0;
+  const double expected = (nominal - rout * loadMa / 1000 + rout * vf / ohms) / (1 + rout / ohms);
+  const double vin = input - diode - fuse * (loadMa / 1000 + (expected - vf) / ohms + iq + bias);
+  if (b) {
+    add("VbusIn", pin("J1", 2), pin("J1", 1), input);
+    add("Rfuse", pin("F1", 1), pin("F1", 2), fuse);
+    add("Itvs", pin("D3", 1), pin("D3", 2), bias);
+    add("Vschottky", pin("D2", 1), pin("D2", 2), diode);
+    for (const auto *id : {"R2", "R3"}) add(id, pin(id, 1), pin(id, 2), 5100);
+  } else add("VbusIn", pin("J1", 7), pin("J1", 8), input);
+  add("Vdrop", pin("U1", 2), "REF", vin - nominal);
   add("Rout", "REF", pin("U1", 3), rout);
   add("Iq", pin("U1", 2), pin("U1", 1), iq);
   add("C1", pin("C1", 2), pin("C1", 1), 2.2e-6);
@@ -44,8 +54,8 @@ Json simulate(const Json& design, double input, double loadMa)
   const auto& sample = result.at("samples")[0];
   const double v = sample.at("voltages").at("v33"), led = sample.at("currents").at("r1");
   const double current = -sample.at("currents").at("vbusin").get<double>();
-  const double expected = (nominal - rout * loadMa / 1000 + rout * vf / ohms) / (1 + rout / ohms);
-  if (std::abs(v - expected) > 1e-8 || std::abs(current - led - iq - loadMa / 1000) > 1e-9 || led <= 0)
+  if (std::abs(v - expected) > 1e-8 || std::abs(current - bias - led - iq - loadMa / 1000) > 1e-9 ||
+      led <= 0)
     throw std::runtime_error("Inconsistent rail operating point");
   return {
     {"backend", "mna"},
@@ -54,8 +64,8 @@ Json simulate(const Json& design, double input, double loadMa)
     {"outputV", v},
     {"ledMa", led * 1000},
     {"inputMa", current * 1000},
-    {"ldoLossMw", 1000 * (input * current - v * (current - iq))},
-    {"assumptions", {{"passDropV", input - nominal}, {"outputOhm", rout}, {"ledVf", vf}, {"biasA", iq}}},
+    {"ldoLossMw", 1000 * (vin * (current - bias) - v * (current - bias - iq))},
+    {"assumptions", {{"passDropV", vin - nominal}, {"outputOhm", rout}, {"ledVf", vf}, {"biasA", iq}}},
     {"components", components},
     {"residuals", result.at("residuals")},
     {"netlist", deck + ".save v(vbus) v(v33) i(VbusIn) i(Vled)\n.op\n.end\n"}};

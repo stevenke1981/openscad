@@ -334,8 +334,19 @@ QString summarize(const Json& result)
     lines << QString("4 layers   ·   %1 tracks   ·   2 planes   ·   DRC passed")
                .arg(result.at("board").at("traces").size());
     if (!fit.at("checksPerformed").get<bool>()) lines << "OCCT unavailable · enclosure unchecked";
-    else if (!fit.at("valid").get<bool>()) lines << "Enclosure conflict · increase lidHeightMm";
+    else if (!fit.at("valid").get<bool>()) lines << "Enclosure conflict · check lid or tolerance";
+    else if (fit.contains("worstGapMm"))
+      lines << QString("OCCT   ·   case %1 mm   ·   parts %2 mm")
+                 .arg(metric(fit, "worstGapMm"), metric(fit.at("componentPairs"), "worstGapMm"));
     else lines << QString("OCCT   ·   minimum enclosure gap %1 mm").arg(metric(fit, "minimumGapMm"));
+    if (result.contains("thermal")) {
+      const auto& m = result.at("manufacturing");
+      const auto cam = m.contains("independentCam")
+                         ? (m.at("independentCam").at("valid") == true ? "pass" : "FAIL")
+                         : "not run";
+      lines << QString("Rev B   ·   Tj %1 °C   ·   CAM %2")
+                 .arg(metric(result.at("thermal"), "steadyJunctionC"), cam);
+    }
   }
   if (result.contains("cutoffHz"))
     lines << QString("RC low-pass · %1 Hz · 8 plated holes\n%2 files · %3 DFM checks")
@@ -479,6 +490,10 @@ private:
     top->addWidget(toolLabel);
     top->addWidget(tool_);
     top->addWidget(liveProject_);
+    revB_ = new QPushButton("Use Rev B", this);
+    revB_->setToolTip("Keep current board parameters and switch to the protected USB-C receptacle");
+    revB_->setObjectName("powerRevisionB");
+    top->addWidget(revB_);
     top->addStretch(1);
     top->addWidget(loadButton_);
     outer->addLayout(top);
@@ -566,6 +581,20 @@ private:
       clearResult();
       status_->setText("Project source changed · run again.");
     });
+    connect(revB_, &QPushButton::clicked, this, [this] {
+      if (running_ || tool() != "powerboard") return;
+      try {
+        auto request = Json::parse(input_->toPlainText().toStdString());
+        if (!request.is_object()) throw std::invalid_argument("Expected powerboard object");
+        request["revision"] = "B";
+        if (!request.contains("assemblyToleranceMm")) request["assemblyToleranceMm"] = .35;
+        if (!request.contains("ambientC")) request["ambientC"] = 25;
+        input_->setPlainText(QString::fromStdString(request.dump(2)));
+        status_->setText("Rev B · native USB-C. Run preview to verify the board.");
+      } catch (const std::exception& e) {
+        setError(QString::fromUtf8(e.what()));
+      }
+    });
     connect(loadButton_, &QPushButton::clicked, this, [this] { loadFile(); });
     connect(runButton_, &QPushButton::clicked, this, [this] { runTool(); });
     connect(applyButton_, &QPushButton::clicked, this, [this] { applyPreview(); });
@@ -606,6 +635,7 @@ private:
                           name == "copper";
     const bool waveform = name == "compact" || name == "mos" || name == "bsimdc" || name == "subckt";
     liveProject_->setVisible(usesProject(name));
+    revB_->setVisible(name == "powerboard");
     applyButton_->setVisible(usesProject(name) && !artifact);
     exportButton_->setText(name == "powerboard"                                    ? "Export board…"
                            : (name == "zones" || name == "planes" || name == "x2") ? "Export Gerber…"
@@ -729,6 +759,7 @@ private:
       tool_->setEnabled(false);
       liveProject_->setEnabled(false);
       loadButton_->setEnabled(false);
+      revB_->setEnabled(false);
       input_->setEnabled(false);
       status_->setText("Running " + toolTitle(name) + "…");
       const auto root = root_;
@@ -762,6 +793,7 @@ private:
       tool_->setEnabled(true);
       liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
+      revB_->setEnabled(true);
       input_->setEnabled(true);
       setError(QString::fromUtf8(error.what()));
     }
@@ -780,6 +812,7 @@ private:
       tool_->setEnabled(true);
       liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
+      revB_->setEnabled(true);
       input_->setEnabled(true);
       if (!result_->is_object()) throw std::invalid_argument("Tool returned a non-object result");
       summary_->setText(summarize(*result_));
@@ -808,7 +841,10 @@ private:
       views_->setTabVisible(0, plotted);
       views_->setCurrentIndex(plotted ? 0 : 1);
       Json display = *result_;
-      if (tool() == "powerboard") display.at("manufacturing").erase("files");
+      if (tool() == "powerboard") {
+        display.at("manufacturing").erase("files");
+        display.at("caseFit").erase("step");
+      }
       for (const auto *key : {"step", "text", "gerber"})
         if (display.contains(key) && display.at(key).is_string() &&
             (std::string_view(key) == "step" || result_->contains("valid")))
@@ -827,13 +863,17 @@ private:
       const bool hasStep = valid && ((result_->contains("step") && result_->at("step").is_string()) ||
                                      (result_->contains("text") && result_->at("text").is_string()));
       const bool hasGerber = valid && result_->contains("gerber") && result_->at("gerber").is_string();
-      exportButton_->setText(tool() == "powerboard" ? "Export board…"
-                             : (tool() == "zones" || tool() == "planes" || tool() == "x2")
-                               ? "Export Gerber…"
-                               : "Export STEP…");
+      exportButton_->setText(
+        tool() == "powerboard"
+          ? (result_->at("caseFit").contains("step") && !result_->at("manufacturing").contains("files")
+               ? "Export STEP…"
+               : "Export board…")
+        : (tool() == "zones" || tool() == "planes" || tool() == "x2") ? "Export Gerber…"
+                                                                      : "Export STEP…");
       exportButton_->setEnabled(
         hasStep || hasGerber ||
-        (valid && tool() == "powerboard" && result_->at("manufacturing").contains("files")));
+        (valid && tool() == "powerboard" &&
+         (result_->at("manufacturing").contains("files") || result_->at("caseFit").contains("step"))));
       const bool hasValidity = result_->contains("valid") && result_->at("valid").is_boolean();
       status_->setText(applyButton_->isEnabled()
                          ? "Valid preview · review the change summary before Apply."
@@ -848,6 +888,7 @@ private:
       tool_->setEnabled(true);
       liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
+      revB_->setEnabled(true);
       input_->setEnabled(true);
       result_.reset();
       resultFromLive_ = false;
@@ -920,7 +961,9 @@ private:
     if (board) {
       bundle = result_->dump();
       step = &bundle;
-    } else if (gerber) step = &result_->at("gerber");
+    } else if (tool() == "powerboard" && result_->at("caseFit").contains("step"))
+      step = &result_->at("caseFit").at("step");
+    else if (gerber) step = &result_->at("gerber");
     else if (result_->contains("step") && result_->at("step").is_string()) step = &result_->at("step");
     else if (result_->contains("text") && result_->at("text").is_string() &&
              result_->contains("valid") && result_->at("valid") == true)
@@ -970,6 +1013,7 @@ private:
   std::filesystem::path root_;
   QComboBox *tool_ = nullptr;
   QCheckBox *liveProject_ = nullptr;
+  QPushButton *revB_ = nullptr;
   QPushButton *loadButton_ = nullptr;
   QPushButton *runButton_ = nullptr;
   QPushButton *applyButton_ = nullptr;

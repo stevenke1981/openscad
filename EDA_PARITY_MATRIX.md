@@ -2,6 +2,23 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.15.0 原生 USB-C 四層電源板 P4 Rev B
+
+基準為 `87e1b3864f1e06ff89a2f37ef6bf9319a069049d`，重跑 113/113。[Rev B 操作、資料表與限制](agent/POWERBOARD.md) 及 [JSON](agent/examples/powerboard-b.json) 使用同一個 `powerboard` 入口。省略 revision 保留 Rev A。OpenSCAD 主程式仍為 C++17，模組使用 C++23。
+
+| 參考能力 | 實作與測試證據 | 尚未驗收與優先順序 |
+|---|---|---|
+| USB-C 與保護電路 | PASS。[原生插座與網表](agent/powerboard/input.cc) 依 Kycon 六腳垂直式圖面，兩條 CC 各接 5.1 kΩ，MF-R025、1N5817 與 P6KE6.8A 分別接入保險絲、反向阻隔與 TVS 支路。[接腳與異常測試](agent/tests/powerboard.cc) 驗證雙向插入的兩組電源腳、極性、網路及不合法參數。 | P0。僅 5 V 受電，無 PD。過流跳脫曲線、反向漏電、插拔、浪湧與 ESD 實測 NOT_RUN。TVS 額定脈衝箝位高於 U1 耐壓。 |
+| 全板、覆銅與板廠資料 | PASS。80 × 36 × 1 mm，26 條外層線，DRC 未接 0，8057 次 DFM 檢查。[佈線](agent/powerboard/powerboard.cc) 計入長圓形外殼銅箔。L2 接地 2260.98 mm² 和 9 處熱焊盤，L3 電源 2257.42 mm² 和 5 處。26 個鍍通圓孔、8 個 [G85 電鍍槽](agent/powerboard/slots.cc) 與 4 個非鍍通孔。 | P0。端子焊盤改為 Ø1 mm，最小名義環寬 0.10 mm。需確認板廠能力、焊錫填充、板厚與剛性。 |
+| 獨立 CAM 回讀 | PASS。[獨立解析器](agent/powerboard/audit.cc) 不使用原有 CAM 讀取器或 Gerber 寫入器。另由 [重建程式](agent/examples/build-power.cjs) 把十份檔案從磁碟讀回。比對層別、極性、焊盤、走線、機殼焊腳間距、覆銅面積與熱連接、孔位及槽長寬。篡改銅層、阻焊、鑽孔、刪除板框均遭拒。 | P0。限本機 P4 X2 與 G85 格式。含原檔一致性檢查，絲印僅測非空與內容一致。外部板廠 CAM 和實體打樣 NOT_RUN。 |
+| 電源、暫態與熱 | PASS。[原生模型](agent/powerboard/protection.cc) 與 [ngspice 獨立積分](agent/examples/revb-spice.cjs) 比較峰值、負載最低和穩態，30231 筆，三項最大差約 28.13 µV。5 V、1 kΩ、1 ms 切入 50 mA，啟動峰值 3.4325 V，切換最低 3.2754 V，穩態 3.2923 V。25 °C 下 U1 68.38 mW，預估升溫 6.29 °C。 | P0。3 µs 迴路及 30 s 熱時間常數為假設，TO-92 θJA 92 °C/W。廠商動態模型、實際溫升與長時間穩定性 NOT_RUN。 |
+| OCCT23 與公差 | PASS。[參數實體](agent/powerboard/assembly.cc) STEP 回讀 72 個實體，含板材、端子與外殼。105 組元件配對、插頭量規和外殼，採 0.35 mm 相對公差時殼體剩 0.65 mm，C1/C2 剩 0.23 mm。12 mm 低蓋或 0.85 mm 公差均阻止輸出。 | P0。尺寸化幾何保留簡化。插座腳槽模型扣 0.05 mm 偏移僅餘 0.032 mm。外購件全尺寸實測、固定件、插拔力與密封 NOT_RUN。 |
+| Qt、CLI、雙向 MCP | PASS。[Qt 測試](agent/tests/qt_workbench.cc) 切換 Rev B、預覽曲線、單獨輸出 STEP、拒絕干涉。兩種離屏視窗 1024 × 680 和 640 × 420。[跨介面測試](agent/tests/studio-transport.cjs) 83 工具，有 OCCT 92 請求、18 通知，無 OCCT 85 請求、11 通知。[Skill](agent/skills/openscad-validation/SKILL.md)、help、doctor 已更新。 | P1。窄視窗圖內字偏小。完整 OpenSCAD 主視窗重建與實體螢幕測試 NOT_RUN。 |
+
+Windows 11、Ryzen 9 3900X、GCC 16.2、Qt 6.12.1、OCCT23，Release 115/115，無 GUI 的 C++ deterministic gate 109/109。最後調整裝配圖標籤後重跑 JavaScript check 與無 GUI 板級測試 5/5。安裝版重建 26 份設計檔，只有 STEP 標頭的產生時間不同。完整封裝 33 份與製造包 10 份解壓並逐檔比對。獨立複查視覺 97/100。
+
+同一 Rev B 輸入以兩版 Release CLI 交替執行，各預熱 1 次後各取 5 個樣本，要求 OCCT，不輸出 STEP。加入包圍盒距離下限篩選前後，預覽中位時間 3417 → 700 ms，含製造資料 3644 → 925 ms，兩組結果各自逐位元組相同。[既有串流](agent/tests/stream-alternating.cjs) 各 20 組、每組 36 幀，1／4／9／33 組輸入的中位時間由 2.238／2.157／2.195／11.677 ms 變為 2.190／2.201／2.188／11.475 ms，未見一致加速。
+
 ## 1.14.0 四層 USB-C 電源板 P4 Rev A
 
 基準為 fork 的 `dc5ab9fe2aeafa0d2ff09e39fc2ab3f73e074352`，本機先重跑 110/110。以 [P4 操作與裝配](agent/POWERBOARD.md) 的單一 [JSON](agent/examples/powerboard.json) 驅動 C++23 [powerboard](agent/powerboard/powerboard.cc)，主程式維持 C++17。下列 PASS 限數位原型。廠商型號、方向與接腳參考 [Adafruit 4090](https://www.adafruit.com/product/4090) 及 [MCP1700](https://ww1.microchip.com/downloads/en/DeviceDoc/MCP1700-Data-Sheet-20001826F.pdf)。

@@ -1,0 +1,11 @@
+{
+  "revision": "B",
+  "inputV": 5,
+  "loadMa": 50,
+  "ledOhm": 1000,
+  "ambientC": 25,
+  "lidHeightMm": 16,
+  "assemblyToleranceMm": 0.35,
+  "fabrication": true,
+  "requireOcct": true
+}
