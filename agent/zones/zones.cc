@@ -222,7 +222,7 @@ public:
       first = false;
     }
   }
-  Json render(bool remove, double minimum, std::string base)
+  Json render(bool remove, double minimum, std::string base, bool components)
   {
     strips();
     struct Island {
@@ -244,7 +244,7 @@ public:
     const auto discard = [&](const Island& item) {
       return item.area + eps < minimum || (remove && !item.anchored);
     };
-    Json regions = Json::array();
+    Json regions = Json::array(), groups = Json::array();
     double area = 0;
     std::string text;
     for (std::size_t i = 0; i < tiles.size(); ++i) {
@@ -254,6 +254,7 @@ public:
       if (t.left == t.right) poly.erase(poly.begin());
       if (t.topLeft == t.topRight) poly.pop_back();
       regions.push_back(poly);
+      if (components) groups.push_back(root(i));
       area += t.area();
       text += "G36*\n";
       poly.push_back(poly.front());
@@ -276,6 +277,7 @@ public:
                 {"areaMm2", area},
                 {"removedCount", std::ranges::count_if(
                                    islands, [&](const auto& item) { return discard(item.second); })}};
+    if (components) result["groups"] = std::move(groups);
     if (valid) result["gerber"] = std::move(base);
     else result["reason"] = "No copper remains after clipping and island removal";
     return result;
@@ -284,6 +286,10 @@ public:
 }  // namespace
 
 Json zones(const Json& args)
+{
+  return zoneTiles(args, nullptr);
+}
+Json zoneTiles(const Json& args, const Json& reservations)
 {
   check(args.contains("board") != args.contains("project"), "Supply board or project");
   const auto board =
@@ -316,6 +322,18 @@ Json zones(const Json& args)
   const auto& keepouts = args.contains("keepouts") ? args.at("keepouts") : empty;
   check(keepouts.is_array() && keepouts.size() <= 128, "Expected up to 128 keepouts");
   for (const auto& item : keepouts) fill.polygon(outline(item));
+  for (const auto& reserve : reservations) {
+    const auto boundary = outline(reserve.at("points"));
+    fill.polygon(boundary);
+    if (reserve.at("net") != net) {
+      const double margin = std::max(c, dimension(reserve.at("clearance")));
+      if (margin > 0) {
+        Json closed = boundary;
+        closed.push_back(boundary.front());
+        fill.track({{"points", std::move(closed)}, {"width", 2 * margin}}, 0);
+      }
+    }
+  }
   for (const auto& plane : board.value("planes", empty))
     check(plane.at("layer") != layer, "Replace existing plane before filling this layer");
   bool known = false;
@@ -335,8 +353,9 @@ Json zones(const Json& args)
     else if (trace.value("layer", 1) == layer) fill.track(trace, c);
   }
   check(known || !args.contains("project"), "No conductor for zone net on project board");
-  auto result = fill.render(args.value("removeIslands", false), minimum,
-                            files.at("copperLayers").at(layer - 1).get<std::string>());
+  auto result =
+    fill.render(args.value("removeIslands", false), minimum,
+                files.at("copperLayers").at(layer - 1).get<std::string>(), !reservations.is_null());
   result["net"] = net;
   result["layer"] = layer;
   return result;

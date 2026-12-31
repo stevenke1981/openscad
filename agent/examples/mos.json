@@ -1,0 +1,11 @@
+{
+  "model": {
+    "name": "ncore", "type": "nmos", "level": 54, "version": "4.8.2",
+    "parameters": {"vth0": 0.42, "u0": 500, "toxe": 2.5e-9, "k1": 0.5, "phi": 0.7}
+  },
+  "w": 1e-6,
+  "l": 3.5e-7,
+  "tempC": 27,
+  "bias": {"vds": 1.2, "vbs": 0},
+  "sweep": {"type": "vgs", "start": 0, "stop": 1.2, "step": 0.05}
+}

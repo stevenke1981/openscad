@@ -1,0 +1,33 @@
+{
+  "method": "fdtd",
+  "er": 4.2,
+  "sigmaSm": 0.015,
+  "airCells": 1,
+  "board": {
+    "width": 8,
+    "height": 8,
+    "thickness": 1.6,
+    "clearance": 0.2,
+    "layers": 4,
+    "pads": [
+      { "name": "P1", "net": "SIG", "x": 1.5, "y": 4, "diameter": 1.4, "layer": 1 },
+      { "name": "P2", "net": "SIG", "x": 6.5, "y": 4, "diameter": 1.4, "layer": 1 }
+    ],
+    "traces": [
+      { "id": "T1", "net": "SIG", "width": 1.2, "layer": 1, "points": [[1.5, 4], [6.5, 4]] }
+    ],
+    "vias": []
+  },
+  "simulation": {
+    "nx": 16,
+    "ny": 16,
+    "nz": 8,
+    "steps": 120,
+    "sampleStride": 4,
+    "cflSafety": 0.9,
+    "source": { "component": "ex", "index": [3, 3, 4], "frequencyHz": 1000000000, "amplitudeVPerM": 1, "pulseWidthCycles": 2 },
+    "probe": { "component": "ex", "index": [13, 13, 4] },
+    "frequenciesHz": [500000000, 1000000000],
+    "slice": { "component": "ex", "axis": "z", "index": 4 }
+  }
+}

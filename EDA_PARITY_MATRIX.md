@@ -2,6 +2,39 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.10.0 三維板級場解、BGA 疊孔與表面製程
+
+[使用方式與限制](agent/PHYSICS.md) · [Agent 操作流程](agent/skills/openscad-physics/SKILL.md) · [可執行範例](agent/examples)
+
+下列 PASS 僅涵蓋各列所列的行為。產品對齊仍依缺口欄追蹤。
+
+| 參考功能 | 目前實作與實測 | 測試證據 | 缺口與優先順序 |
+|---|---|---|---|
+| 3D 時域 Maxwell 場解 | PASS。fdtd 以三維 Yee 交錯網格更新六分量，支援 PEC 盒、導電損耗、脈衝、探針、DFT 與切片。腔模峰值距離散解析值小於 1%。零激勵與違反 CFL 的反例均驗證。 | [fdtd.cc](agent/tests/fdtd.cc) | P1。封閉 PEC 邊界，10 萬格、1,600 萬次格點更新上限。PML、波埠校正與開放空間輻射 NOT_RUN。 |
+| 3D 頻域 Maxwell 場解 | PASS。fem 使用四面體一階 Nédélec 邊元素。均質無損案例有 162 個四面體、279 條邊，掃頻峰值 5.900 GHz，解析值 5.854206 GHz，相對差 0.782%。每個頻點檢查複數殘差，有損或異質材料不套用此誤差。 | [fem.cc](agent/tests/fem.cc) | P1。稠密求解限制為 512 邊。未驗證任意幾何、自適應收斂或量測板。 |
+| 同一份 PCB 驅動兩種求解器 | PASS。boardem 從板或專案產生互斥的介質與 PEC 體素。走線加寬改變 FDTD 探針，新增孔壁改變 FEM 場切片。整板銅箔完全漏取時拒絕求解。 | [boardem.cc](agent/tests/boardem.cc) | P1。等距層、格心取樣，粗網格可漏掉局部細節。尚未納入覆銅區、封裝、非矩形板框與粗糙度。 |
+| HDI 與高密度 BGA 逃線 | PASS。fanout 對 8×8、0.8 mm 間距的 64 網路產生 64 條 dogbone、64 個 L1→2 盲孔與 64 個同中心 L2→3 埋孔，逐候選與最終板執行 DRC，遇阻礙會回報失敗。 | [fanout.cc](agent/tests/fanout.cc) | P1。固定三層路徑與有限候選搜尋，仍須接續 L3 走線。未驗證任意疊孔製程、全域最佳化或封裝廠規。 |
+| BSIM3／4 原生模型與廠商 PDK | PASS。process 讀取 .lib、續行與尺寸分箱，分開回報外部與原生警告。mos 處理 LEVEL 49 TOX、54 TOXE 的部分 DC 方程、數值導數及近似電荷。compact 可用 modelEngine=mos 進入 Newton MNA。比對 ngspice 47 同一組 16 點合成 NMOS 掃描，最大電流絕對差分別為 0.301636 和 0.310523 mA。 | [process.cc](agent/tests/process.cc)、[mos.cc](agent/tests/mos.cc)、[compact.cc](agent/tests/compact.cc)、[physics.cjs](agent/tests/physics.cjs) | P0。完整 BSIM3／4、晶圓廠驗證 NOT_RUN。尚缺完整接面、漏電、NQS、暫態電荷、雜訊、統計模型與廠商語法。差值是回歸觀測，無精度等效宣稱。 |
+| 多覆銅區與跨層孤島 | PASS。planes 以優先權、穩定 ID 與較大間距保留邊界，透過實際層跨度、同網走線、焊盤和過孔連通。測試 100 mm² 兩區分配 40 + 60、重排不變、失去焊盤錨點、移除孤島和指定層 Gerber。 | [planes.cc](agent/tests/planes.cc)、[physics.cjs](agent/tests/physics.cjs) | P1。最多 32 區、5,000 個多邊形片。高優先區的空洞不回填。圓形間距以外接多邊形近似，未做 CAM 廠認證。 |
+| OCCT23 板面處理 | PASS。finish 共用 planes 結果，對實體阻焊層切圓孔，沿向量線段拉伸絲印並避開窗。範例有 4 個開窗、2 條絲印、1 個熱焊盤。檢查幾何有效性、開窗後體積及 STEP 回讀。 | [finish.cc](agent/tests/finish.cc)、[範例](agent/examples/finish.json) | P1。僅名目圓形開窗與顯式筆畫，尚缺最小阻焊橋、文字排版及製程補償。外殼檢查沿用原層疊包絡，未依成品油墨重算。 |
+| Qt、雙向 MCP、CLI 與 Skills | PASS。67 個工具，含 8 個新入口。66 組跨介面請求一致、14 次發布通知。Qt 原生頁籤實測輸入、鍵盤、失敗回復、Gerber／STEP 匯出及 I(d) 波形發布。主視窗測試載入 DLL，切換 3D、佈線、波形、FDTD 和 MOS。 | [studio-transport.cjs](agent/tests/studio-transport.cjs)、[qt_workbench.cc](agent/tests/qt_workbench.cc)、[流程](agent/skills/openscad-physics/SKILL.md) | P2。OpenSCAD C++17 主程式沿用既有建置的靜態庫重新連結測試宿主。未跑全平台或上游完整回歸。 |
+
+### 1.10 驗證與效能
+
+Windows 11、Ryzen 9 3900X、32 GB、WinLibs GCC 16.2 UCRT、C++23 Release、Qt 6.12.1、OCCT23、ngspice 47。以同機 1.9.0 `838a7325` 為基準，保留完整回應相等檢查。每筆含 10 個相同請求，預熱後各取 20 筆，數字為毫秒 p50 / p95。常駐模式含 JSON、IPC 與驗證。
+
+| 工作負載 | 1.9.0 | 1.10.0 |
+|---|---:|---:|
+| 內嵌 compact，單次 batch 程序 | 27.30 / 28.08 | 25.58 / 26.98 |
+| 內嵌 compact，常駐 stream | 2.90 / 3.09 | 1.40 / 1.53 |
+| 檔案型分壓器，單次 batch 程序 | 23.75 / 24.44 | 23.29 / 23.97 |
+| 檔案型分壓器，常駐 stream | 2.11 / 2.23 | 2.16 / 2.29 |
+
+[重跑量測](agent/tests/stream-benchmark.cjs)。每個批次保留一個成功的純內嵌結果，鍵值含工具名稱與完整序列化參數。檔案型請求仍重新開檔，常駐案例略慢。不同輸入和一次性工作不能套用上述加速比。
+
+- 測試基準為 83 項。新版本含 Qt 與 OCCT23 的 92 項、無 GUI 的 86 項分開執行。外部 BSIM330 與 BSIM482 範例各讀入一張 N1 模型卡，驗證模型選取與相容性警告，沒有把匯入成功計作完整原生求解。
+- 獨立審查重新檢查來源邊界、材料盒重疊、反向 MOS 和有損腔體標示。Qt 八個工具初版畫面 84 分，修正覆銅統計、色階、探針與切片標示後 90 分。構圖 4（64 腳圖仍密集）、可讀性 4（窄版資訊較密）、對比 5（對數色階）、一致性 5（摘要和分層結果可分辨）、回饋 4（含執行與錯誤狀態）、用途 5（座標單位、電流與層別可辨）。圖像為本機驗收紀錄，Qt 測試可重建。
+
 ## 1.9.0 導波色散、HDI、原生 MOS、覆銅及實體層疊
 
 [操作與物理假設](agent/ADVANCED.md) · [Agent 工作流程](agent/skills/openscad-advanced/SKILL.md) · [跨模組驗證](agent/tests/advanced.cjs)。PASS 只涵蓋下列輸入和斷言。完整商用軟體對齊及製造簽核仍待驗證。

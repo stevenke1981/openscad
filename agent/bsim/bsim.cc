@@ -123,31 +123,31 @@ struct Model {
 const std::set<std::string>& supportedParameters()
 {
   static const std::set<std::string> values = {
-    "a0",      "a1",       "a2",       "ags",      "alpha0",   "alpha1",    "at",       "b0",
-    "b1",      "beta0",    "bigb",     "binunit",  "bv",       "bvd",       "bvs",      "capmod",
-    "cdsc",    "cdscb",    "cdscd",    "cf",       "cgbo",     "cgdo",      "cgdl",     "cgso",
-    "cgsl",    "ckappa",   "clc",      "cle",      "delta",    "dmcg",      "dmci",     "dmdg",
-    "dmdg",    "dmdg",     "dmci",     "dsub",     "dvt0",     "dvt0w",     "dvt1",     "dvt1w",
-    "dvt2",    "dvt2w",    "dwc",      "dwg",      "dwb",      "elm",       "eta0",     "etab",
-    "fbjtii",  "ijthdfwd", "ijthsfwd", "ijthdrev", "ijthsrev", "js",        "jssw",     "jsswg",
-    "k1",      "k1w1",     "k1w2",     "k2",       "k3",       "k3b",       "keta",     "kt1",
-    "kt1l",    "kt2",      "ku0",      "kvth0",    "l",        "lint",      "ll",       "llc",
-    "lln",     "lw",       "lwc",      "lwn",      "lwlc",     "mjsw",      "mjswg",    "mjd",
-    "mjs",     "minv",     "moin",     "n",        "nch",      "nfactor",   "ngate",    "nlx",
-    "noff",    "nsub",     "ntnoi",    "pclm",     "pdibl1",   "pdibl2",    "pdiblc1",  "pdiblc2",
-    "pdiblcb", "pdits",    "pditsd",   "pditsl",   "pscbe1",   "pscbe2",    "psub",     "ptwg",
-    "ptwgt",   "pvag",     "rdsw",     "rdw",      "rsw",      "rsh",       "rshg",     "rshb",
-    "rshd",    "rshs",     "saref",    "sbref",    "sc",       "scref",     "ss",       "t",
-    "tcj",     "tcjsw",    "tcjswg",   "tnom",     "tox",      "toxm",      "toxref",   "u0",
-    "ua",      "ua1",      "ub",       "ub1",      "uc",       "uc1",       "ud",       "ute",
-    "u0",      "vbm",      "vfb",      "voff",     "voffl",    "vsat",      "vth0",     "w",
-    "w0",      "wint",     "wlc",      "wr",       "xj",       "xpart",     "xt",       "xti",
-    "xtis",    "xtid",     "xtss",     "xtsd",     "xtssw",    "xtsswg",    "aigbacc",  "aigbinv",
-    "bigbacc", "bigbinv",  "cigbacc",  "cigbinv",  "eigbinv",  "epsrox",    "gidlmod",  "igcmod",
-    "igbmod",  "jss",      "jsd",      "jsws",     "jswd",     "jswgs",     "jswgd",    "lpe0",
-    "lpeb",    "moin",     "noia",     "noib",     "noic",     "oxideedge", "rbodymod", "rgatemod",
-    "rgeomod", "tnoimod",  "xgw",      "xgl",      "voffcv",   "acde",      "mstar",    "clc",
-    "cle",     "ckappas",  "ckappad",  "cgso",     "cgdo",     "cgbo"};
+    "a0",       "a1",       "a2",       "ags",      "alpha0",   "alpha1",  "at",        "b0",
+    "b1",       "beta0",    "bigb",     "binunit",  "bv",       "bvd",     "bvs",       "capmod",
+    "cdsc",     "cdscb",    "cdscd",    "cf",       "cgbo",     "cgdo",    "cgdl",      "cgso",
+    "cgsl",     "ckappa",   "clc",      "cle",      "delta",    "dmcg",    "dmci",      "dmdg",
+    "dmdg",     "dmdg",     "dmci",     "dsub",     "dvt0",     "dvt0w",   "dvt1",      "dvt1w",
+    "dvt2",     "dvt2w",    "dwc",      "dwg",      "dwb",      "elm",     "eta0",      "etab",
+    "fbjtii",   "ijthdfwd", "ijthsfwd", "ijthdrev", "ijthsrev", "js",      "jssw",      "jsswg",
+    "k1",       "k1w1",     "k1w2",     "k2",       "k3",       "k3b",     "keta",      "kt1",
+    "kt1l",     "kt2",      "ku0",      "kvth0",    "l",        "lint",    "ll",        "llc",
+    "lln",      "lw",       "lwc",      "lwn",      "lwlc",     "mjsw",    "mjswg",     "mjd",
+    "mjs",      "minv",     "moin",     "n",        "nch",      "nfactor", "ngate",     "nlx",
+    "noff",     "nsub",     "ntnoi",    "pclm",     "pdibl1",   "pdibl2",  "pdiblc1",   "pdiblc2",
+    "pdiblcb",  "pdits",    "pditsd",   "pditsl",   "pscbe1",   "pscbe2",  "psub",      "ptwg",
+    "ptwgt",    "pvag",     "rdsw",     "rdw",      "rsw",      "rsh",     "rshg",      "rshb",
+    "rshd",     "rshs",     "saref",    "sbref",    "sc",       "scref",   "ss",        "t",
+    "tcj",      "tcjsw",    "tcjswg",   "tnom",     "tox",      "toxm",    "toxe",      "toxref",
+    "u0",       "ua",       "ua1",      "ub",       "ub1",      "uc",      "uc1",       "ud",
+    "ute",      "u0",       "vbm",      "vfb",      "voff",     "voffl",   "vsat",      "vth0",
+    "w",        "w0",       "wint",     "wlc",      "wr",       "xj",      "xpart",     "xt",
+    "xti",      "xtis",     "xtid",     "xtss",     "xtsd",     "xtssw",   "xtsswg",    "aigbacc",
+    "aigbinv",  "bigbacc",  "bigbinv",  "cigbacc",  "cigbinv",  "eigbinv", "epsrox",    "gidlmod",
+    "igcmod",   "igbmod",   "jss",      "jsd",      "jsws",     "jswd",    "jswgs",     "jswgd",
+    "lpe0",     "lpeb",     "moin",     "noia",     "noib",     "noic",    "oxideedge", "rbodymod",
+    "rgatemod", "rgeomod",  "tnoimod",  "xgw",      "xgl",      "voffcv",  "acde",      "mstar",
+    "clc",      "cle",      "ckappas",  "ckappad",  "cgso",     "cgdo",    "cgbo"};
   return values;
 }
 
@@ -249,6 +249,9 @@ Model parseModel(const Json& input)
   positive("u0");
   positive("tox");
   positive("toxm");
+  positive("toxe");
+  if (model.level == 49 && model.parameters.contains("toxe"))
+    throw std::invalid_argument("Use TOX for LEVEL=49");
   positive("nch");
   positive("xj");
   positive("vsat");

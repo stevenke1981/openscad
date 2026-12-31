@@ -140,7 +140,9 @@ int run(int argc, fs::path::value_type **argv)
   const auto result = session.call(command, args);
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
-  if ((command == "stackup" || command == "hdi" || command == "zones" || command == "escape" ||
+  if ((command == "fdtd" || command == "fem" || command == "boardem" || command == "mos" ||
+       command == "process" || command == "fanout" || command == "planes" || command == "finish" ||
+       command == "stackup" || command == "hdi" || command == "zones" || command == "escape" ||
        command == "dense" || command == "delay" || command == "field" || command == "copper" ||
        command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
        command == "studio" || command == "live" || command == "shove" || command == "layerchange" ||

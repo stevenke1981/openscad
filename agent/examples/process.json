@@ -1,0 +1,8 @@
+{
+  "action": "select",
+  "corner": "tt",
+  "model": "ncore",
+  "w": 0.000001,
+  "l": 0.00000035,
+  "card": ".lib tt\n.model ncore nmos level=54 version=4.8.2 toxe=2.5n vtho=0.42 u0=500 lmin=0.2u lmax=0.5u wmin=0.5u wmax=4u\n+ k1=0.5 phi=0.7\n.model ncore nmos level=54 version=4.8.2 toxe=3n vtho=0.5 u0=400 lmin=0.5u lmax=1u wmin=0.5u wmax=4u\n.endl tt\n.lib ss\n.model ncore nmos level=49 version=3.3.0 tox=3n vtho=0.6 u0=350 lmin=0.2u lmax=1u\n.endl ss\n"
+}

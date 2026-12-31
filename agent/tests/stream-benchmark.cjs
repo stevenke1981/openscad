@@ -5,7 +5,8 @@ const {createInterface} = require("node:readline");
 const {performance} = require("node:perf_hooks");
 const [, , previous, current, root, file] = process.argv;
 assert.ok(file, "supply two binaries, workspace and divider JSON basename");
-const job = {name:"eda", arguments:{action:"solve",path:file}};
+const inline = file === "--compact";
+const job = inline ? {name:"compact",arguments:require("../examples/compact.json")} : {name:"eda", arguments:{action:"solve",path:file}};
 const line = JSON.stringify({requests:Array.from({length:10},()=>job)});
 const values = [[],[],[]];
 function batch(exe) {
@@ -18,7 +19,8 @@ function batch(exe) {
 async function measure(){
   const expected=batch(previous);
   assert.equal(expected.results.length,10);
-  assert.equal(expected.results[0].samples[0].voltages.mid,2.5);
+  if(inline)assert.equal(expected.results[0].samples.length,16);
+  else assert.equal(expected.results[0].samples[0].voltages.mid,2.5);
   const child=spawn(current,["--root",root,"stream"],{windowsHide:true,timeout:90000});
   const done=new Promise((resolve,reject)=>{
     child.on("error",reject);

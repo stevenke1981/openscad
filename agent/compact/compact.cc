@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include "agent.h"
+#include "../mos/mos.h"
 
 namespace scadagent::eda {
 namespace {
@@ -143,6 +144,9 @@ struct Element {
   double value = 0;
   double w = 0, l = 0;
   Model model;
+  bool nativeMos = false;
+  Json mosModel;
+  double tempC = 27.0;
   std::size_t branch = 0;
 };
 
@@ -196,7 +200,8 @@ Circuit parseCircuit(const Json& args)
     const std::set<std::string> common{"name", "type"};
     std::set<std::string> allowed = common;
     if (type == "R" || type == "V") allowed.insert({"a", "b", "value"});
-    else if (type == "M") allowed.insert({"d", "g", "s", "bulk", "w", "l", "model"});
+    else if (type == "M")
+      allowed.insert({"d", "g", "s", "bulk", "w", "l", "model", "modelEngine", "tempC"});
     else throw std::invalid_argument("compact supports only R, V, and M components");
     for (auto it = component.begin(); it != component.end(); ++it)
       if (!allowed.contains(it.key()))
@@ -225,7 +230,18 @@ Circuit parseCircuit(const Json& args)
       e.l = finiteNumber(component, "l", 1e-12, 0.1, true);
       if (!component.contains("model"))
         throw std::invalid_argument("MOS component requires an inline model object");
-      e.model = parseModel(component["model"]);
+      if (component.contains("modelEngine")) {
+        if (!component["modelEngine"].is_string() || component["modelEngine"] != "mos")
+          throw std::invalid_argument("modelEngine must be 'mos'");
+        e.nativeMos = true;
+        e.mosModel = component["model"];
+        e.tempC = component.contains("tempC") ? finiteNumber(component, "tempC", -100, 300) : 27.0;
+        // Validate the opt-in model before Newton iterations begin.
+        (void)scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, 0, 0, 0, 0);
+      } else {
+        if (component.contains("tempC")) throw std::invalid_argument("tempC requires modelEngine:'mos'");
+        e.model = parseModel(component["model"]);
+      }
     } else throw std::invalid_argument("compact supports only R, V, and M components");
     circuit.elements.push_back(std::move(e));
   }
@@ -247,6 +263,7 @@ double mosCurrent(const Element& e, const Circuit& c, const std::vector<double>&
 {
   const double vd = nodeValue(c, x, e.a), vg = nodeValue(c, x, e.b);
   const double vs = nodeValue(c, x, e.c), vb = nodeValue(c, x, e.d);
+  if (e.nativeMos) return scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, vd, vg, vs, vb).id;
   const auto s = static_cast<double>(e.model.polarity);
   const double vds = s * (vd - vs);
   // Exchange the intrinsic source and drain for reverse channel conduction.
@@ -498,8 +515,19 @@ Json compact(const Json& args)
   }
   const double avgIterations = static_cast<double>(totalIterations) / static_cast<double>(samplesCount);
   Json models = Json::array();
-  for (const auto& e : circuit.elements)
-    if (e.type == 'M')
+  bool usedNativeMos = false;
+  for (const auto& e : circuit.elements) {
+    if (e.type != 'M') continue;
+    if (e.nativeMos) {
+      usedNativeMos = true;
+      models.push_back({{"name", e.mosModel.value("name", std::string())},
+                        {"type", e.mosModel.value("type", std::string())},
+                        {"level", e.mosModel.value("level", 0)},
+                        {"version", e.mosModel.value("version", std::string())},
+                        {"modelEngine", "mos"},
+                        {"tempC", e.tempC},
+                        {"parameters", e.mosModel.value("parameters", Json::object())}});
+    } else {
       models.push_back(
         {{"name", e.model.name},
          {"type", e.model.polarity > 0 ? "nmos" : "pmos"},
@@ -518,12 +546,17 @@ Json compact(const Json& args)
          {"equation",
           "BSIM3v3.3 subset: effective threshold, softplus Vgsteff approximation, U0/UA/UB effective "
           "mobility, intrinsic Ids0 unified current and Vdsat/Vdseff; optional lambda output slope"}});
+    }
+  }
   return Json{
     {"analysis", "dc"},
     {"backend", "native-bsim-subset"},
     {"sweepUnit", "V"},
     {"modelScope",
-     "Reduced intrinsic BSIM3 DC model for both level tags. No BSIM4 or foundry accuracy claim."},
+     usedNativeMos
+       ? "MOS-engine devices use the reduced intrinsic BSIM3/BSIM4 subset documented by the mos tool; "
+         "legacy devices use the compact BSIM3 subset. No foundry accuracy claim."
+       : "Reduced intrinsic BSIM3 DC model for both level tags. No BSIM4 or foundry accuracy claim."},
     {"sweep", sweep},
     {"samples", std::move(samples)},
     {"models", std::move(models)},

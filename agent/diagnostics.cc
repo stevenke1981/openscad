@@ -65,24 +65,29 @@ Json diagnoseElectronics()
       return response.at("valid") == true && !response.at("changes").empty();
     });
   }
-  for (const auto *name : {"maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup"}) {
+  for (const auto *name : {"fdtd", "fem", "boardem", "mos", "process", "fanout", "planes", "finish",
+                           "maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup"}) {
     bool available = true;
     check(name, [&] {
       const auto result = probe(name, studio::engineeringExample(name));
       const std::string_view tool(name);
-      if (tool == "stackup") {
+      if (tool == "finish" || tool == "stackup") {
         available = result.value("backendAvailable", false);
         return available ? result.at("valid") == true
                          : result.at("valid") == false && !result.contains("step");
       }
       if (!result.value("valid", true)) return false;
-      if (tool == "compact" || tool == "maxwell") return !result.at("samples").empty();
+      if (tool == "fdtd" || tool == "fem" || tool == "boardem") return !result.at("fieldSlice").empty();
+      if (tool == "process") return result.contains("model");
+      if (tool == "mos" || tool == "compact" || tool == "maxwell") return !result.at("samples").empty();
       if (tool == "pdk") return result.contains("normalizedCard");
-      if (tool == "zones") return result.at("areaMm2") > 0 && result.contains("gerber");
+      if (tool == "planes" || tool == "zones")
+        return result.at("areaMm2") > 0 && result.contains("gerber");
       if (tool == "hdi") return !result.at("changes").empty();
       return !result.at("vias").empty();
     });
-    if (std::string_view(name) == "stackup") report[name]["backendAvailable"] = available;
+    if (std::string_view(name) == "finish" || std::string_view(name) == "stackup")
+      report[name]["backendAvailable"] = available;
   }
   bool copperAvailable = false;
   check("copper", [&] {

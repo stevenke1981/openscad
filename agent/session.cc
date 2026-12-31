@@ -164,6 +164,14 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent boardroute --input board.json",
               "openscad-agent pairroute --input pairroute.json",
               "openscad-agent pairroute --input vias.json",
+              "openscad-agent fdtd --input fdtd.json",
+              "openscad-agent fem --input fem.json",
+              "openscad-agent boardem --input boardem.json",
+              "openscad-agent mos --input mos.json",
+              "openscad-agent process --input process.json",
+              "openscad-agent fanout --input fanout.json",
+              "openscad-agent planes --input planes.json",
+              "openscad-agent finish --input finish.json",
               "openscad-agent maxwell --input maxwell.json",
               "openscad-agent compact --input compact.json",
               "openscad-agent pdk --input pdk.json",
@@ -432,22 +440,24 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "maxwell" || name == "compact" || name == "pdk" || name == "hdi" || name == "escape" ||
-      name == "zones" || name == "stackup" || name == "dense" || name == "copper" || name == "field" ||
-      name == "delay" || name == "pairroute" || name == "meander" || name == "impedance" ||
-      name == "reroute" || name == "subckt" || name == "assembly" || name == "boardroute" ||
-      name == "diffpair" || name == "precision" || name == "device" || name == "transient" ||
-      name == "shove" || name == "layerchange" || name == "autoroute" || name == "eda" ||
-      name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
-      name == "mechanical" || name == "nonlinear") {
+  if (name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
+      name == "fanout" || name == "planes" || name == "finish" || name == "maxwell" ||
+      name == "compact" || name == "pdk" || name == "hdi" || name == "escape" || name == "zones" ||
+      name == "stackup" || name == "dense" || name == "copper" || name == "field" || name == "delay" ||
+      name == "pairroute" || name == "meander" || name == "impedance" || name == "reroute" ||
+      name == "subckt" || name == "assembly" || name == "boardroute" || name == "diffpair" ||
+      name == "precision" || name == "device" || name == "transient" || name == "shove" ||
+      name == "layerchange" || name == "autoroute" || name == "eda" || name == "studio" ||
+      name == "editor" || name == "routing" || name == "catalog" || name == "mechanical" ||
+      name == "nonlinear") {
     auto request = args;
     request.erase("output");
-    if (name == "pdk" && request.contains("path")) {
+    if ((name == "process" || name == "pdk") && request.contains("path")) {
       if (request.contains("card")) throw std::invalid_argument("Choose inline PDK card or path");
       request["card"] = readSource(root / filename(request.at("path"), ".lib"));
       request.erase("path");
     }
-    if (name == "stackup" && request.contains("housingPath")) {
+    if ((name == "finish" || name == "stackup") && request.contains("housingPath")) {
       if (request.contains("housingStep"))
         throw std::invalid_argument("Choose housingStep or housingPath");
       request["housingStep"] = readSource(root / filename(request.at("housingPath"), ".step"));
@@ -479,20 +489,21 @@ Json Session::call(const std::string& name, const Json& args)
       }
       auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
       if (!args.contains("output")) return result;
-      if (name == "zones") {
+      if (name == "planes" || name == "zones") {
         if (!result.value("valid", false) || !result.contains("gerber"))
           throw std::invalid_argument("No valid copper layer to export");
         return document(std::move(result), "gerber", ".gbr");
       }
-      if (name == "stackup" || name == "mechanical" || name == "precision" || name == "assembly" ||
-          name == "copper") {
+      if (name == "finish" || name == "stackup" || name == "mechanical" || name == "precision" ||
+          name == "assembly" || name == "copper") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "nonlinear" || name == "transient" || name == "device" || name == "subckt" ||
-          name == "impedance" || name == "field" || name == "compact" || name == "maxwell" ||
-          name == "pdk" || name == "escape") {
+      if (name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
+          name == "fanout" || name == "nonlinear" || name == "transient" || name == "device" ||
+          name == "subckt" || name == "impedance" || name == "field" || name == "compact" ||
+          name == "maxwell" || name == "pdk" || name == "escape") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

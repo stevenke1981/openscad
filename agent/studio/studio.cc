@@ -1,3 +1,11 @@
+#include "fdtd/fdtd.h"
+#include "fem/fem.h"
+#include "boardem/boardem.h"
+#include "mos/mos.h"
+#include "process/process.h"
+#include "fanout/fanout.h"
+#include "planes/planes.h"
+#include "finish/finish.h"
 #include "maxwell/maxwell.h"
 #include "compact/compact.h"
 #include "pdk/pdk.h"
@@ -46,6 +54,14 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "fdtd") return Json::parse(fdtdSample);
+  if (name == "fem") return Json::parse(femSample);
+  if (name == "boardem") return Json::parse(boardemSample);
+  if (name == "mos") return Json::parse(mosSample);
+  if (name == "process") return Json::parse(processSample);
+  if (name == "fanout") return Json::parse(fanoutSample);
+  if (name == "planes") return Json::parse(planesSample);
+  if (name == "finish") return Json::parse(finishSample);
   if (name == "maxwell") return Json::parse(maxwellSample);
   if (name == "compact") return Json::parse(compactSample);
   if (name == "pdk") return Json::parse(pdkSample);
@@ -91,6 +107,14 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "fdtd") return eda::fdtd(args);
+  if (name == "fem") return eda::fem(args);
+  if (name == "boardem") return eda::boardem(args);
+  if (name == "mos") return eda::mos(args);
+  if (name == "process") return eda::process(args);
+  if (name == "fanout") return eda::fanout(args);
+  if (name == "planes") return eda::planes(args);
+  if (name == "finish") return eda::finish(args);
   if (name == "maxwell") return eda::maxwell(args);
   if (name == "compact") return eda::compact(args);
   if (name == "pdk") return eda::pdk(args);

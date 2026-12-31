@@ -65,6 +65,7 @@ int main(int argc, char **argv)
     auto *status = widget->findChild<QLabel *>("engineeringStatus");
     require(tool && input && run && load && publish && summary && status,
             "workbench controls are missing");
+    require(run->styleSheet().isEmpty(), "run action should use native palette styling");
     require(widget->minimumWidth() <= 640 && widget->minimumHeight() <= 420,
             "workbench minimum size should fit compact engineering tabs");
 
@@ -77,6 +78,8 @@ int main(int argc, char **argv)
     require(tool->currentData() == "assembly", "tool list should be keyboard navigable");
     QTest::keyClick(tool, Qt::Key_Home);
     require(tool->currentData() == "pairroute", "Home should return to the first engineering tool");
+    QTest::keyClick(tool, Qt::Key_End);
+    require(tool->currentData() == "assembly", "End should reach the final engineering tool");
     auto const capture = [&](const QString& title) {
       QTest::qWait(40);
       if (argc == 2)
@@ -90,8 +93,9 @@ int main(int argc, char **argv)
       return !status->text().startsWith("Error");
     };
     for (const auto *name :
-         {"impedance", "meander", "reroute", "assembly", "vias", "delay", "field", "dense", "bsim",
-          "copper", "maxwell", "compact", "pdk", "escape", "zones", "stackup", "hdi"}) {
+         {"impedance", "meander", "reroute", "assembly", "vias",   "delay",  "field",   "dense", "bsim",
+          "copper",    "maxwell", "compact", "pdk",      "escape", "zones",  "stackup", "hdi",   "fdtd",
+          "fem",       "mos",     "process", "fanout",   "planes", "finish", "boardem"}) {
       const int index = tool->findData(name);
       require(index >= 0, name);
       tool->setCurrentIndex(index);
@@ -109,10 +113,12 @@ int main(int argc, char **argv)
       }
       require(success, std::string(name) + " failed: " + status->text().toStdString());
       bool backendAvailable = true;
-      if (tool->currentData() == "copper" || tool->currentData() == "stackup") {
+      if (tool->currentData() == "copper" || tool->currentData() == "stackup" ||
+          tool->currentData() == "finish") {
         const auto current = scadagent::Json::parse(
           widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
-        backendAvailable = current.value("backendAvailable", false);
+        backendAvailable =
+          current.value("backendAvailable", current.value("finishBackendAvailable", false));
         if (!backendAvailable)
           require(summary->text().contains("OCCT unavailable"),
                   "Missing OCCT backend should be visible");
@@ -120,6 +126,15 @@ int main(int argc, char **argv)
       if (tool->currentData() != "assembly" && backendAvailable)
         require(plot->isVisible() && !plot->scene()->items().empty(),
                 std::string("Missing plot for ") + name);
+      if (tool->currentData() == "mos")
+        require(publish->isEnabled(), "MOS sweep should be publishable to the waveform panel");
+      if (tool->currentData() == "planes") {
+        const auto current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        require(current.value("valid", false) && current.contains("gerber") &&
+                  current.at("gerber").is_string(),
+                "plane result should include validated Gerber content");
+      }
       require(!apply->isEnabled(), "Example must never overwrite a live project");
       capture("workbench-" + QString::fromLatin1(name));
     }
@@ -146,17 +161,17 @@ int main(int argc, char **argv)
     require(execute(), "offline BSIM model inspection should not need ngspice");
     require(summary->text().contains("ready"), "BSIM inspect result should show its model status");
     capture("workbench-bsim-inspect");
-    const int stackupIndex = tool->findData(QStringLiteral("stackup"));
-    require(stackupIndex >= 0, "stackup tool is missing");
-    tool->setCurrentIndex(stackupIndex);
-    auto stackupArgs = scadagent::Json::parse(input->toPlainText().toStdString());
-    stackupArgs["action"] = "step";
-    input->setPlainText(QString::fromStdString(stackupArgs.dump(2)));
+    const int finishIndex = tool->findData(QStringLiteral("finish"));
+    require(finishIndex >= 0, "finish tool is missing");
+    tool->setCurrentIndex(finishIndex);
+    auto finishArgs = scadagent::Json::parse(input->toPlainText().toStdString());
+    finishArgs["action"] = "step";
+    input->setPlainText(QString::fromStdString(finishArgs.dump(2)));
     execute();
-    const auto stackupResult = scadagent::Json::parse(
+    const auto finishResult = scadagent::Json::parse(
       widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
-    if (stackupResult.value("backendAvailable", false) && stackupResult.value("valid", false) &&
-        stackupResult.contains("step")) {
+    if (finishResult.value("backendAvailable", finishResult.value("finishBackendAvailable", false)) &&
+        finishResult.value("valid", false) && finishResult.contains("step")) {
       auto *exportStep = widget->findChild<QPushButton *>("exportEngineeringStep");
       require(exportStep && exportStep->isEnabled(), "validated STEP should enable export");
       const auto stepPath = root / "workbench-export.step";
@@ -193,15 +208,16 @@ int main(int argc, char **argv)
         });
         QTest::mouseClick(load, Qt::LeftButton);
         const auto imported = scadagent::Json::parse(input->toPlainText().toStdString());
-        require(tool->currentData() == "stackup" && imported.value("action", std::string{}) == "step" &&
+        require(tool->currentData() == "finish" && imported.value("action", std::string{}) == "step" &&
                   imported.contains("housingStep") && imported.at("housingStep").is_string() &&
                   !imported.at("housingStep").get<std::string>().empty(),
-                "STEP load should route inline housing text to stackup checks");
+                "STEP load should route inline housing text to finish checks");
       }
     } else {
-      require(!stackupResult.value("backendAvailable", false) ||
-                (!stackupResult.value("valid", false) && !stackupResult.contains("step")),
-              "invalid copper geometry must not expose STEP export");
+      require(
+        !finishResult.value("backendAvailable", finishResult.value("finishBackendAvailable", false)) ||
+          (!finishResult.value("valid", false) && !finishResult.contains("step")),
+        "invalid copper geometry must not expose STEP export");
     }
     const int zonesIndex = tool->findData(QStringLiteral("zones"));
     require(zonesIndex >= 0, "zones tool is missing");
@@ -297,6 +313,13 @@ int main(int argc, char **argv)
     const auto dc = scadagent::live::scope(root, {{"action", "read"}});
     require(dc.at("analysis") == "dc" && dc.at("sweepUnit") == "V" && dc.at("cursor").contains("sweep"),
             "DC scope needs voltage axis");
+    tool->setCurrentIndex(tool->findData("mos"));
+    require(execute() && publish->isEnabled(), "Native MOS sweep should be enabled");
+    QTest::mouseClick(publish, Qt::LeftButton);
+    const auto native = scadagent::live::scope(root, {{"action", "read"}});
+    require(native.at("signal") == "I(d)" && native.at("cursor").at("unit") == "A" &&
+              native.at("revision") > dc.at("revision"),
+            "MOS publication must carry drain current");
     widget->close();
     delete widget;
     std::cout << "Qt engineering workbench tests passed\n";

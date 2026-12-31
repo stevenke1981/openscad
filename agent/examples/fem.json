@@ -1,0 +1,17 @@
+{
+  "width": 20,
+  "height": 16,
+  "thickness": 8,
+  "mesh": [3, 3, 3],
+  "epsr": 4.2,
+  "conductivity": 0.01,
+  "frequenciesHz": [4700000000, 5400000000, 5900000000, 6400000000, 7200000000],
+  "source": {"x": 10, "y": 8, "z": 4, "axis": "x", "amplitude": 1},
+  "slice": {"z": 4, "nx": 12, "ny": 9},
+  "materials": {
+    "boxes": [
+      {"min": [0, 0, 0], "max": [3, 3, 1], "er": 4.2, "sigmaSm": 0.01},
+      {"min": [1, 1, 1], "max": [2, 2, 2], "er": 4.2, "sigmaSm": 0, "pec": true}
+    ]
+  }
+}

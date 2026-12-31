@@ -1,0 +1,22 @@
+{
+  "nx": 32,
+  "ny": 24,
+  "nz": 16,
+  "dxMm": 2.0,
+  "dyMm": 2.0,
+  "dzMm": 2.0,
+  "steps": 1200,
+  "cflSafety": 0.92,
+  "sampleStride": 2,
+  "materials": {
+    "backgroundEr": 1.0,
+    "boxes": [
+      {"min": [10, 7, 4], "max": [22, 17, 12], "er": 4.2, "sigmaSm": 0.015},
+      {"min": [7, 5, 3], "max": [8, 19, 13], "er": 1.0, "pec": true}
+    ]
+  },
+  "source": {"component": "ex", "index": [5, 12, 8], "frequencyHz": 3.5e9, "amplitudeVPerM": 1.0, "pulseWidthCycles": 2.0},
+  "probe": {"component": "ex", "index": [26, 12, 8]},
+  "frequenciesHz": [2.0e9, 3.0e9, 4.0e9, 5.0e9],
+  "slice": {"component": "ex", "axis": "z", "index": 8}
+}

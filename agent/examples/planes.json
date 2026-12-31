@@ -1,0 +1,130 @@
+{
+  "board": {
+    "width": 10,
+    "height": 10,
+    "layers": 4,
+    "pads": [
+      {
+        "name": "P",
+        "net": "GND",
+        "x": 2,
+        "y": 4,
+        "layer": 1,
+        "diameter": 1
+      }
+    ],
+    "vias": [
+      {
+        "id": "v1",
+        "net": "GND",
+        "x": 6,
+        "y": 4,
+        "fromLayer": 1,
+        "toLayer": 2,
+        "diameter": 0.6,
+        "drill": 0.3,
+        "kind": "blind"
+      }
+    ]
+  },
+  "layer": 1,
+  "zones": [
+    {
+      "id": "L1",
+      "layer": 1,
+      "net": "GND",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          0,
+          10
+        ]
+      ],
+      "thermalGap": 0.2
+    },
+    {
+      "id": "L2",
+      "layer": 2,
+      "net": "GND",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          0,
+          10
+        ]
+      ],
+      "thermalGap": 0
+    },
+    {
+      "id": "L3",
+      "layer": 3,
+      "net": "GND",
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          0
+        ],
+        [
+          10,
+          10
+        ],
+        [
+          0,
+          10
+        ]
+      ],
+      "thermalGap": 0
+    },
+    {
+      "id": "PWR",
+      "layer": 1,
+      "net": "PWR",
+      "priority": 5,
+      "points": [
+        [
+          8,
+          1
+        ],
+        [
+          9,
+          1
+        ],
+        [
+          9,
+          9
+        ],
+        [
+          8,
+          9
+        ]
+      ],
+      "removeIslands": false
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "action": "inspect",
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "finish-demo",
+    "revision": 0,
+    "units": { "length": "mm", "angle": "deg", "electrical": "SI" },
+    "events": [],
+    "origin": {
+      "sheets": [{ "id": "main" }],
+      "parts": [{ "id": "r1", "sheet": "main", "name": "R1", "type": "R", "value": 1000 }],
+      "junctions": [{ "id": "sense", "sheet": "main", "name": "sense" }, { "id": "gnd", "sheet": "main", "name": "0" }],
+      "wires": [
+        { "id": "w1", "sheet": "main", "from": "pin:r1.1", "to": "junction:sense" },
+        { "id": "w2", "sheet": "main", "from": "pin:r1.2", "to": "junction:gnd" }
+      ],
+      "board": {
+        "width": 40,
+        "height": 30,
+        "layers": 2,
+        "placements": [{ "id": "p1", "part": "r1", "footprint": "CHIP_0805", "x": 10, "y": 10, "rotation": 90 }],
+        "vias": [{ "id": "v1", "net": "sense", "x": 20, "y": 20, "diameter": 1.0, "drill": 0.4 }]
+      }
+    }
+  },
+  "layers": [
+    { "name": "bottom-silk", "kind": "silkscreen", "material": "ink", "thicknessMm": 0.012 },
+    { "name": "bottom-mask", "kind": "soldermask", "material": "LPI", "thicknessMm": 0.01 },
+    { "name": "L2", "kind": "copper", "material": "copper", "thicknessMm": 0.035 },
+    { "name": "core", "kind": "dielectric", "material": "FR4", "thicknessMm": 1.6 },
+    { "name": "L1", "kind": "copper", "material": "copper", "thicknessMm": 0.035 },
+    { "name": "top-mask", "kind": "soldermask", "material": "LPI", "thicknessMm": 0.01 },
+    { "name": "top-silk", "kind": "silkscreen", "material": "ink", "thicknessMm": 0.012 }
+  ],
+  "mask": { "clearanceMm": 0.08 },
+  "silk": {
+    "strokes": [
+      { "layer": "top", "widthMm": 0.2, "points": [[2, 2], [6, 2], [6, 5]] },
+      { "layer": "bottom", "widthMm": 0.15, "points": [[3, 8], [8, 8]] }
+    ]
+  },
+  "zones": [
+    { "id": "sense-fill", "priority": 1, "layer": 1, "net": "sense", "points": [[1, 1], [18, 1], [18, 18], [1, 18]], "thermalGap": 0.4, "spokeWidth": 0.25, "clearance": 0.25, "removeIslands": false }
+  ]
+}

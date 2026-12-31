@@ -20,7 +20,8 @@ Json evaluateBatch(Session& session, const Json& requests)
   bool valid = true;
   // Retain only one pure EDA result within this frame. Check the complete
   // bytes on every open so a replaced file never hits a timestamp cache.
-  std::string lastBytes, lastAction;
+  std::string lastBytes, lastAction, inlineKey;
+  std::size_t inlineIndex = 0, inlineSize = 0;
   std::size_t lastIndex = 0, lastSize = 0;
   for (const auto& item : requests) {
     try {
@@ -30,8 +31,10 @@ Json evaluateBatch(Session& session, const Json& requests)
         throw std::invalid_argument("Use name and arguments without output");
       const auto action = args.value("action", "");
       const bool read =
-        name == "zones" || name == "maxwell" || name == "escape" || name == "compact" || name == "pdk" ||
-        (name == "stackup" && action == "inspect") || name == "field" ||
+        name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
+        name == "fanout" || name == "planes" || name == "zones" || name == "maxwell" ||
+        name == "escape" || name == "compact" || name == "pdk" ||
+        ((name == "stackup" || name == "finish") && action == "inspect") || name == "field" ||
         (name == "bsim" && action == "inspect") || name == "impedance" || name == "device" ||
         name == "subckt" ||
         (name == "eda" && (action == "inspect" || action == "solve" || action == "netlist")) ||
@@ -57,8 +60,27 @@ Json evaluateBatch(Session& session, const Json& requests)
           lastSize = bytes;
         }
       } else {
-        result = session.call(name, args);
-        bytes = result.dump().size();
+        // Cache one pure inline analysis within a frame. A serialized key
+        // distinguishes floating-point and integer inputs for schema validation.
+        const bool pure =
+          requests.size() > 1 && !args.contains("path") && !args.contains("libraryPath") &&
+          !args.contains("housingPath") &&
+          (name == "compact" || name == "maxwell" || name == "mos" || name == "fdtd" || name == "fem" ||
+           name == "boardem" || name == "planes" || name == "process" || name == "fanout" ||
+           name == "zones" || name == "field" || name == "impedance");
+        auto key = pure ? item.dump() : std::string{};
+        if (pure && key == inlineKey) {
+          result = results.at(inlineIndex);
+          bytes = inlineSize;
+        } else {
+          result = session.call(name, args);
+          bytes = result.dump().size();
+          if (pure && result.value("valid", true)) {
+            inlineKey = std::move(key);
+            inlineIndex = results.size();
+            inlineSize = bytes;
+          }
+        }
       }
       if (bytes > remaining) throw std::invalid_argument("Reduce batch output below 4 MiB");
       remaining -= bytes;

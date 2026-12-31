@@ -92,6 +92,19 @@ int main()
   require(nmos.at("models")[0].at("equation").get<std::string>().find("BSIM3") != std::string::npos,
           "equation subset is identified");
 
+  Json engineCircuit = nmosCircuit();
+  engineCircuit["components"][3]["modelEngine"] = "mos";
+  engineCircuit["components"][3]["tempC"] = 27.0;
+  const Json engineResult = compact(engineCircuit);
+  require(engineResult.at("samples").size() == 16, "MOS engine loaded sweep grid");
+  require(get(engineResult.at("samples").back().at("currents"), "m1") > 1e-3,
+          "MOS engine drain current is stamped into loaded circuit");
+  require(get(engineResult.at("samples").back().at("voltages"), "drain") < 3.3,
+          "MOS engine current produces loaded drain drop");
+  require(engineResult.at("residuals").at("maxKcl").get<double>() < 1e-8,
+          "MOS engine loaded circuit KCL residual");
+  require(engineResult.at("models")[0].at("modelEngine") == "mos", "MOS engine provenance is reported");
+
   const Json fixedBias = compact(
     {{"components",
       Json::array({Json{{"name", "VDS"}, {"type", "V"}, {"a", "drain"}, {"b", "0"}, {"value", 1.0}},
@@ -149,6 +162,13 @@ int main()
       compact(bad);
     },
     "unsupported model parameter must fail closed");
+  rejects(
+    [&] {
+      Json bad = nmosCircuit();
+      bad["components"][3]["tempC"] = 27.0;
+      compact(bad);
+    },
+    "temperature requires explicit MOS engine selection");
   rejects(
     [&] {
       Json bad = nmosCircuit();

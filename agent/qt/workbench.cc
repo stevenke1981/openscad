@@ -21,6 +21,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPlainTextEdit>
+#include <QPalette>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -60,6 +61,14 @@ QString toolTitle(const QString& tool)
   if (tool == "escape") return "BGA escape routing";
   if (tool == "zones") return "Copper zones / thermal relief";
   if (tool == "stackup") return "Material stackup / STEP";
+  if (tool == "fdtd") return "FDTD field solver";
+  if (tool == "fem") return "FEM field solver";
+  if (tool == "mos") return "Native MOS sweep";
+  if (tool == "process") return "Process model selection";
+  if (tool == "fanout") return "BGA fanout";
+  if (tool == "planes") return "Copper planes / Gerber";
+  if (tool == "finish") return "Finished stackup / STEP";
+  if (tool == "boardem") return "Board EM preview";
   if (tool == "pairroute") return "Differential pair route";
   if (tool == "meander") return "Length tune";
   if (tool == "impedance") return "Controlled impedance";
@@ -73,7 +82,8 @@ bool usesProject(const QString& tool)
 {
   return tool == "pairroute" || tool == "vias" || tool == "delay" || tool == "dense" ||
          tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly" ||
-         tool == "hdi" || tool == "stackup" || tool == "zones";
+         tool == "hdi" || tool == "stackup" || tool == "zones" || tool == "planes" || tool == "finish" ||
+         tool == "boardem";
 }
 
 std::filesystem::path localPath(const QString& value);
@@ -186,7 +196,8 @@ QString summarize(const Json& result)
                       metric(convergence, "residual"), metric(convergence, "tolerance"));
     }
   }
-  if (!result.contains("corner") && result.contains("model") && result.at("model").is_object()) {
+  if (!result.contains("corner") && result.value("backend", std::string{}) != "native-bsim34-subset" &&
+      result.contains("model") && result.at("model").is_object()) {
     const auto& model = result.at("model");
     lines << QString("BSIM %1 · level %2 · %3")
                .arg(QString::fromStdString(model.value("type", std::string("model"))),
@@ -238,6 +249,45 @@ QString summarize(const Json& result)
                .arg(result.value("copperLayerCount", 0))
                .arg(metric(result, "boardThicknessMm"))
                .arg(result.value("componentCount", 0));
+  if (result.contains("maskOpeningCount") || result.contains("silkStrokeCount"))
+    lines << QString("%1 mask openings · %2 silk strokes · %3 thermal reliefs")
+               .arg(metric(result, "maskOpeningCount"), metric(result, "silkStrokeCount"),
+                    metric(result, "thermalReliefCount"));
+  if (result.contains("fieldSlice") && result.contains("validation") &&
+      result.at("validation").is_object() && result.at("validation").value("applicable", false))
+    lines << QString("FEM peak %1 Hz · analytic %2 Hz · relative error %3")
+               .arg(metric(result.at("validation"), "peakFrequencyHz"),
+                    metric(result.at("validation"), "analyticModeHz"),
+                    metric(result.at("validation"), "relativeError"));
+  if (result.contains("validation") && result.contains("fieldSlice") &&
+      !result.at("validation").value("applicable", false))
+    lines << QString("FEM peak %1 Hz · %2 tetrahedra")
+               .arg(metric(result.at("validation"), "peakFrequencyHz"),
+                    metric(result.at("mesh"), "tetrahedra"));
+  if (result.value("backend", std::string{}) == "native-bsim34-subset" && result.contains("samples") &&
+      result.at("samples").is_array() && !result.at("samples").empty())
+    lines << QString("Native MOS subset · %1 · %2 samples · drain current %3 A")
+               .arg(QString::fromStdString(result.at("sweep").value("type", std::string("VGS"))))
+               .arg(static_cast<qulonglong>(result.at("samples").size()))
+               .arg(metric(result.at("samples").back(), "id"));
+  if (result.contains("frequencyResponse") && result.at("frequencyResponse").is_array())
+    lines << QString("%1 frequency samples · Δt %2 ps · probe peak %3 V/m")
+               .arg(static_cast<qulonglong>(result.at("frequencyResponse").size()))
+               .arg(result.contains("dtS") && result.at("dtS").is_number()
+                      ? QString::number(result.at("dtS").get<double>() * 1e12, 'g', 5)
+                      : QStringLiteral("—"),
+                    metric(result, "maxAbsFieldVPerM"));
+  if (result.contains("summary") && result.at("summary").is_object() &&
+      result.at("summary").contains("mappedPads"))
+    lines << QString("%1 fanout pads · %2 dogbones · %3 microvias")
+               .arg(metric(result.at("summary"), "mappedPads"),
+                    metric(result.at("summary"), "dogboneTraces"),
+                    metric(result.at("summary"), "microvias"));
+  if (result.contains("fills") && result.at("fills").is_array())
+    lines << QString("%1 copper fills · %2 regions · %3 thermal reliefs")
+               .arg(static_cast<qulonglong>(result.at("fills").size()))
+               .arg(result.value("regionCount", 0))
+               .arg(result.value("thermalCount", 0));
   if (result.contains("conductorsByLayer")) {
     lines << QString("%1 tracks    %2 vias    %3 holes")
                .arg(metric(result, "traceCount"), metric(result, "viaCount"),
@@ -317,8 +367,10 @@ private:
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
     for (const auto *name :
-         {"pairroute", "vias", "delay", "field", "dense", "bsim", "copper", "maxwell", "compact", "pdk",
-          "hdi", "escape", "zones", "stackup", "meander", "impedance", "reroute", "subckt", "assembly"})
+         {"pairroute", "vias",    "delay",     "field",   "dense",  "bsim",    "copper",
+          "maxwell",   "compact", "pdk",       "hdi",     "escape", "zones",   "stackup",
+          "fdtd",      "fem",     "mos",       "process", "fanout", "planes",  "finish",
+          "boardem",   "meander", "impedance", "reroute", "subckt", "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use live project", this);
@@ -351,10 +403,13 @@ private:
     auto *actionRow = new QHBoxLayout;
     runButton_ = new QPushButton("Run preview", this);
     runButton_->setObjectName("runEngineering");
-    runButton_->setStyleSheet(
-      "QPushButton:enabled { background: #006b69; color: white; padding: 4px 10px; border: 2px solid "
-      "#006b69; border-radius: 3px; font-weight: bold; } QPushButton:focus { border-color: #eda635; } "
-      "QPushButton:hover { background: #005755; }");
+    QPalette runColors = runButton_->palette();
+    runColors.setColor(QPalette::Button, QColor(0, 107, 105));
+    runColors.setColor(QPalette::ButtonText, Qt::white);
+    runButton_->setPalette(runColors);
+    QFont runFace = runButton_->font();
+    runFace.setBold(true);
+    runButton_->setFont(runFace);
     applyButton_ = new QPushButton("Apply reviewed", this);
     applyButton_->setObjectName("applyEngineering");
     applyButton_->setEnabled(false);
@@ -447,11 +502,12 @@ private:
     colors.setColor(QPalette::WindowText, palette().color(QPalette::WindowText));
     status_->setPalette(colors);
     const auto name = tool();
-    const bool artifact = name == "zones" || name == "stackup" || name == "assembly" || name == "copper";
-    const bool waveform = name == "compact" || name == "subckt";
+    const bool artifact = name == "zones" || name == "planes" || name == "stackup" || name == "finish" ||
+                          name == "assembly" || name == "copper";
+    const bool waveform = name == "compact" || name == "mos" || name == "subckt";
     liveProject_->setVisible(usesProject(name));
     applyButton_->setVisible(usesProject(name) && !artifact);
-    exportButton_->setText(name == "zones" ? "Export Gerber…" : "Export STEP…");
+    exportButton_->setText((name == "zones" || name == "planes") ? "Export Gerber…" : "Export STEP…");
     exportButton_->setVisible(artifact);
     publishButton_->setVisible(waveform);
     result_.reset();
@@ -497,22 +553,22 @@ private:
         input_->setPlainText(QString::fromStdString(parsed.dump(2)));
       } else {
         const QString extension = QFileInfo(QString::fromStdWString(path.wstring())).suffix().toLower();
-        const bool pdkCard = extension == "lib" && tool() == "pdk";
+        const bool pdkCard = extension == "lib" && (tool() == "pdk" || tool() == "process");
         const bool modelCard = (extension == "lib" || extension == "mod") && !pdkCard;
         const bool stepModel = extension == "step" || extension == "stp";
         const QString inputTool = pdkCard     ? QStringLiteral("pdk")
                                   : modelCard ? QStringLiteral("bsim")
-                                  : stepModel ? QStringLiteral("stackup")
+                                  : stepModel ? QStringLiteral("finish")
                                               : QStringLiteral("subckt");
         const auto index = tool_->findData(inputTool);
         if (index >= 0) tool_->setCurrentIndex(index);
         Json payload;
         if (modelCard) payload = Json{{"action", "inspect"}, {"model", {{"card", std::move(contents)}}}};
         else if (pdkCard) {
-          payload = studio::engineeringExample("pdk");
+          payload = studio::engineeringExample(tool() == "process" ? "process" : "pdk");
           payload["card"] = std::move(contents);
         } else if (stepModel) {
-          payload = studio::engineeringExample("stackup");
+          payload = studio::engineeringExample("finish");
           payload["action"] = "step";
           payload["housingStep"] = std::move(contents);
         } else payload = Json{{"action", "inspect"}, {"text", std::move(contents)}};
@@ -536,7 +592,8 @@ private:
       Json request{{"tool", dispatchName.toStdString()}, {"arguments", args}};
       bool fromLive = false;
       liveRevision_ = 0;
-      if (name == "compact" || (name == "subckt" && args.value("action", "") == "simulate")) {
+      if (name == "compact" || name == "mos" ||
+          (name == "subckt" && args.value("action", "") == "simulate")) {
         const auto prior = live::scope(root_, {{"action", "read"}});
         scopeRevision_ = prior.is_null() ? 0 : prior.at("revision").get<std::size_t>();
       }
@@ -545,14 +602,18 @@ private:
         if (!liveState.contains("project") || !liveState.contains("revision"))
           throw std::invalid_argument("No live project is available");
         args["project"] = liveState.at("project");
-        if (name == "zones") args.erase("board");
-        if (name == "zones" || name == "stackup" || name == "hdi") args.erase("path");
-        if (name != "assembly" && name != "copper" && name != "stackup" && name != "zones")
+        if (name == "zones" || name == "planes" || name == "boardem") args.erase("board");
+        if (name == "boardem" || name == "zones" || name == "planes" || name == "stackup" ||
+            name == "finish" || name == "hdi")
+          args.erase("path");
+        if (name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
+            name != "planes" && name != "finish" && name != "boardem")
           args["expectedRevision"] = liveState.at("revision");
         request["arguments"] = args;
         liveRevision_ = liveState.at("revision").get<std::size_t>();
         liveProjectId_ = liveState.at("project").at("id").get<std::string>();
-        fromLive = name != "assembly" && name != "copper" && name != "stackup" && name != "zones";
+        fromLive = name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
+                   name != "planes" && name != "finish" && name != "boardem";
       }
       clearResult();
       resultFromLive_ = fromLive;
@@ -573,7 +634,9 @@ private:
           return session.call("bsim", request.at("arguments"));
         }
         if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
-            name == "hdi" || name == "maxwell" || name == "escape") {
+            name == "hdi" || name == "maxwell" || name == "escape" || name == "fdtd" || name == "fem" ||
+            name == "mos" || name == "process" || name == "fanout" || name == "planes" ||
+            name == "finish" || name == "boardem") {
           if (request.at("arguments").contains("output"))
             throw std::invalid_argument("Use the export button for file output");
           Session session(root, {}, {});
@@ -609,10 +672,14 @@ private:
       input_->setEnabled(true);
       if (!result_->is_object()) throw std::invalid_argument("Tool returned a non-object result");
       summary_->setText(summarize(*result_));
-      views_->setTabText(0, tool() == "pdk"                ? "Parameters"
-                            : tool() == "stackup"          ? "Layers"
-                            : result_->contains("samples") ? "Plot"
-                                                           : "Layout");
+      views_->setTabText(0, (tool() == "pdk" || tool() == "process")                       ? "Parameters"
+                            : (tool() == "stackup" || tool() == "finish")                  ? "Layers"
+                            : (tool() == "fdtd" || tool() == "fem" || tool() == "boardem") ? "Field"
+                            : tool() == "mos"                                              ? "Sweep"
+                            : tool() == "fanout"                                           ? "Fanout"
+                            : tool() == "planes"                                           ? "Copper"
+                            : result_->contains("samples")                                 ? "Plot"
+                                                                                           : "Layout");
       const bool plotted = plot_->showResult(*result_);
       views_->setTabVisible(0, plotted);
       views_->setCurrentIndex(plotted ? 0 : 1);
@@ -626,15 +693,17 @@ private:
       const bool hasChanges = result_->contains("changes") && result_->at("changes").is_array() &&
                               !result_->at("changes").empty();
       applyButton_->setEnabled(valid && hasChanges && resultFromLive_);
-      publishButton_->setEnabled(
-        result_->contains("analysis") &&
-        (result_->at("analysis") == "tran" || result_->value("sweepUnit", "") == "V") &&
-        result_->contains("samples") && result_->at("samples").is_array() &&
-        result_->at("samples").size() >= 2);
+      publishButton_->setEnabled(result_->contains("samples") &&
+                                 (result_->value("analysis", std::string{}) == "tran" ||
+                                  result_->value("analysis", std::string{}) == "dc" ||
+                                  result_->value("sweepUnit", std::string{}) == "V") &&
+                                 result_->contains("samples") && result_->at("samples").is_array() &&
+                                 result_->at("samples").size() >= 2);
       const bool hasStep = valid && ((result_->contains("step") && result_->at("step").is_string()) ||
                                      (result_->contains("text") && result_->at("text").is_string()));
       const bool hasGerber = valid && result_->contains("gerber") && result_->at("gerber").is_string();
-      exportButton_->setText(tool() == "zones" ? "Export Gerber…" : "Export STEP…");
+      exportButton_->setText((tool() == "zones" || tool() == "planes") ? "Export Gerber…"
+                                                                       : "Export STEP…");
       exportButton_->setEnabled(hasStep || hasGerber);
       const bool hasValidity = result_->contains("valid") && result_->at("valid").is_boolean();
       status_->setText(applyButton_->isEnabled()
@@ -685,11 +754,12 @@ private:
     try {
       QString signal;
       const auto& first = result_->at("samples").at(0);
-      if (first.contains("voltages") && first.at("voltages").is_object() &&
-          !first.at("voltages").empty()) {
+      if (tool() == "mos") signal = "I(d)";
+      else if (first.contains("voltages") && first.at("voltages").is_object() &&
+               !first.at("voltages").empty()) {
         auto node = first.at("voltages").begin().key();
         if (first.at("voltages").contains("out")) node = "out";
-        else if (first.at("voltages").size() > 1 && node == "0")
+        if (first.at("voltages").size() > 1 && node == "0")
           node = std::next(first.at("voltages").begin()).key();
         signal = "V(" + QString::fromStdString(node) + ")";
       } else if (first.contains("currents") && first.at("currents").is_object() &&

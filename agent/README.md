@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+For 3D PCB fields, geometry-binned MOS models, stacked BGA fanout, connected zones and mask or silk finishes, see [PCB physics and manufacturing](PHYSICS.md) and the [workflow skill](skills/openscad-physics/SKILL.md).
+
 For guided-wave dispersion, PDK corners, intrinsic MOS DC, HDI and BGA routing, Gerber regions and STEP housing checks, see [Advanced engineering tools](ADVANCED.md) and the [workflow skill](skills/openscad-advanced/SKILL.md).
 
 For blind and buried vias, field impedance, delay balancing, dense routing, BSIM, copper and housing checks and persistent CLI analysis, see [Field, delay, routing and board checks](FRONTIER.md) and the [workflow skill](skills/openscad-frontier/SKILL.md).
