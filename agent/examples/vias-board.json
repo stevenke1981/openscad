@@ -1,0 +1,21 @@
+{
+  "width": 30,
+  "height": 20,
+  "thickness": 1.6,
+  "clearance": 0.2,
+  "layers": 4,
+  "vias": [
+    { "id": "VBL1", "net": "SENSE", "x": 10, "y": 10, "diameter": 1.0, "drill": 0.4, "kind": "blind", "fromLayer": 1, "toLayer": 2 },
+    { "id": "VBR1", "net": "BIAS", "x": 20, "y": 10, "diameter": 1.0, "drill": 0.4, "kind": "blind", "fromLayer": 3, "toLayer": 4 },
+    { "id": "VBU1", "net": "REF", "x": 15, "y": 15, "diameter": 1.0, "drill": 0.4, "kind": "buried", "fromLayer": 2, "toLayer": 3 }
+  ],
+  "traces": [
+    { "net": "SENSE", "layer": 1, "width": 0.4, "points": [[5, 10], [10, 10]] },
+    { "net": "SENSE", "layer": 2, "width": 0.4, "points": [[10, 10], [14, 10]] },
+    { "net": "BIAS", "layer": 3, "width": 0.4, "points": [[16, 10], [20, 10]] },
+    { "net": "BIAS", "layer": 4, "width": 0.4, "points": [[20, 10], [25, 10]] },
+    { "net": "REF", "layer": 2, "width": 0.4, "points": [[15, 12], [15, 15]] },
+    { "net": "REF", "layer": 3, "width": 0.4, "points": [[15, 15], [15, 18]] }
+  ],
+  "planes": []
+}

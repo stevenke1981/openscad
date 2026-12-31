@@ -69,6 +69,7 @@ private:
   QDoubleSpinBox *width_ = nullptr;
   QComboBox *layer_ = nullptr;
   QComboBox *viaLayer_ = nullptr;
+  QComboBox *viaKind_ = nullptr;
   QCheckBox *viaEnabled_ = nullptr;
   QCheckBox *shoveEnabled_ = nullptr;
   QDoubleSpinBox *maxPush_ = nullptr;

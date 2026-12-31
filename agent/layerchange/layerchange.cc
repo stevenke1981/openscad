@@ -72,7 +72,7 @@ Json layerchange(const Json& args)
 {
   fields(args,
          {"action", "project", "expectedRevision", "id", "net", "width", "points", "viaIndex", "layer",
-          "toLayer", "diameter", "drill", "viaId", "nextId"},
+          "toLayer", "diameter", "drill", "viaId", "nextId", "kind"},
          "layerchange request");
   require(args.contains("action") && args.at("action").is_string(), "layerchange action is required");
   const auto action = args.at("action").get<std::string>();
@@ -124,6 +124,17 @@ Json layerchange(const Json& args)
   const auto& location = route.at(viaIndex);
   Json via{{"id", viaId},         {"net", net},           {"x", location.at(0)},
            {"y", location.at(1)}, {"diameter", diameter}, {"drill", drill}};
+  const auto kind = args.value("kind", "through");
+  if (kind != "through") {
+    const int lo = std::min(layer.get<int>(), toLayer.get<int>());
+    const int hi = std::max(layer.get<int>(), toLayer.get<int>());
+    const int outer = (lo == 1) + (hi == layerCount);
+    require((kind == "blind" && outer == 1) || (kind == "buried" && outer == 0),
+            "A blind via needs one outer layer and a buried via needs two internal layers");
+    via["kind"] = kind;
+    via["fromLayer"] = lo;
+    via["toLayer"] = hi;
+  }
   Json firstPoints = Json::array(), secondPoints = Json::array();
   for (std::size_t i = 0; i <= viaIndex; ++i) firstPoints.push_back(route.at(i));
   for (std::size_t i = viaIndex; i < route.size(); ++i) secondPoints.push_back(route.at(i));

@@ -25,11 +25,13 @@ Json evaluateBatch(Session& session, const Json& requests)
         throw std::invalid_argument("Use name and arguments without output");
       const auto action = args.value("action", "");
       const bool read =
-        name == "impedance" || name == "device" || name == "subckt" ||
+        name == "field" || (name == "bsim" && action == "inspect") || name == "impedance" ||
+        name == "device" || name == "subckt" ||
         (name == "eda" && (action == "inspect" || action == "solve" || action == "netlist")) ||
-        ((name == "assembly" || name == "precision") && (action == "inspect" || action == "list")) ||
+        ((name == "copper" || name == "assembly" || name == "precision") &&
+         (action == "inspect" || action == "list")) ||
         ((name == "pairroute" || name == "meander" || name == "reroute" || name == "shove" ||
-          name == "boardroute") &&
+          name == "boardroute" || name == "dense" || name == "delay") &&
          action == "preview");
       if (!read) throw std::invalid_argument("Use a supported read-only analysis or route preview");
       auto result = session.call(name, args);

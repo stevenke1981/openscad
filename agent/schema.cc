@@ -1,4 +1,7 @@
 #include "agent.h"
+#include "command_schema.h"
+#include <algorithm>
+#include <stdexcept>
 #include "drawing/drawing.h"
 #include <initializer_list>
 #include <utility>
@@ -18,7 +21,98 @@ Json list(const Json& item)
 {
   return {{"type", "array"}, {"items", item}};
 }
+Json sweepSchema()
+{
+  const Json text{{"type", "string"}}, number{{"type", "number"}};
+  return object({{"type", {{"type", "string"}, {"enum", {"ac", "dc"}}}},
+                 {"scale", {{"type", "string"}, {"enum", {"dec", "oct", "lin"}}}},
+                 {"points", {{"type", "integer"}}},
+                 {"source", text},
+                 {"start", number},
+                 {"stop", number},
+                 {"step", number}},
+                {"type", "start", "stop"});
+}
+Json edaSchema()
+{
+  const Json text{{"type", "string"}}, number{{"type", "number"}}, record{{"type", "object"}};
+  const Json action{
+    {"type", "string"},
+    {"enum",
+     {"create", "inspect", "preview", "apply", "undo", "redo", "solve", "netlist", "schematic",
+      "waveform", "csv", "pcb", "case", "fit", "bom", "pnp", "manufacture", "verify"}}};
+  const auto change =
+    object({{"collection",
+             {{"type", "string"},
+              {"enum",
+               {"parts", "sheets", "wires", "junctions", "placements", "traces", "vias", "planes",
+                "netClasses", "references", "board"}}}},
+            {"id", text},
+            {"after",
+             {{"description",
+               "Full object including same id, null for delete, or board parameters with id outline"},
+              {"type", {"object", "null"}}}}},
+           {"collection", "id", "after"});
+  const auto design = object({{"sheets", list(record)},
+                              {"parts", list(record)},
+                              {"wires", list(record)},
+                              {"junctions", list(record)},
+                              {"board", record},
+                              {"netClasses", list(record)}},
+                             {"sheets", "parts", "wires", "junctions"});
+  return object({{"action", action},
+                 {"id", text},
+                 {"project", record},
+                 {"path", text},
+                 {"design", design},
+                 {"expectedRevision", {{"type", "integer"}, {"minimum", 0}}},
+                 {"changes", list(change)},
+                 {"housing", record},
+                 {"casePath",
+                  {{"type", "string"},
+                   {"description",
+                    "fit only. Read the numeric parameter header of a generated .scad and propose new "
+                    "board limits."}}},
+                 {"artifacts", record},
+                 {"cursor", number},
+                 {"step", number},
+                 {"steps", {{"type", "integer"}}},
+                 {"sweep", sweepSchema()},
+                 {"uic", {{"type", "boolean"}}},
+                 {"output", text}},
+                {"action"});
+}
+Json batchSchema()
+{
+  const Json text{{"type", "string"}}, record{{"type", "object"}};
+  return object(
+    {{"requests", list(object({{"name", text}, {"arguments", record}}, {"name", "arguments"}))}},
+    {"requests"});
+}
 }  // namespace
+
+const Json& catalogSchemas(const Session& session)
+{
+  static const auto definitions = session.tools();
+  return definitions;
+}
+const Json& commandSchema(const Session& session, const std::string& name)
+{
+  // Common solver requests do not need to instantiate the entire discovery catalog.
+  if (name == "eda") {
+    static const auto schema = edaSchema();
+    return schema;
+  }
+  if (name == "batch") {
+    static const auto schema = batchSchema();
+    return schema;
+  }
+  const auto& definitions = catalogSchemas(session);
+  const auto tool =
+    std::ranges::find_if(definitions, [&](const Json& entry) { return entry.at("name") == name; });
+  if (tool == definitions.end()) throw std::invalid_argument("Unknown command. Run openscad-agent help");
+  return tool->at("inputSchema");
+}
 
 Json Session::tools() const
 {
@@ -99,9 +193,15 @@ Json Session::tools() const
              {"step", number},
              {"steps", {{"type", "integer"}}}};
   const Json layer{{"type", "integer"}, {"minimum", 1}, {"maximum", 8}};
-  const auto via =
-    object({{"net", text}, {"x", number}, {"y", number}, {"diameter", number}, {"drill", number}},
-           {"net", "x", "y", "diameter", "drill"});
+  const auto via = object({{"net", text},
+                           {"x", number},
+                           {"y", number},
+                           {"diameter", number},
+                           {"drill", number},
+                           {"kind", {{"type", "string"}, {"enum", {"through", "blind", "buried"}}}},
+                           {"fromLayer", layer},
+                           {"toLayer", layer}},
+                          {"net", "x", "y", "diameter", "drill"});
   const auto plane =
     object({{"net", text}, {"layer", layer}, {"clearance", number}}, {"net", "layer", "clearance"});
   props["pads"]["items"]["properties"]["layer"] = layer;
@@ -150,14 +250,7 @@ Json Session::tools() const
                                {"damping", number},
                                {"phase", number}},
                               {"type"});
-  props["sweep"] = object({{"type", {{"type", "string"}, {"enum", {"ac", "dc"}}}},
-                           {"scale", {{"type", "string"}, {"enum", {"dec", "oct", "lin"}}}},
-                           {"points", {{"type", "integer"}}},
-                           {"source", text},
-                           {"start", number},
-                           {"stop", number},
-                           {"step", number}},
-                          {"type", "start", "stop"});
+  props["sweep"] = sweepSchema();
   const Json record{{"type", "object"}};
   auto parts = props.at("components");
   auto& part = parts.at("items");
@@ -203,6 +296,7 @@ Json Session::tools() const
                         {"toLayer", layer},
                         {"diameter", number},
                         {"drill", number},
+                        {"kind", {{"type", "string"}, {"enum", {"through", "blind", "buried"}}}},
                         {"viaId", text},
                         {"nextId", text}});
   add("layerchange",
@@ -228,6 +322,86 @@ Json Session::tools() const
       "Connect disconnected board nets with bounded multilayer search and through vias. Inspect valid "
       "and changes before committing.",
       object(boardRoute, {"action", "expectedRevision"}));
+  auto dense = boardRoute;
+  dense.erase("searchBudget");
+  add(
+    "dense",
+    "Route dense multilayer boards with spatial indexing and bounded search. Inspect DRC before apply.",
+    object(dense, {"action", "expectedRevision"}));
+  const auto member = object({{"id", text}, {"net", text}, {"packageDelayPs", number}}, {"id", "net"});
+  add("delay",
+      "Tune one branch of an existing routed pair. Use base IDs. viaDelayPs is per traversed layer "
+      "interval.",
+      object({{"action", routeBase.at("action")},
+              {"project", record},
+              {"path", text},
+              {"expectedRevision", revision},
+              {"positive", member},
+              {"negative", member},
+              {"layerPropagation",
+               list(object({{"layer", layer}, {"psPerMm", number}}, {"layer", "psPerMm"}))},
+              {"viaDelayPs", number},
+              {"tolerancePs", number},
+              {"pitch", number},
+              {"maxAmplitude", number},
+              {"segment", revision},
+              {"side", {{"type", "integer"}, {"enum", {-1, 1}}}},
+              {"output", text}},
+             {"action", "expectedRevision", "positive", "negative", "layerPropagation", "viaDelayPs",
+              "tolerancePs", "pitch"}));
+  const auto grid = object({{"nx", revision}, {"ny", revision}}, {"nx", "ny"});
+  add("field",
+      "Solve the 2D electrostatic cross section. Check residuals and mesh refinement before using "
+      "impedance or ps/mm.",
+      object({{"geometry", {{"type", "string"}, {"enum", {"parallel_plate", "microstrip"}}}},
+              {"mode", {{"type", "string"}, {"enum", {"singleEnded", "oddDifferential"}}}},
+              {"widthMm", number},
+              {"gapMm", number},
+              {"substrateHeightMm", number},
+              {"airHeightMm", number},
+              {"substrateEr", number},
+              {"grid", grid},
+              {"refinements", list(grid)},
+              {"tolerance", number},
+              {"maxIterations", revision},
+              {"output", text}},
+             {"geometry", "widthMm", "substrateEr", "grid"}));
+  add("bsim",
+      "Inspect a numeric BSIM .model card or measure Id versus Vgs with ngspice. Use model.card or a "
+      "workspace file.",
+      object({{"action", {{"type", "string"}, {"enum", {"inspect", "measure"}}}},
+              {"path", text},
+              {"model", object({{"card", text}}, {"card"})},
+              {"measurement", text},
+              {"vds", number},
+              {"w", number},
+              {"l", number},
+              {"sweep", object({{"start", number}, {"stop", number}, {"step", number}},
+                               {"start", "stop", "step"})},
+              {"output", text}},
+             {"action"}));
+  add("copper",
+      "Build layered OCCT conductors, cleared polygon pours and housing. Reject interference before "
+      "STEP export.",
+      object({{"action", {{"type", "string"}, {"enum", {"inspect", "step"}}}},
+              {"project", record},
+              {"path", text},
+              {"copperThicknessMm", number},
+              {"clearanceMm", number},
+              {"pours", list(object({{"id", text},
+                                     {"net", text},
+                                     {"layer", layer},
+                                     {"clearance", number},
+                                     {"points", list(point)}},
+                                    {"id", "net", "layer", "points"}))},
+              {"housing", object({{"width", number},
+                                  {"height", number},
+                                  {"depth", number},
+                                  {"wall", number},
+                                  {"base", number},
+                                  {"lid", number}})},
+              {"output", text}},
+             {"action"}));
   auto pairRoute = routeBase;
   pairRoute.erase("id");
   pairRoute.erase("net");
@@ -261,10 +435,15 @@ Json Session::tools() const
   pairRoute.update(
     Json{{"diameter", number},
          {"drill", number},
-         {"transitions", list(object({{"index", revision}, {"layer", layer}}, {"index", "layer"}))},
+         {"transitions",
+          list(object({{"index", revision},
+                       {"layer", layer},
+                       {"kind", {{"type", "string"}, {"enum", {"through", "blind", "buried"}}}}},
+                      {"index", "layer"}))},
          {"impedance", list(object(perLayer, {"layer", "er", "height", "thickness", "target"}))}});
   add("pairroute",
-      "Route a pair with matched through vias at straight centerline vertices. Optionally check a "
+      "Route a pair with matched through, blind or buried vias at straight centerline vertices. "
+      "Optionally check a "
       "nominal impedance rule per used layer.",
       object(pairRoute, {"action", "expectedRevision", "positive", "negative", "centerline", "width",
                          "gap", "layer", "maxSkew", "transitions"}));
@@ -325,8 +504,7 @@ Json Session::tools() const
     "batch",
     "Run 1 to 64 ordered read-only analyses or route previews in one session. No publication or nested "
     "batches.",
-    object({{"requests", list(object({{"name", text}, {"arguments", record}}, {"name", "arguments"}))}},
-           {"requests"}));
+    batchSchema());
   add("precision",
       "List or inspect packages and tolerance variants. STEP requires OCCT23. Optional board placement "
       "uses matching footprint.",
@@ -479,56 +657,12 @@ Json Session::tools() const
               {"signals", list(text)},
               {"output", text}},
              {"result"}));
-  const Json action{
-    {"type", "string"},
-    {"enum",
-     {"create", "inspect", "preview", "apply", "undo", "redo", "solve", "netlist", "schematic",
-      "waveform", "csv", "pcb", "case", "fit", "bom", "pnp", "manufacture", "verify"}}};
-  const auto change =
-    object({{"collection",
-             {{"type", "string"},
-              {"enum",
-               {"parts", "sheets", "wires", "junctions", "placements", "traces", "vias", "planes",
-                "netClasses", "references", "board"}}}},
-            {"id", text},
-            {"after",
-             {{"description",
-               "Full object including same id, null for delete, or board parameters with id outline"},
-              {"type", {"object", "null"}}}}},
-           {"collection", "id", "after"});
-  const auto design = object({{"sheets", list(record)},
-                              {"parts", list(record)},
-                              {"wires", list(record)},
-                              {"junctions", list(record)},
-                              {"board", record},
-                              {"netClasses", list(record)}},
-                             {"sheets", "parts", "wires", "junctions"});
   add("eda",
       "Versioned EDA project in mm and SI. Create with id and design. Otherwise supply inline project "
       "or workspace JSON path. Preview/apply ID-addressed changes, undo/redo at expectedRevision. "
       "New files only. pcb/case accept .scad or .glb. manufacture accepts a file stem or .json. See "
       "EDA.md.",
-      object({{"action", action},
-              {"id", text},
-              {"project", record},
-              {"path", text},
-              {"design", design},
-              {"expectedRevision", {{"type", "integer"}, {"minimum", 0}}},
-              {"changes", list(change)},
-              {"housing", record},
-              {"casePath",
-               {{"type", "string"},
-                {"description",
-                 "fit only. Read the numeric parameter header of a generated .scad and propose new "
-                 "board limits."}}},
-              {"artifacts", record},
-              {"cursor", number},
-              {"step", number},
-              {"steps", props.at("steps")},
-              {"sweep", sweep},
-              {"uic", {{"type", "boolean"}}},
-              {"output", text}},
-             {"action"}));
+      edaSchema());
   props["uic"] = {{"type", "boolean"},
                   {"description", "Use initial conditions for SPICE transient (default true)"}};
   props["symbols"] = list(object({{"name", text},

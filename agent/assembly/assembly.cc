@@ -37,6 +37,7 @@ namespace scadagent::eda {
 namespace {
 constexpr std::size_t maxPlacements = 512;
 constexpr std::size_t maxVias = 2048;
+constexpr double boardDrillEpsilon = 1e-6;
 
 double numeric(const Json& object, const char *key, double fallback = 0)
 {
@@ -94,7 +95,7 @@ double commonVolume(const TopoDS_Shape& a, const TopoDS_Shape& b)
 }
 
 TopoDS_Shape drilledBoard(double width, double height, double thickness,
-                          const std::vector<std::array<double, 3>>& holes)
+                          const std::vector<std::array<double, 5>>& holes)
 {
   const auto board = BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), width, height, thickness).Shape();
   if (holes.empty()) return board;
@@ -102,9 +103,10 @@ TopoDS_Shape drilledBoard(double width, double height, double thickness,
   BRep_Builder().MakeCompound(cutters);
   const double epsilon = Precision::Confusion() * 10;
   for (const auto& hole : holes)
-    add(cutters, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(hole[0], hole[1], -epsilon), gp_Dir(0, 0, 1)),
-                                          hole[2] / 2, thickness + 2 * epsilon)
-                   .Shape());
+    add(cutters,
+        BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(hole[0], hole[1], hole[3] - epsilon), gp_Dir(0, 0, 1)),
+                                 hole[2] / 2, hole[4] - hole[3] + 2 * epsilon)
+          .Shape());
   BRepAlgoAPI_Cut cut(board, cutters);
   cut.SetRunParallel(false);
   cut.Build();
@@ -266,7 +268,7 @@ Json assembly(const Json& args)
     result["valid"] = false;
     return result;
   }
-  std::vector<std::array<double, 3>> holes;
+  std::vector<std::array<double, 5>> holes;
   for (auto& item : resolved) {
     item.model = precision_detail::buildPackage(item.packageId, variant);
     item.shape = precision_detail::place(item.model.shape, item.x, item.y, thickness, item.rotation);
@@ -284,7 +286,7 @@ Json assembly(const Json& args)
       for (const auto& [px, py] : item.model.pins)
         holes.push_back({item.x + px * std::cos(radians) - py * std::sin(radians),
                          item.y + px * std::sin(radians) + py * std::cos(radians),
-                         item.model.holeDiameter});
+                         item.model.holeDiameter, -boardDrillEpsilon, thickness + boardDrillEpsilon});
   }
   const Json vias = board.value("vias", Json::array());
   if (!vias.is_array() || vias.size() > maxVias)
@@ -293,7 +295,15 @@ Json assembly(const Json& args)
     if (!via.is_object()) throw std::invalid_argument("each via must be an object");
     const double drill = numeric(via, "drill");
     if (drill <= 0) throw std::invalid_argument("via drill must be positive");
-    holes.push_back({numeric(via, "x"), numeric(via, "y"), drill});
+    const int layerCount = board.value("layers", 2);
+    const int from = via.value("fromLayer", 1);
+    const int to = via.value("toLayer", layerCount);
+    const auto z = [&](int layer) {
+      if (layer <= 1) return thickness;
+      if (layer >= layerCount) return 0.0;
+      return thickness * static_cast<double>(layerCount - layer) / static_cast<double>(layerCount - 1);
+    };
+    holes.push_back({numeric(via, "x"), numeric(via, "y"), drill, z(to), z(from)});
   }
   for (const auto& hole : holes)
     if (hole[0] - hole[2] / 2 < 0 || hole[1] - hole[2] / 2 < 0 || hole[0] + hole[2] / 2 > width ||

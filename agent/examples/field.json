@@ -1,0 +1,15 @@
+{
+  "geometry": "microstrip",
+  "mode": "singleEnded",
+  "widthMm": 0.8,
+  "substrateHeightMm": 1.6,
+  "airHeightMm": 3.0,
+  "substrateEr": 4.2,
+  "grid": {"nx": 41, "ny": 33},
+  "refinements": [
+    {"nx": 61, "ny": 49},
+    {"nx": 81, "ny": 65}
+  ],
+  "tolerance": 0.000002,
+  "maxIterations": 6000
+}

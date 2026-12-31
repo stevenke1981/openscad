@@ -2,6 +2,36 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.8.0 盲埋孔、場解、時延與整板檢查
+
+[操作、單位和限制](agent/FRONTIER.md) · [Agent 工作流程](agent/skills/openscad-frontier/SKILL.md) · [跨模組實測](agent/tests/frontier.cjs)。PASS 限表內測試與欄位，完整產品對齊仍有缺口。
+
+|參考功能和優先序|目前實作|測試證據和觀察|缺口|
+|---|---|---|---|
+|P0 · KiCad 多層板、鑽孔檔|原生 Qt 換層與差分對轉層支援通孔、盲孔、埋孔。以層跨度判定連通、避讓、SCAD 與裝配鑽孔。Excellon 依跨度分檔|PASS · [vias](agent/tests/vias.cc)、[layerchange](agent/tests/layerchange.cc)、[Qt](agent/tests/qt_route.cc) 及跨模組測試。四層板 6 孔分 3 份檔案，逐檔回讀。移除一個跨度後驗證失敗|需另核准工廠壓合次序、孔徑能力與疊孔規則。舊 mechanical 路徑會拒絕非通孔|
+|P0 · 差分對時延|[delay](agent/delay/delay.cc) 依走線各層 ps/mm、過孔實際穿越層距與封裝時延，對較快支路作蛇形補償|PASS · [delay 測試](agent/tests/delay.cc) 與 field → pairroute → delay → live。外層使用場解，內層指定 6.7 ps/mm，封裝差 1.5 ps，殘差低於 0.01 ps。拒絕過期套用，復原及重做比對設計|兩條支路獨立累加。過孔殘樁、串擾、頻率色散與 TDR 尚未建模|
+|P0 · 準 TEM 阻抗|[field](agent/field/field.cc) 二維靜電有限體積、雙介質與真空能量、單端與奇模微帶線、平行板及電位圖|PASS · [解析解與網格測試](agent/tests/field.cc) 比較平行板解析值、三階網格、奇模反對稱、未收斂拒絕，以及從輸出逐格獨立積分介面能量|有限邊界與零厚度導體。解析 profile 與場解分開，未作全波、實板或商用場解器等效驗證|
+|P0 · 高密度佈線|[dense](agent/dense/dense.cc) 空間索引、連通群組、直連與多層 A*，完成後跑整板 DRC。單次走線交易最多 1,024 筆|PASS · [壅塞測試](agent/tests/dense.cc) 400 焊盤、101 網、315 走線與 68 通孔。跨模組測試另生成 512 焊盤、257 網、255 走線。獨立混合孔測試確認內層不會誤接到 L4|網距下限 0.5 mm，最多 100 萬層網格與 500 萬節點展開。自動新增通孔，沒有自動選擇盲埋孔製程或萬腳 BGA 驗證|
+|P0 · ngspice／廠商模型|[bsim](agent/bsim/bsim.cc) 離線解析單張數字模型卡，由 ngspice 跑固定 Id–Vgs。 [spiceexpr](agent/spiceexpr/spiceexpr.cc) 支援局部參數及括號四則運算|PASS · [合成卡](agent/tests/bsim.cc) NMOS／PMOS，LEVEL 49、14、54，檢查極性、警告、無後端與不整除掃描。 [RC 交叉比對](agent/tests/subckt-reference.cjs) 檢查展開結果和直接執行的子電路|未認證廠商 PDK、加密模型、多 corner、完整函式、任意 BSIM 子電路或原生 MNA BSIM|
+|P0 · OCCT23 機電協作|[copper](agent/copper/copper.cc) 銅層、焊盤、孔環、鍍孔、平面與多邊形避讓。同網同層實體聯集，板材、銅與元件對外殼做實體交集|PASS · [幾何測試](agent/tests/copper.cc) 驗證 0.1 mm 異網覆銅間隔避讓後的體積、線距、埋孔深度、窄外殼、上蓋衝突、無後端和 STEP 回讀|矩形板與箱體、等距層、標稱鍍厚及四種精密封裝。板材為鑽孔後包絡，非分材料質量模型。請求內覆銅尚未持久化或轉出多邊形 Gerber。熱焊盤與孤島處理待補|
+|P0 · Agent 與 Qt|共用工具表、help、doctor、MCP、Qt Engineering 與 Skills。CLI [stream](agent/batch/stream.cc) 跨行保留唯讀批次工作階段|PASS · [傳輸](agent/tests/studio-transport.cjs)、[Qt](agent/tests/qt_workbench.cc)、[錯誤恢復](agent/tests/stream.cc)。52 工具，45 組 CLI/MCP 比對、10 次通知，含 STEP|stream 僅供 CLI，MCP 直接用 batch。工作區沿用單一寫入者約定|
+
+### 1.8 驗收環境與測量
+
+- Windows 11、Ryzen 9 3900X、32 GB、WinLibs GCC 16.2 UCRT Release、Qt 6.12.1、ngspice 47、OCCT23。基線 `f6ef2a267` 重跑 67/67。新版 Qt／OCCT 75/75，另測無 Qt／OCCT 組態 69/69。C++ deterministic full gate、JavaScript check、41 個變更的翻譯單元 clang-tidy、clang-format 23.1.7 的 beautify.sh --check 均 PASS。跨平台和根專案全套測試 NOT_RUN。
+- 安裝版嚴格 doctor 啟用 requireDrawing 和 requireSpice。本機 ngspice 47 的 examples/mos/nmos_pmos_BSIM330.sp 及 nmos_pmos_BSIM482.sp 各抽出一張 NMOS 與一張 PMOS 模型卡，4/4 取得 16 點且電流方向正確。輸入 vds 為正值幅度，PMOS 回傳負偏壓，Vgs 需用負步長。局部參數 RC 對照 ngspice 6 點最大絕對差 0.004361 V。前版會拒絕此局部參數。場解範例修正導體邊緣位置後，41×33、61×49、81×65 分別為 92.16、94.71、95.93 Ω。最後一次相對變化由修正前 10.47% 降到 1.27%，屬於網格敏感度，未與實測阻抗比較。
+- Windows 實機用既有 OpenSCAD 主程式靜態庫連結測試入口，載入新 DLL。Window → EDA Studio、3D 預覽、路徑、波形、電位圖、BSIM、隱藏與還原通過。Qt 測試另含鍵盤啟動、無效輸入、版本衝突、套用及 STEP 不覆寫。更新前密集走線和同層銅量的文字重疊，改為圖外分類與每層合計後，獨立複核 1024×680、640×420 與停駐狀態。組構 5（左右分區）、閱讀 4（小窗文字較密）、色彩 5（分層與場圖可辨）、細節 4（圖例不再重疊）、互動 4（有效性與停用狀態）、適用性 5（幾何與原始資料可切換），加權 91/100，無重大視覺缺陷。未重新編譯完整主程式。
+
+[單次](agent/tests/cli-benchmark.cjs)、[逐次](agent/tests/batch-benchmark.cjs) 及 [持續批次](agent/tests/stream-benchmark.cjs) 在同機交錯執行，各暖機一輪後量 20 輪，單位 ms，表列 p50 / p95。相同分壓器專案逐筆深比對並確認 2.5 V。新程序欄含啟動，常駐欄含 JSON 及行間傳輸，排除首次啟動。
+
+|工作量|1.7.0 新程序|1.8.0 新程序|1.8.0 常駐 stream|
+|---|---:|---:|---:|
+|單次 solve|26.07 / 27.51|24.04 / 25.24|N/A|
+|10 次獨立 solve|257.67 / 261.76|234.27 / 237.72|N/A|
+|同批 10 次 solve|34.06 / 34.86|32.04 / 32.82|9.72 / 10.38|
+
+整板比較採 1.8.0 同一 Release 行程內先 boardroute 再 dense，獨立啟動 5 次。對同一 400 焊盤範例，預覽中位數為 3,193.94 與 1,101.81 ms，均通過 DRC 且產生 315 條走線。dense 五次均展開 36,046 個節點，空間檢查 1,327,496 次。固定執行順序和單一壅塞板型限制了可推論的範圍。
+
 ## 1.7.0 跨層佈線、模型匯入與裝配驗證
 
 基準為 [1.6.0 dd3c16b](https://github.com/stevenke1981/openscad/commit/dd3c16be9b3668f27b98f3c2787750e21464df83)，修改前重跑 58/58。操作見 [Engineering 工作台](agent/ENGINEERING.md) 和 [Skill](agent/skills/openscad-engineering/SKILL.md)。下表 PASS 只涵蓋列出的案例。各工具使用 C++23，沿用既有 OpenSCAD 主視窗外掛邊界。

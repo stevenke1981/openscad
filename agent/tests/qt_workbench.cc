@@ -1,3 +1,5 @@
+#include <qtenvironmentvariables.h>
+#include <qcoreapplication.h>
 #include <qtestsupport_core.h>
 #include <qwidget.h>
 #include <qtestkeyboard.h>
@@ -11,16 +13,21 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QCheckBox>
+#include <QDialogButtonBox>
+#include <QFileDialog>
 #include <QGraphicsView>
 #include <QGraphicsScene>
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QStandardPaths>
+#include <QTimer>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <iostream>
 #include <stdexcept>
@@ -52,10 +59,12 @@ int main(int argc, char **argv)
     auto *tool = widget->findChild<QComboBox *>("engineeringTool");
     auto *input = widget->findChild<QPlainTextEdit *>("engineeringInput");
     auto *run = widget->findChild<QPushButton *>("runEngineering");
+    auto *load = widget->findChild<QPushButton *>("loadEngineeringFile");
     auto *publish = widget->findChild<QPushButton *>("publishWaveform");
     auto const *summary = widget->findChild<QLabel *>("engineeringSummary");
     auto *status = widget->findChild<QLabel *>("engineeringStatus");
-    require(tool && input && run && publish && summary && status, "workbench controls are missing");
+    require(tool && input && run && load && publish && summary && status,
+            "workbench controls are missing");
     require(widget->minimumWidth() <= 640 && widget->minimumHeight() <= 420,
             "workbench minimum size should fit compact engineering tabs");
 
@@ -73,19 +82,106 @@ int main(int argc, char **argv)
       run->setFocus();
       QTest::keyClick(run, Qt::Key_Space);
       waitFor([&] { return run->isEnabled(); }, "Workbench timeout");
-      require(!status->text().startsWith("Error"), status->text().toStdString());
+      return !status->text().startsWith("Error");
     };
-    for (const auto *name : {"impedance", "meander", "reroute", "assembly", "pairroute"}) {
+    for (const auto *name : {"impedance", "meander", "reroute", "assembly", "vias", "delay", "field",
+                             "dense", "bsim", "copper", "pairroute"}) {
       const int index = tool->findData(name);
       require(index >= 0, name);
       tool->setCurrentIndex(index);
-      execute();
-      if (tool->currentData() != "assembly")
+      const bool success = execute();
+      if (tool->currentData() == "bsim" && !success) {
+        const bool configured =
+          qEnvironmentVariableIsSet("NGSPICE_BIN") ||
+          !QStandardPaths::findExecutable(QStringLiteral("ngspice_con.exe")).isEmpty() ||
+          !QStandardPaths::findExecutable(QStringLiteral("ngspice.exe")).isEmpty() ||
+          !QStandardPaths::findExecutable(QStringLiteral("ngspice")).isEmpty();
+        require(!configured && status->text().contains("ngspice"),
+                "Configured ngspice should complete the BSIM example");
+        capture("workbench-bsim-unavailable");
+        continue;
+      }
+      require(success, status->text().toStdString());
+      bool backendAvailable = true;
+      if (tool->currentData() == "copper") {
+        const auto current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        backendAvailable = current.value("backendAvailable", false);
+        if (!backendAvailable)
+          require(summary->text().contains("OCCT unavailable"),
+                  "Missing copper backend should be visible");
+      }
+      if (tool->currentData() != "assembly" && backendAvailable)
         require(plot->isVisible() && !plot->scene()->items().empty(),
                 std::string("Missing plot for ") + name);
       require(!apply->isEnabled(), "Example must never overwrite a live project");
       capture("workbench-" + QString::fromLatin1(name));
     }
+    const auto modelPath = root / "synthetic.lib";
+    {
+      std::ofstream model(modelPath, std::ios::binary);
+      model << ".model TEST NMOS LEVEL=49 VERSION=3.3.0 TOX=3.5n NCH=2.4e17 NSUB=5e16 VTH0=0.15\n"
+               "+ U0=600 RDSW=100\n";
+    }
+    QTimer::singleShot(0, [modelPath] {
+      for (QWidget *top : QApplication::topLevelWidgets()) {
+        auto *dialog = qobject_cast<QFileDialog *>(top);
+        if (!dialog || dialog->objectName() != "engineeringFileDialog") continue;
+        dialog->selectFile(QString::fromStdWString(modelPath.wstring()));
+        if (auto const *buttons = dialog->findChild<QDialogButtonBox *>())
+          if (auto *openFile = buttons->button(QDialogButtonBox::Open)) openFile->click();
+        return;
+      }
+    });
+    QTest::mouseClick(load, Qt::LeftButton);
+    require(tool->currentData() == "bsim" &&
+              scadagent::Json::parse(input->toPlainText().toStdString()).at("action") == "inspect",
+            ".lib input should load as an offline BSIM inspection");
+    require(execute(), "offline BSIM model inspection should not need ngspice");
+    require(summary->text().contains("ready"), "BSIM inspect result should show its model status");
+    capture("workbench-bsim-inspect");
+    const int copperIndex = tool->findData(QStringLiteral("copper"));
+    require(copperIndex >= 0, "copper tool is missing");
+    tool->setCurrentIndex(copperIndex);
+    auto copperArgs = scadagent::Json::parse(input->toPlainText().toStdString());
+    copperArgs["action"] = "step";
+    input->setPlainText(QString::fromStdString(copperArgs.dump(2)));
+    execute();
+    const auto copperResult = scadagent::Json::parse(
+      widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+    if (copperResult.value("backendAvailable", false) && copperResult.value("valid", false) &&
+        copperResult.contains("step")) {
+      auto *exportStep = widget->findChild<QPushButton *>("exportEngineeringStep");
+      require(exportStep && exportStep->isEnabled(), "validated STEP should enable export");
+      const auto stepPath = root / "workbench-export.step";
+      auto const choosePath = [&](const std::filesystem::path& path) {
+        QTimer::singleShot(0, [path] {
+          for (QWidget *top : QApplication::topLevelWidgets()) {
+            auto *dialog = qobject_cast<QFileDialog *>(top);
+            if (!dialog || dialog->objectName() != "workbenchStepDialog") continue;
+            dialog->selectFile(QString::fromStdWString(path.wstring()));
+            if (auto const *buttons = dialog->findChild<QDialogButtonBox *>())
+              if (auto *save = buttons->button(QDialogButtonBox::Save)) save->click();
+            return;
+          }
+        });
+        QTest::mouseClick(exportStep, Qt::LeftButton);
+      };
+      choosePath(stepPath);
+      require(std::filesystem::is_regular_file(stepPath) && std::filesystem::file_size(stepPath) > 100,
+              "validated STEP should export to a new file");
+      const auto originalSize = std::filesystem::file_size(stepPath);
+      choosePath(stepPath);
+      require(status->text().startsWith("Error") && std::filesystem::file_size(stepPath) == originalSize,
+              "existing STEP export target should be preserved and reported");
+    } else {
+      require(!copperResult.value("backendAvailable", false) ||
+                (!copperResult.value("valid", false) && !copperResult.contains("step")),
+              "invalid copper geometry must not expose STEP export");
+    }
+    const int pairrouteIndex = tool->findData(QStringLiteral("pairroute"));
+    require(pairrouteIndex >= 0, "pairroute tool is missing");
+    tool->setCurrentIndex(pairrouteIndex);
     const auto request = scadagent::Json::parse(input->toPlainText().toStdString());
     scadagent::live::execute(root, {{"action", "init"}, {"project", request.at("project")}});
     source->setChecked(true);

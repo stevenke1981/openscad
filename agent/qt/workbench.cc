@@ -8,6 +8,7 @@
 #include "agent.h"
 #include "live/live.h"
 #include "studio/studio.h"
+#include "agent.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -23,12 +24,14 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QVBoxLayout>
 
 #include <exception>
 #include <cstddef>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <future>
@@ -45,19 +48,55 @@ namespace {
 
 QString toolTitle(const QString& tool)
 {
+  if (tool == "vias") return "Via transitions";
+  if (tool == "delay") return "Pair delay match";
+  if (tool == "field") return "Electric field";
+  if (tool == "dense") return "Dense routing";
+  if (tool == "bsim") return "BSIM transistor";
+  if (tool == "copper") return "3D copper check";
   if (tool == "pairroute") return "Differential pair route";
   if (tool == "meander") return "Length tune";
   if (tool == "impedance") return "Controlled impedance";
   if (tool == "reroute") return "Reroute";
   if (tool == "subckt") return "SPICE subcircuit";
-  return "Assembly / STEP";
+  if (tool == "assembly") return "Assembly / STEP";
+  return tool;
+}
+
+bool usesProject(const QString& tool)
+{
+  return tool == "pairroute" || tool == "vias" || tool == "delay" || tool == "dense" ||
+         tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly";
+}
+
+std::filesystem::path localPath(const QString& value);
+
+std::filesystem::path ngspiceExecutable()
+{
+  if (const char *configured = std::getenv("NGSPICE_BIN"); configured && *configured)
+    return {configured};
+#ifdef _WIN32
+  for (const auto *program : {"ngspice_con.exe", "ngspice.exe", "ngspice"}) {
+#else
+  for (const auto *program : {"ngspice"}) {
+#endif
+    const auto found = QStandardPaths::findExecutable(QString::fromLatin1(program));
+    if (!found.isEmpty()) return localPath(found);
+  }
+  return {};
 }
 
 QString summarize(const Json& result)
 {
-  const auto value = [](const Json& field) { return QString::number(field.get<double>(), 'g', 6); };
+  const auto value = [](const Json& field) {
+    if (!field.is_number()) return QStringLiteral("—");
+    return QString::number(field.get<double>(), 'g', 6);
+  };
+  const auto metric = [&](const Json& object, const char *key) {
+    return object.is_object() && object.contains(key) ? value(object.at(key)) : QStringLiteral("—");
+  };
   QStringList lines;
-  for (const auto *key : {"violations", "conflicts"}) {
+  for (const auto *key : {"violations", "conflicts", "clearanceConflicts", "housingConflicts"}) {
     if (!result.contains(key) || result.at(key).empty()) continue;
     const auto& list = result.at(key);
     const auto& issue = list.front();
@@ -67,24 +106,51 @@ QString summarize(const Json& result)
         parts << QString::fromStdString(issue.at(field).get<std::string>());
     lines << QString("%1 findings · %2").arg(list.size()).arg(parts.join(" · "));
   }
-  if (result.contains("metrics")) {
+  if (result.contains("backendAvailable") && result.at("backendAvailable") == false)
+    lines << "OCCT unavailable · mapping and validation only";
+  if (result.contains("metrics") && result.at("metrics").is_object()) {
     const auto& m = result.at("metrics");
     lines << QString("P %1 mm    N %2 mm    Δ %3 mm")
-               .arg(value(m.at("positiveLength")), value(m.at("negativeLength")), value(m.at("skew")));
-    lines << QString("Edge gap %1 mm    %2 vias").arg(value(m.at("gap")), value(m.at("vias")));
+               .arg(metric(m, "positiveLength"), metric(m, "negativeLength"), metric(m, "skew"));
+    lines << QString("Edge gap %1 mm    %2 vias").arg(metric(m, "gap"), metric(m, "vias"));
   }
   if (result.contains("meander")) {
     const auto& m = result.at("meander");
     lines << QString("%1 → %2 mm    +%3 mm")
-               .arg(value(m.at("originalLength")), value(m.at("actualLength")),
-                    value(m.at("addedLength")));
-    lines
-      << QString("%1 periods    Amplitude %2 mm").arg(value(m.at("periods")), value(m.at("amplitude")));
+               .arg(metric(m, "originalLength"), metric(m, "actualLength"), metric(m, "addedLength"));
+    lines << QString("%1 periods    Amplitude %2 mm").arg(metric(m, "periods"), metric(m, "amplitude"));
   }
-  if (result.contains("metadata")) {
+  if (result.contains("metadata") && result.at("metadata").is_object()) {
     const auto& m = result.at("metadata");
-    lines << QString("%1 attempts    %2 tracks    %3 vias")
-               .arg(value(m.at("attemptCount")), value(m.at("traceCount")), value(m.at("viaCount")));
+    if (m.contains("attemptCount"))
+      lines << QString("%1 attempts    %2 tracks    %3 vias")
+                 .arg(metric(m, "attemptCount"), metric(m, "traceCount"), metric(m, "viaCount"));
+    else if (m.contains("traceCount"))
+      lines << QString("%1 tracks    %2 vias").arg(metric(m, "traceCount"), metric(m, "viaCount"));
+    if (m.contains("nets") && m.at("nets").is_array()) {
+      lines << QString("%1 routed nets    %2 search cells    %3 spatial checks")
+                 .arg(static_cast<qulonglong>(m.at("nets").size()))
+                 .arg(metric(m, "cells"))
+                 .arg(metric(m, "spatialChecks"));
+    }
+  }
+  if (result.contains("delay") && result.at("delay").is_object()) {
+    const auto& d = result.at("delay");
+    const double p = d.contains("positive") ? d.at("positive").value("totalDelayPs", 0.0) : 0.0;
+    const double n = d.contains("negative") ? d.at("negative").value("totalDelayPs", 0.0) : 0.0;
+    lines << QString("P %1 ps    N %2 ps").arg(QString::number(p, 'g', 6), QString::number(n, 'g', 6));
+    lines << QString("Skew %1 → %2 ps").arg(metric(d, "skewBeforePs"), metric(d, "skewAfterPs"));
+    lines << QString("Added %1 mm    adjusted %2")
+               .arg(metric(d, "addedLengthMm"),
+                    QString::fromStdString(d.value("adjustedSide", std::string("none"))));
+    if (d.contains("positive") && d.at("positive").is_object() && d.contains("negative") &&
+        d.at("negative").is_object()) {
+      const auto& positive = d.at("positive");
+      const auto& negative = d.at("negative");
+      lines << QString("Copper %1 / %2 mm    via delay %3 / %4 ps")
+                 .arg(metric(positive, "copperLengthMm"), metric(negative, "copperLengthMm"),
+                      metric(positive, "viaDelayPs"), metric(negative, "viaDelayPs"));
+    }
   }
   if (result.contains("changes"))
     lines << QString("%1 changes · %2")
@@ -97,8 +163,37 @@ QString summarize(const Json& result)
                  .arg(value(result.at("target")), value(result.at("errorPercent")));
     lines << "Nominal estimate · uniform cross section";
   }
+  if (result.contains("impedanceOhm")) {
+    lines << QString("%1 Ω    εeff %2    delay %3 ps/mm")
+               .arg(metric(result, "impedanceOhm"), metric(result, "effectivePermittivity"),
+                    metric(result, "delayPsPerMm"));
+    if (result.contains("convergence") && result.at("convergence").is_object()) {
+      const auto& convergence = result.at("convergence");
+      lines << QString("Field %1    residual %2 / %3")
+                 .arg(convergence.value("converged", false) ? "converged" : "not converged",
+                      metric(convergence, "residual"), metric(convergence, "tolerance"));
+    }
+  }
+  if (result.contains("model") && result.at("model").is_object()) {
+    const auto& model = result.at("model");
+    lines << QString("BSIM %1 · level %2 · %3")
+               .arg(QString::fromStdString(model.value("type", std::string("model"))),
+                    QString::number(model.value("level", 0)),
+                    QString::fromStdString(result.value("status", result.contains("samples")
+                                                                    ? std::string("measured")
+                                                                    : std::string("inspected"))));
+    if (result.contains("samples"))
+      lines << QString("%1 VGS samples · Id = −i(VDS)").arg(result.at("samples").size());
+  }
+  if (result.contains("conductorsByLayer")) {
+    lines << QString("%1 tracks    %2 vias    %3 holes")
+               .arg(metric(result, "traceCount"), metric(result, "viaCount"),
+                    metric(result, "physicalDrillCount"));
+    lines << (result.value("valid", false) ? "Geometry checks passed" : "Check geometry conflicts");
+    if (result.contains("step")) lines << "STEP readback passed";
+  }
   if (result.contains("placements")) {
-    if (!result.value("backendAvailable", false)) lines << "OCCT unavailable · mapping only";
+    if (!result.value("backendAvailable", false)) lines << "Assembly backend unavailable · mapping only";
     else if (result.value("checksPerformed", false))
       lines << QString("%1 parts    %2 drills    %3 conflicts")
                  .arg(result.at("placements").size())
@@ -106,9 +201,13 @@ QString summarize(const Json& result)
                  .arg(result.at("conflicts").size());
     if (result.contains("step")) lines << "STEP readback passed";
   }
-  if (result.contains("samples"))
-    lines << QString("%1 transient samples · publish to view in Waves").arg(result.at("samples").size());
-  else if (result.contains("subcircuits"))
+  if (result.contains("samples") && result.at("samples").is_array()) {
+    if (result.value("analysis", std::string{}) == "tran")
+      lines
+        << QString("%1 transient samples · publish to view in Waves").arg(result.at("samples").size());
+    else if (result.value("analysis", std::string{}) == "dc")
+      lines << QString("%1 DC samples").arg(result.at("samples").size());
+  } else if (result.contains("subcircuits"))
     lines << QString("%1 subcircuits · review ordered pins").arg(result.at("subcircuits").size());
   else if (result.contains("components"))
     lines << QString("%1 expanded components").arg(result.at("components").size());
@@ -157,7 +256,8 @@ private:
     auto *toolLabel = new QLabel("Engineering tool", this);
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
-    for (const auto *name : {"pairroute", "meander", "impedance", "reroute", "subckt", "assembly"})
+    for (const auto *name : {"pairroute", "vias", "delay", "field", "dense", "bsim", "copper", "meander",
+                             "impedance", "reroute", "subckt", "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use current live project", this);
@@ -258,7 +358,7 @@ private:
   {
     if (running_) return;
     try {
-      liveProject_->setEnabled(tool() != "subckt" && tool() != "impedance");
+      liveProject_->setEnabled(usesProject(tool()));
       if (!liveProject_->isEnabled()) liveProject_->setChecked(false);
       const Json args = studio::engineeringExample(tool().toStdString());
       const QSignalBlocker blocker(input_);
@@ -303,7 +403,7 @@ private:
     dialog.setObjectName("engineeringFileDialog");
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setNameFilter(
-      "Engineering inputs (*.json *.cir *.sp *.net *.lib *.sub *.spice);;All files (*)");
+      "Engineering inputs (*.json *.cir *.sp *.net *.lib *.mod *.sub *.spice);;All files (*)");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().empty()) return;
     const auto path = localPath(dialog.selectedFiles().front());
@@ -318,10 +418,15 @@ private:
         if (!parsed.is_object()) throw std::invalid_argument("Input JSON must be an object");
         input_->setPlainText(QString::fromStdString(parsed.dump(2)));
       } else {
-        const auto index = tool_->findData(QStringLiteral("subckt"));
+        const QString extension = QFileInfo(QString::fromStdWString(path.wstring())).suffix().toLower();
+        const bool modelCard = extension == "lib" || extension == "mod";
+        const QString inputTool = modelCard ? QStringLiteral("bsim") : QStringLiteral("subckt");
+        const auto index = tool_->findData(inputTool);
         if (index >= 0) tool_->setCurrentIndex(index);
-        input_->setPlainText(
-          QString::fromStdString(Json{{"action", "inspect"}, {"text", std::move(contents)}}.dump(2)));
+        const Json payload = modelCard
+                               ? Json{{"action", "inspect"}, {"model", {{"card", std::move(contents)}}}}
+                               : Json{{"action", "inspect"}, {"text", std::move(contents)}};
+        input_->setPlainText(QString::fromStdString(payload.dump(2)));
       }
       status_->setText("Loaded " + QString::fromStdWString(path.filename().wstring()));
       clearResult();
@@ -337,24 +442,24 @@ private:
       Json args = parseRequest(input_->toPlainText().toStdString());
       if (!args.is_object()) throw std::invalid_argument("Tool arguments must be a JSON object");
       QString const name = tool();
-      Json request{{"tool", name.toStdString()}, {"arguments", args}};
+      const QString dispatchName = name == "vias" ? QStringLiteral("pairroute") : name;
+      Json request{{"tool", dispatchName.toStdString()}, {"arguments", args}};
       bool fromLive = false;
       liveRevision_ = 0;
       if (name == "subckt" && args.value("action", "") == "simulate") {
         const auto prior = live::scope(root_, {{"action", "read"}});
         scopeRevision_ = prior.is_null() ? 0 : prior.at("revision").get<std::size_t>();
       }
-      if (liveProject_->isChecked() &&
-          (name == "pairroute" || name == "meander" || name == "reroute" || name == "assembly")) {
+      if (liveProject_->isChecked() && usesProject(name)) {
         const Json liveState = live::execute(root_, {{"action", "read"}});
         if (!liveState.contains("project") || !liveState.contains("revision"))
           throw std::invalid_argument("No live project is available");
         args["project"] = liveState.at("project");
-        if (name != "assembly") args["expectedRevision"] = liveState.at("revision");
+        if (name != "assembly" && name != "copper") args["expectedRevision"] = liveState.at("revision");
         request["arguments"] = args;
         liveRevision_ = liveState.at("revision").get<std::size_t>();
         liveProjectId_ = liveState.at("project").at("id").get<std::string>();
-        fromLive = name != "assembly";
+        fromLive = name != "assembly" && name != "copper";
       }
       clearResult();
       resultFromLive_ = fromLive;
@@ -365,14 +470,23 @@ private:
       loadButton_->setEnabled(false);
       input_->setEnabled(false);
       status_->setText("Running " + toolTitle(name) + "…");
-      future_ = std::async(std::launch::async,
-                           [request = std::move(request)] { return studio::dispatch(request); });
+      const auto root = root_;
+      future_ = std::async(std::launch::async, [root, name, request = std::move(request)] {
+        if (name == "bsim") {
+          auto const simulator = ngspiceExecutable();
+          if (request.at("arguments").value("action", "measure") != "inspect" && simulator.empty())
+            throw std::runtime_error("BSIM measurement needs ngspice_con or ngspice. Set NGSPICE_BIN.");
+          Session session(root, {}, simulator);
+          return session.call("bsim", request.at("arguments"));
+        }
+        return studio::dispatch(request);
+      });
       poll_->start();
     } catch (const std::exception& error) {
       running_ = false;
       runButton_->setEnabled(true);
       tool_->setEnabled(true);
-      liveProject_->setEnabled(tool() != "subckt" && tool() != "impedance");
+      liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
       input_->setEnabled(true);
       setError(QString::fromUtf8(error.what()));
@@ -390,7 +504,7 @@ private:
       running_ = false;
       runButton_->setEnabled(true);
       tool_->setEnabled(true);
-      liveProject_->setEnabled(tool() != "subckt" && tool() != "impedance");
+      liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
       input_->setEnabled(true);
       if (!result_->is_object()) throw std::invalid_argument("Tool returned a non-object result");
@@ -424,7 +538,7 @@ private:
       running_ = false;
       runButton_->setEnabled(true);
       tool_->setEnabled(true);
-      liveProject_->setEnabled(tool() != "subckt" && tool() != "impedance");
+      liveProject_->setEnabled(usesProject(tool()));
       loadButton_->setEnabled(true);
       input_->setEnabled(true);
       result_.reset();
@@ -503,6 +617,7 @@ private:
     dialog.setNameFilter("STEP models (*.step *.stp)");
     dialog.setDefaultSuffix("step");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
+    dialog.setOption(QFileDialog::DontConfirmOverwrite);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().empty()) return;
     const auto path = localPath(dialog.selectedFiles().front());
     try {

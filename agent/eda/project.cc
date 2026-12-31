@@ -73,7 +73,14 @@ Json& collection(Json& design, const std::string& key)
 // Changes address stable IDs, never array offsets. A batch is evaluated on a copy.
 Json edit(Json& design, const Json& changes)
 {
-  require(changes.is_array() && !changes.empty() && changes.size() <= 128, "Use 1-128 changes per edit");
+  require(changes.is_array() && !changes.empty() && changes.size() <= 1024,
+          "Use 1-1024 changes per routing edit");
+  if (changes.size() > 128) {
+    for (const auto& change : changes) {
+      const auto& key = change.at("collection");
+      require(key == "traces" || key == "vias", "Only routing edits may exceed 128 changes");
+    }
+  }
   Json diff = Json::array();
   std::set<std::string> touched;
   for (const auto& change : changes) {
@@ -168,7 +175,7 @@ void checkIds(const Json& design)
       for (const auto& item : board.at("planes")) fields(item, {"id", "net", "clearance", "layer"});
     if (board.contains("vias"))
       for (const auto& item : board.at("vias"))
-        fields(item, {"id", "net", "diameter", "drill", "x", "y"});
+        fields(item, {"id", "net", "diameter", "drill", "x", "y", "kind", "fromLayer", "toLayer"});
   } else require(!design.contains("netClasses"), "Net classes require a board");
 }
 

@@ -4,16 +4,13 @@
 #include "agent.h"
 
 #include <algorithm>
-#include <charconv>
+#include "../spiceexpr/spiceexpr.h"
 #include <cmath>
 #include <cstddef>
-#include <exception>
-#include <limits>
 #include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -48,64 +45,17 @@ std::vector<std::string> words(const std::string& line)
     while (pos < line.size() && (line[pos] == ' ' || line[pos] == '\t')) ++pos;
     if (pos == line.size()) break;
     const std::size_t start = pos;
-    while (pos < line.size() && line[pos] != ' ' && line[pos] != '\t') ++pos;
+    bool braced = false;
+    while (pos < line.size()) {
+      const auto c = line[pos];
+      if (c == '{') braced = true;
+      if (c == '}') braced = false;
+      if (!braced && (c == ' ' || c == '\t')) break;
+      ++pos;
+    }
     out.push_back(line.substr(start, pos - start));
   }
   return out;
-}
-
-double parseNumber(std::string token)
-{
-  if (token.empty()) throw std::invalid_argument("SPICE numeric value is empty");
-  std::string suffix;
-  std::size_t end = token.size();
-  while (end > 0 && ((token[end - 1] >= 'a' && token[end - 1] <= 'z') ||
-                     (token[end - 1] >= 'A' && token[end - 1] <= 'Z')))
-    --end;
-  suffix = lower(token.substr(end));
-  std::string const number = token.substr(0, end);
-  if (number.empty()) throw std::invalid_argument("SPICE numeric value must start with a number");
-  std::size_t consumed = 0;
-  double value = 0;
-  try {
-    value = std::stod(number, &consumed);
-  } catch (const std::exception&) {
-    throw std::invalid_argument("invalid SPICE numeric value '" + token + "'");
-  }
-  if (consumed != number.size() || !std::isfinite(value))
-    throw std::invalid_argument("invalid or non-finite SPICE numeric value '" + token + "'");
-  double scale = 1.0;
-  if (suffix.empty()) scale = 1;
-  else if (suffix == "t") scale = 1e12;
-  else if (suffix == "g") scale = 1e9;
-  else if (suffix == "meg") scale = 1e6;
-  else if (suffix == "k") scale = 1e3;
-  else if (suffix == "m") scale = 1e-3;
-  else if (suffix == "u") scale = 1e-6;
-  else if (suffix == "n") scale = 1e-9;
-  else if (suffix == "p") scale = 1e-12;
-  else if (suffix == "f") scale = 1e-15;
-  else throw std::invalid_argument("unsupported SPICE scale suffix '" + suffix + "'");
-  value *= scale;
-  if (!std::isfinite(value)) throw std::invalid_argument("SPICE numeric value out of range");
-  return value;
-}
-
-std::string substitute(const std::string& token, const std::map<std::string, double>& params)
-{
-  if (token.size() >= 3 && token.front() == '{' && token.back() == '}') {
-    const auto it = params.find(upper(token.substr(1, token.size() - 2)));
-    if (it == params.end())
-      throw std::invalid_argument("undefined subcircuit parameter '" + token + "'");
-    char buffer[64];
-    const auto [end, error] =
-      std::to_chars(buffer, buffer + sizeof(buffer), it->second, std::chars_format::general,
-                    std::numeric_limits<double>::max_digits10);
-    if (error != std::errc{})
-      throw std::invalid_argument("cannot format subcircuit parameter '" + token + "'");
-    return {buffer, end};
-  }
-  return token;
 }
 
 struct Model {
@@ -118,6 +68,7 @@ struct Definition {
   std::string name;
   std::vector<std::string> pins;
   std::map<std::string, double> defaults;
+  std::vector<std::pair<std::string, std::string>> locals;
   std::vector<std::string> lines;
   std::map<std::string, Model> models;
 };
@@ -153,7 +104,7 @@ Model parseModel(const std::vector<std::string>& tokens)
     if (equal == std::string::npos || equal == 0 || equal + 1 == field.size())
       throw std::invalid_argument(".MODEL field must use NAME=VALUE syntax");
     const std::string key = upper(field.substr(0, equal));
-    if (!model.values.emplace(key, parseNumber(field.substr(equal + 1))).second)
+    if (!model.values.emplace(key, spiceValue(field.substr(equal + 1), {})).second)
       throw std::invalid_argument("duplicate .MODEL parameter '" + key + "'");
   }
   return model;
@@ -218,7 +169,8 @@ Deck parseDeck(const std::string& source)
           const std::string key = upper(token[i].substr(0, equal));
           if (key.empty() || equal + 1 == token[i].size())
             throw std::invalid_argument("invalid .SUBCKT default parameter");
-          if (!definition.defaults.emplace(key, parseNumber(token[i].substr(equal + 1))).second)
+          if (!definition.defaults.emplace(key, spiceValue(token[i].substr(equal + 1), deck.params))
+                 .second)
             throw std::invalid_argument("duplicate .SUBCKT parameter '" + key + "'");
         } else {
           if (params) throw std::invalid_argument(".SUBCKT pin cannot follow parameter declarations");
@@ -245,13 +197,20 @@ Deck parseDeck(const std::string& source)
       if (!dest.emplace(model.name, std::move(model)).second)
         throw std::invalid_argument("duplicate .MODEL declaration");
     } else if (directive == ".PARAM") {
-      if (current) throw std::invalid_argument("use .SUBCKT PARAMS: for local parameters");
+      if (token.size() < 2) throw std::invalid_argument("Empty .PARAM declaration");
       for (std::size_t i = 1; i < token.size(); ++i) {
         const std::size_t equal = token[i].find('=');
         if (equal == std::string::npos || equal == 0 || equal + 1 == token[i].size())
           throw std::invalid_argument(".PARAM field must use NAME=VALUE syntax");
         const std::string key = upper(token[i].substr(0, equal));
-        if (!deck.params.emplace(key, parseNumber(token[i].substr(equal + 1))).second)
+        const auto expression = token[i].substr(equal + 1);
+        if (current) {
+          if (current->defaults.contains(key) ||
+              std::ranges::any_of(current->locals,
+                                  [&](const auto& entry) { return entry.first == key; }))
+            throw std::invalid_argument("Duplicate local .PARAM " + key);
+          current->locals.emplace_back(key, expression);
+        } else if (!deck.params.emplace(key, spiceValue(expression, deck.params)).second)
           throw std::invalid_argument("duplicate .PARAM '" + key + "'");
       }
     } else if (!directive.empty() && directive[0] == '.') {
@@ -330,6 +289,7 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
                                   "'");
     params[key] = value;
   }
+  for (const auto& [key, expression] : definition.locals) params[key] = spiceValue(expression, params);
   const auto node = [&](const std::string& original) {
     const std::string key = upper(original);
     if (key == "0") return std::string("0");
@@ -348,7 +308,7 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
     if (kind == 'R' || kind == 'C' || kind == 'L' || kind == 'V' || kind == 'I') {
       if (t.size() != 4)
         throw std::invalid_argument("R/C/L/V/I element needs name, two nodes, and one value");
-      const double value = parseNumber(substitute(t[3], params));
+      const double value = spiceValue(t[3], params);
       push(output, Json{{"name", elementName},
                         {"type", std::string(1, kind)},
                         {"a", node(t[1])},
@@ -460,7 +420,7 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
           throw std::invalid_argument("unsupported MOS instance parameter '" + key + "'");
         if (!seenDimensions.insert(key).second)
           throw std::invalid_argument("duplicate MOS instance parameter '" + key + "'");
-        const double dimension = parseNumber(substitute(t[i].substr(equal + 1), params));
+        const double dimension = spiceValue(t[i].substr(equal + 1), params);
         if (key == "W") w = dimension;
         else l = dimension;
       }
@@ -508,7 +468,7 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
         "MOS expansion uses Level-1 channel behavior with LAMBDA, explicit RD/RS, and fixed "
         "CGSO/CGDO/CBD capacitances; bulk diode and nonlinear charge are omitted.");
     } else if (kind == 'X') {
-      if (t.size() < 4)
+      if (t.size() < 3)
         throw std::invalid_argument("X element requires instance, pins, and subcircuit name");
       std::size_t subcktIndex = t.size();
       for (std::size_t i = t.size() - 1; i >= 2; --i) {
@@ -522,8 +482,8 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
         throw std::invalid_argument("X element references unknown .SUBCKT '" + t.back() + "'");
       const Definition& child = deck.definitions.at(upper(t[subcktIndex]));
       const std::size_t pinStart = 1;
-      if (subcktIndex - pinStart < child.pins.size())
-        throw std::invalid_argument("X element has too few pins");
+      if (subcktIndex - pinStart != child.pins.size())
+        throw std::invalid_argument("X element pin count does not match declared ports");
       std::vector<std::string> childPins;
       childPins.reserve(child.pins.size());
       for (std::size_t p = 0; p < child.pins.size(); ++p) childPins.push_back(node(t[pinStart + p]));
@@ -534,7 +494,7 @@ void expandDefinition(const Deck& deck, const Definition& definition, const std:
         if (equal == std::string::npos || equal == 0 || equal + 1 == t[p].size())
           throw std::invalid_argument("X instance parameter must use NAME=VALUE");
         const std::string key = upper(t[p].substr(0, equal));
-        if (!childParams.emplace(key, parseNumber(substitute(t[p].substr(equal + 1), params))).second)
+        if (!childParams.emplace(key, spiceValue(t[p].substr(equal + 1), params)).second)
           throw std::invalid_argument("duplicate X instance parameter '" + key + "'");
       }
       expandDefinition(deck, child, elementName, childPins, childParams, output, assumptions, stack,
@@ -622,7 +582,8 @@ Json subckt(const Json& args)
       for (const auto& [name, value] : args["params"].items()) {
         if (!value.is_number() || !std::isfinite(value.get<double>()))
           throw std::invalid_argument("subcircuit parameter values must be finite numbers");
-        params[upper(name)] = value.get<double>();
+        if (!params.emplace(upper(name), value.get<double>()).second)
+          throw std::invalid_argument("Duplicate parameter override");
       }
     }
     expandDefinition(deck, it->second, instance, pins, params, output, assumptions, stack, 0);
@@ -657,7 +618,8 @@ Json subckt(const Json& args)
       for (const auto& [name, value] : component["params"].items()) {
         if (!value.is_number() || !std::isfinite(value.get<double>()))
           throw std::invalid_argument("X parameter values must be finite numbers");
-        params[upper(name)] = value.get<double>();
+        if (!params.emplace(upper(name), value.get<double>()).second)
+          throw std::invalid_argument("Duplicate parameter override");
       }
     }
     expandDefinition(deck, it->second, instance, pins, params, output, assumptions, stack, 0);

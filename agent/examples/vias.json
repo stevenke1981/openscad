@@ -1,0 +1,61 @@
+{
+  "action": "preview",
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "pairroute_vias_fixture",
+    "revision": 0,
+    "units": { "length": "mm", "angle": "deg", "electrical": "SI" },
+    "events": [],
+    "origin": {
+      "sheets": [{ "id": "main" }],
+      "parts": [
+        { "id": "src", "sheet": "main", "name": "V1", "type": "V", "value": 5 },
+        { "id": "load", "sheet": "main", "name": "R1", "type": "R", "value": 1000 }
+      ],
+      "junctions": [
+        { "id": "positive", "sheet": "main", "name": "pos" },
+        { "id": "negative", "sheet": "main", "name": "0" }
+      ],
+      "wires": [
+        { "id": "w1", "sheet": "main", "from": "pin:src.1", "to": "junction:positive" },
+        { "id": "w2", "sheet": "main", "from": "pin:src.2", "to": "junction:negative" },
+        { "id": "w3", "sheet": "main", "from": "pin:load.1", "to": "junction:positive" },
+        { "id": "w4", "sheet": "main", "from": "pin:load.2", "to": "junction:negative" }
+      ],
+      "board": {
+        "width": 30,
+        "height": 30,
+        "thickness": 1.6,
+        "clearance": 0.2,
+        "layers": 4,
+        "placements": [
+          { "id": "p1", "part": "src", "footprint": "HEADER_2", "x": 15, "y": 5, "rotation": 0 },
+          { "id": "p2", "part": "load", "footprint": "HEADER_2", "x": 15, "y": 25, "rotation": 0 }
+        ],
+        "traces": [],
+        "vias": []
+      }
+    }
+  },
+  "expectedRevision": 0,
+  "positive": { "id": "dp_p", "net": "pos" },
+  "negative": { "id": "dp_n", "net": "0" },
+  "centerline": [[15, 5], [15, 10], [15, 15], [15, 20], [15, 25]],
+  "width": 0.5,
+  "gap": 2.04,
+  "layer": 1,
+  "maxSkew": 0.001,
+  "transitions": [
+    { "index": 1, "layer": 2, "kind": "blind" },
+    { "index": 2, "layer": 3, "kind": "buried" },
+    { "index": 3, "layer": 4, "kind": "blind" }
+  ],
+  "impedance": [
+    { "layer": 1, "geometry": "microstrip", "er": 4.2, "height": 0.28, "thickness": 0.035, "target": 100, "tolerance": 2 },
+    { "layer": 2, "geometry": "stripline", "er": 4.2, "height": 0.61, "thickness": 0.035, "target": 100, "tolerance": 2 },
+    { "layer": 3, "geometry": "stripline", "er": 4.2, "height": 0.61, "thickness": 0.035, "target": 100, "tolerance": 2 },
+    { "layer": 4, "geometry": "microstrip", "er": 4.2, "height": 0.28, "thickness": 0.035, "target": 100, "tolerance": 2 }
+  ],
+  "diameter": 0.6,
+  "drill": 0.2
+}

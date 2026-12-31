@@ -65,6 +65,17 @@ int main()
   assert(preview.at("traces")[1].at("points")[0] == Json({24, 20}));
   assert(preview.at("via").at("x") == 24);
   assert(preview.at("via").at("drill") == 0.6);
+  auto span = request(project);
+  span["kind"] = "blind";
+  assert(rejects([&] { (void)layerchange(span); }));
+  span["toLayer"] = 2;
+  const auto blind = layerchange(span).at("via");
+  assert(blind.at("fromLayer") == 1 && blind.at("toLayer") == 2);
+  span["kind"] = "buried";
+  assert(rejects([&] { (void)layerchange(span); }));
+  span["layer"] = 3;
+  const auto buried = layerchange(span).at("via");
+  assert(buried.at("fromLayer") == 2 && buried.at("toLayer") == 3);
 
   const auto applied = layerchange(request(project, "apply"));
   assert(applied.at("revision") == 1);

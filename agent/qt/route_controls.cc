@@ -92,7 +92,7 @@ RouteControls::RouteControls(std::filesystem::path root, QGraphicsView *boardVie
   row->addWidget(maxPush_);
   viaEnabled_ = new QCheckBox("Via", this);
   viaEnabled_->setObjectName("routeVia");
-  viaEnabled_->setToolTip("Split the trace across layers with a drilled through via at its first bend");
+  viaEnabled_->setToolTip("Split the trace across layers at its first bend");
   row->addWidget(viaEnabled_);
   viaLayer_ = new QComboBox(this);
   viaLayer_->setObjectName("routeViaToLayer");
@@ -101,6 +101,14 @@ RouteControls::RouteControls(std::filesystem::path root, QGraphicsView *boardVie
   outer->addLayout(row);
   auto *actions = new QHBoxLayout;
   actions->setSpacing(6);
+  viaKind_ = new QComboBox(this);
+  viaKind_->setObjectName("routeViaKind");
+  viaKind_->setAccessibleName("Via span");
+  viaKind_->addItem("Through", "through");
+  viaKind_->addItem("Blind", "blind");
+  viaKind_->addItem("Buried", "buried");
+  viaKind_->setEnabled(false);
+  actions->addWidget(viaKind_);
   routeButton_ = new QPushButton("Start route", this);
   routeButton_->setObjectName("routeStart");
   actions->addWidget(routeButton_);
@@ -148,7 +156,10 @@ RouteControls::RouteControls(std::filesystem::path root, QGraphicsView *boardVie
           [invalidatePreview](int) { invalidatePreview(); });
   connect(viaLayer_, &QComboBox::currentIndexChanged, this,
           [invalidatePreview](int) { invalidatePreview(); });
+  connect(viaKind_, &QComboBox::currentIndexChanged, this,
+          [invalidatePreview](int) { invalidatePreview(); });
   connect(viaEnabled_, &QCheckBox::toggled, this, [this, invalidatePreview](bool enabled) {
+    viaKind_->setEnabled(enabled && viaLayer_->count() >= 4);
     if (enabled && shoveEnabled_->isChecked()) {
       const QSignalBlocker blocker(shoveEnabled_);
       shoveEnabled_->setChecked(false);
@@ -159,6 +170,7 @@ RouteControls::RouteControls(std::filesystem::path root, QGraphicsView *boardVie
   connect(shoveEnabled_, &QCheckBox::toggled, this, [this, invalidatePreview](bool enabled) {
     if (enabled) {
       viaEnabled_->setEnabled(false);
+      viaKind_->setEnabled(false);
       if (viaEnabled_->isChecked()) {
         const QSignalBlocker blocker(viaEnabled_);
         viaEnabled_->setChecked(false);
@@ -219,6 +231,8 @@ void RouteControls::syncState(Json state)
     viaLayer_->setCurrentIndex((layer_->currentIndex() + 1) % viaLayer_->count());
   viaEnabled_->setEnabled(hasExplicitStackup && viaLayer_->count() > 1 && !shoveEnabled_->isChecked());
   if (!viaEnabled_->isEnabled()) viaEnabled_->setChecked(false);
+  if (viaLayer_->count() < 4) viaKind_->setCurrentIndex(0);
+  viaKind_->setEnabled(viaEnabled_->isChecked() && viaLayer_->count() >= 4);
   if (!active_ && !ready_ && !conflict_)
     setMessage(
       QString("Revision %1 · click source pad, bend points, then same-net target.").arg(revision_));
@@ -467,8 +481,7 @@ void RouteControls::previewRoute()
     if (viaEnabled_->isChecked()) {
       const int toLayer = viaLayer_->currentData().toInt();
       if (toLayer == fromLayer || points_.size() < 3)
-        throw std::invalid_argument(
-          "A through via needs a different target layer and at least one bend");
+        throw std::invalid_argument("A via needs a different target layer and at least one bend");
       route = eda::layerchange(Json{{"action", "preview"},
                                     {"project", state_.at("project")},
                                     {"expectedRevision", revision_},
@@ -477,6 +490,7 @@ void RouteControls::previewRoute()
                                     {"width", width_->value()},
                                     {"layer", fromLayer},
                                     {"toLayer", toLayer},
+                                    {"kind", viaKind_->currentData().toString().toStdString()},
                                     {"viaIndex", 1},
                                     {"points", points_},
                                     {"diameter", 0.8},

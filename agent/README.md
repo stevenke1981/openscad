@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+For blind and buried vias, field impedance, delay balancing, dense routing, BSIM, copper and housing checks and persistent CLI analysis, see [Field, delay, routing and board checks](FRONTIER.md) and the [workflow skill](skills/openscad-frontier/SKILL.md).
+
 For multilayer pairs, serpentine tuning, nominal impedance, bounded rerouting, interactive shove, SPICE subcircuits, board assembly and batch analysis, see the [Engineering workbench](ENGINEERING.md) and [agent skill](skills/openscad-engineering/SKILL.md).
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The headless core has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.

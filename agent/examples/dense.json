@@ -1,0 +1,5745 @@
+{
+  "viaCost": 5,
+  "expectedRevision": 0,
+  "project": {
+    "units": {
+      "electrical": "SI",
+      "angle": "deg",
+      "length": "mm"
+    },
+    "events": [],
+    "format": "openscad.eda/1",
+    "id": "dense-demo",
+    "revision": 0,
+    "origin": {
+      "junctions": [
+        {
+          "name": "N0",
+          "id": "n0",
+          "sheet": "main"
+        },
+        {
+          "name": "N1",
+          "id": "n1",
+          "sheet": "main"
+        },
+        {
+          "name": "N2",
+          "id": "n2",
+          "sheet": "main"
+        },
+        {
+          "name": "N3",
+          "id": "n3",
+          "sheet": "main"
+        },
+        {
+          "name": "N4",
+          "id": "n4",
+          "sheet": "main"
+        },
+        {
+          "name": "N5",
+          "id": "n5",
+          "sheet": "main"
+        },
+        {
+          "name": "N6",
+          "id": "n6",
+          "sheet": "main"
+        },
+        {
+          "name": "N7",
+          "id": "n7",
+          "sheet": "main"
+        },
+        {
+          "name": "N8",
+          "id": "n8",
+          "sheet": "main"
+        },
+        {
+          "name": "N9",
+          "id": "n9",
+          "sheet": "main"
+        },
+        {
+          "name": "N10",
+          "id": "n10",
+          "sheet": "main"
+        },
+        {
+          "name": "N11",
+          "id": "n11",
+          "sheet": "main"
+        },
+        {
+          "name": "N12",
+          "id": "n12",
+          "sheet": "main"
+        },
+        {
+          "name": "N13",
+          "id": "n13",
+          "sheet": "main"
+        },
+        {
+          "name": "N14",
+          "id": "n14",
+          "sheet": "main"
+        },
+        {
+          "name": "N15",
+          "id": "n15",
+          "sheet": "main"
+        },
+        {
+          "name": "N16",
+          "id": "n16",
+          "sheet": "main"
+        },
+        {
+          "name": "N17",
+          "id": "n17",
+          "sheet": "main"
+        },
+        {
+          "name": "N18",
+          "id": "n18",
+          "sheet": "main"
+        },
+        {
+          "name": "N19",
+          "id": "n19",
+          "sheet": "main"
+        },
+        {
+          "name": "N20",
+          "id": "n20",
+          "sheet": "main"
+        },
+        {
+          "name": "N21",
+          "id": "n21",
+          "sheet": "main"
+        },
+        {
+          "name": "N22",
+          "id": "n22",
+          "sheet": "main"
+        },
+        {
+          "name": "N23",
+          "id": "n23",
+          "sheet": "main"
+        },
+        {
+          "name": "N24",
+          "id": "n24",
+          "sheet": "main"
+        },
+        {
+          "name": "N25",
+          "id": "n25",
+          "sheet": "main"
+        },
+        {
+          "name": "N26",
+          "id": "n26",
+          "sheet": "main"
+        },
+        {
+          "name": "N27",
+          "id": "n27",
+          "sheet": "main"
+        },
+        {
+          "name": "N28",
+          "id": "n28",
+          "sheet": "main"
+        },
+        {
+          "name": "N29",
+          "id": "n29",
+          "sheet": "main"
+        },
+        {
+          "name": "N30",
+          "id": "n30",
+          "sheet": "main"
+        },
+        {
+          "name": "N31",
+          "id": "n31",
+          "sheet": "main"
+        },
+        {
+          "name": "N32",
+          "id": "n32",
+          "sheet": "main"
+        },
+        {
+          "name": "N33",
+          "id": "n33",
+          "sheet": "main"
+        },
+        {
+          "name": "N34",
+          "id": "n34",
+          "sheet": "main"
+        },
+        {
+          "name": "N35",
+          "id": "n35",
+          "sheet": "main"
+        },
+        {
+          "name": "N36",
+          "id": "n36",
+          "sheet": "main"
+        },
+        {
+          "name": "N37",
+          "id": "n37",
+          "sheet": "main"
+        },
+        {
+          "name": "N38",
+          "id": "n38",
+          "sheet": "main"
+        },
+        {
+          "name": "N39",
+          "id": "n39",
+          "sheet": "main"
+        },
+        {
+          "name": "N40",
+          "id": "n40",
+          "sheet": "main"
+        },
+        {
+          "name": "N41",
+          "id": "n41",
+          "sheet": "main"
+        },
+        {
+          "name": "N42",
+          "id": "n42",
+          "sheet": "main"
+        },
+        {
+          "name": "N43",
+          "id": "n43",
+          "sheet": "main"
+        },
+        {
+          "name": "N44",
+          "id": "n44",
+          "sheet": "main"
+        },
+        {
+          "name": "N45",
+          "id": "n45",
+          "sheet": "main"
+        },
+        {
+          "name": "N46",
+          "id": "n46",
+          "sheet": "main"
+        },
+        {
+          "name": "N47",
+          "id": "n47",
+          "sheet": "main"
+        },
+        {
+          "name": "N48",
+          "id": "n48",
+          "sheet": "main"
+        },
+        {
+          "name": "N49",
+          "id": "n49",
+          "sheet": "main"
+        },
+        {
+          "name": "N50",
+          "id": "n50",
+          "sheet": "main"
+        },
+        {
+          "name": "N51",
+          "id": "n51",
+          "sheet": "main"
+        },
+        {
+          "name": "N52",
+          "id": "n52",
+          "sheet": "main"
+        },
+        {
+          "name": "N53",
+          "id": "n53",
+          "sheet": "main"
+        },
+        {
+          "name": "N54",
+          "id": "n54",
+          "sheet": "main"
+        },
+        {
+          "name": "N55",
+          "id": "n55",
+          "sheet": "main"
+        },
+        {
+          "name": "N56",
+          "id": "n56",
+          "sheet": "main"
+        },
+        {
+          "name": "N57",
+          "id": "n57",
+          "sheet": "main"
+        },
+        {
+          "name": "N58",
+          "id": "n58",
+          "sheet": "main"
+        },
+        {
+          "name": "N59",
+          "id": "n59",
+          "sheet": "main"
+        },
+        {
+          "name": "N60",
+          "id": "n60",
+          "sheet": "main"
+        },
+        {
+          "name": "N61",
+          "id": "n61",
+          "sheet": "main"
+        },
+        {
+          "name": "N62",
+          "id": "n62",
+          "sheet": "main"
+        },
+        {
+          "name": "N63",
+          "id": "n63",
+          "sheet": "main"
+        },
+        {
+          "name": "N64",
+          "id": "n64",
+          "sheet": "main"
+        },
+        {
+          "name": "N65",
+          "id": "n65",
+          "sheet": "main"
+        },
+        {
+          "name": "N66",
+          "id": "n66",
+          "sheet": "main"
+        },
+        {
+          "name": "N67",
+          "id": "n67",
+          "sheet": "main"
+        },
+        {
+          "name": "N68",
+          "id": "n68",
+          "sheet": "main"
+        },
+        {
+          "name": "N69",
+          "id": "n69",
+          "sheet": "main"
+        },
+        {
+          "name": "N70",
+          "id": "n70",
+          "sheet": "main"
+        },
+        {
+          "name": "N71",
+          "id": "n71",
+          "sheet": "main"
+        },
+        {
+          "name": "N72",
+          "id": "n72",
+          "sheet": "main"
+        },
+        {
+          "name": "N73",
+          "id": "n73",
+          "sheet": "main"
+        },
+        {
+          "name": "N74",
+          "id": "n74",
+          "sheet": "main"
+        },
+        {
+          "name": "N75",
+          "id": "n75",
+          "sheet": "main"
+        },
+        {
+          "name": "N76",
+          "id": "n76",
+          "sheet": "main"
+        },
+        {
+          "name": "N77",
+          "id": "n77",
+          "sheet": "main"
+        },
+        {
+          "name": "N78",
+          "id": "n78",
+          "sheet": "main"
+        },
+        {
+          "name": "N79",
+          "id": "n79",
+          "sheet": "main"
+        },
+        {
+          "name": "N80",
+          "id": "n80",
+          "sheet": "main"
+        },
+        {
+          "name": "N81",
+          "id": "n81",
+          "sheet": "main"
+        },
+        {
+          "name": "N82",
+          "id": "n82",
+          "sheet": "main"
+        },
+        {
+          "name": "N83",
+          "id": "n83",
+          "sheet": "main"
+        },
+        {
+          "name": "N84",
+          "id": "n84",
+          "sheet": "main"
+        },
+        {
+          "name": "N85",
+          "id": "n85",
+          "sheet": "main"
+        },
+        {
+          "name": "N86",
+          "id": "n86",
+          "sheet": "main"
+        },
+        {
+          "name": "N87",
+          "id": "n87",
+          "sheet": "main"
+        },
+        {
+          "name": "N88",
+          "id": "n88",
+          "sheet": "main"
+        },
+        {
+          "name": "N89",
+          "id": "n89",
+          "sheet": "main"
+        },
+        {
+          "name": "N90",
+          "id": "n90",
+          "sheet": "main"
+        },
+        {
+          "name": "N91",
+          "id": "n91",
+          "sheet": "main"
+        },
+        {
+          "name": "N92",
+          "id": "n92",
+          "sheet": "main"
+        },
+        {
+          "name": "N93",
+          "id": "n93",
+          "sheet": "main"
+        },
+        {
+          "name": "N94",
+          "id": "n94",
+          "sheet": "main"
+        },
+        {
+          "name": "N95",
+          "id": "n95",
+          "sheet": "main"
+        },
+        {
+          "name": "N96",
+          "id": "n96",
+          "sheet": "main"
+        },
+        {
+          "name": "N97",
+          "id": "n97",
+          "sheet": "main"
+        },
+        {
+          "name": "N98",
+          "id": "n98",
+          "sheet": "main"
+        },
+        {
+          "name": "N99",
+          "id": "n99",
+          "sheet": "main"
+        },
+        {
+          "name": "0",
+          "id": "gnd",
+          "sheet": "main"
+        }
+      ],
+      "parts": [
+        {
+          "name": "R1",
+          "value": 1000,
+          "type": "R",
+          "id": "r0",
+          "sheet": "main"
+        },
+        {
+          "name": "R2",
+          "value": 1000,
+          "type": "R",
+          "id": "r1",
+          "sheet": "main"
+        },
+        {
+          "name": "R3",
+          "value": 1000,
+          "type": "R",
+          "id": "r2",
+          "sheet": "main"
+        },
+        {
+          "name": "R4",
+          "value": 1000,
+          "type": "R",
+          "id": "r3",
+          "sheet": "main"
+        },
+        {
+          "name": "R5",
+          "value": 1000,
+          "type": "R",
+          "id": "r4",
+          "sheet": "main"
+        },
+        {
+          "name": "R6",
+          "value": 1000,
+          "type": "R",
+          "id": "r5",
+          "sheet": "main"
+        },
+        {
+          "name": "R7",
+          "value": 1000,
+          "type": "R",
+          "id": "r6",
+          "sheet": "main"
+        },
+        {
+          "name": "R8",
+          "value": 1000,
+          "type": "R",
+          "id": "r7",
+          "sheet": "main"
+        },
+        {
+          "name": "R9",
+          "value": 1000,
+          "type": "R",
+          "id": "r8",
+          "sheet": "main"
+        },
+        {
+          "name": "R10",
+          "value": 1000,
+          "type": "R",
+          "id": "r9",
+          "sheet": "main"
+        },
+        {
+          "name": "R11",
+          "value": 1000,
+          "type": "R",
+          "id": "r10",
+          "sheet": "main"
+        },
+        {
+          "name": "R12",
+          "value": 1000,
+          "type": "R",
+          "id": "r11",
+          "sheet": "main"
+        },
+        {
+          "name": "R13",
+          "value": 1000,
+          "type": "R",
+          "id": "r12",
+          "sheet": "main"
+        },
+        {
+          "name": "R14",
+          "value": 1000,
+          "type": "R",
+          "id": "r13",
+          "sheet": "main"
+        },
+        {
+          "name": "R15",
+          "value": 1000,
+          "type": "R",
+          "id": "r14",
+          "sheet": "main"
+        },
+        {
+          "name": "R16",
+          "value": 1000,
+          "type": "R",
+          "id": "r15",
+          "sheet": "main"
+        },
+        {
+          "name": "R17",
+          "value": 1000,
+          "type": "R",
+          "id": "r16",
+          "sheet": "main"
+        },
+        {
+          "name": "R18",
+          "value": 1000,
+          "type": "R",
+          "id": "r17",
+          "sheet": "main"
+        },
+        {
+          "name": "R19",
+          "value": 1000,
+          "type": "R",
+          "id": "r18",
+          "sheet": "main"
+        },
+        {
+          "name": "R20",
+          "value": 1000,
+          "type": "R",
+          "id": "r19",
+          "sheet": "main"
+        },
+        {
+          "name": "R21",
+          "value": 1000,
+          "type": "R",
+          "id": "r20",
+          "sheet": "main"
+        },
+        {
+          "name": "R22",
+          "value": 1000,
+          "type": "R",
+          "id": "r21",
+          "sheet": "main"
+        },
+        {
+          "name": "R23",
+          "value": 1000,
+          "type": "R",
+          "id": "r22",
+          "sheet": "main"
+        },
+        {
+          "name": "R24",
+          "value": 1000,
+          "type": "R",
+          "id": "r23",
+          "sheet": "main"
+        },
+        {
+          "name": "R25",
+          "value": 1000,
+          "type": "R",
+          "id": "r24",
+          "sheet": "main"
+        },
+        {
+          "name": "R26",
+          "value": 1000,
+          "type": "R",
+          "id": "r25",
+          "sheet": "main"
+        },
+        {
+          "name": "R27",
+          "value": 1000,
+          "type": "R",
+          "id": "r26",
+          "sheet": "main"
+        },
+        {
+          "name": "R28",
+          "value": 1000,
+          "type": "R",
+          "id": "r27",
+          "sheet": "main"
+        },
+        {
+          "name": "R29",
+          "value": 1000,
+          "type": "R",
+          "id": "r28",
+          "sheet": "main"
+        },
+        {
+          "name": "R30",
+          "value": 1000,
+          "type": "R",
+          "id": "r29",
+          "sheet": "main"
+        },
+        {
+          "name": "R31",
+          "value": 1000,
+          "type": "R",
+          "id": "r30",
+          "sheet": "main"
+        },
+        {
+          "name": "R32",
+          "value": 1000,
+          "type": "R",
+          "id": "r31",
+          "sheet": "main"
+        },
+        {
+          "name": "R33",
+          "value": 1000,
+          "type": "R",
+          "id": "r32",
+          "sheet": "main"
+        },
+        {
+          "name": "R34",
+          "value": 1000,
+          "type": "R",
+          "id": "r33",
+          "sheet": "main"
+        },
+        {
+          "name": "R35",
+          "value": 1000,
+          "type": "R",
+          "id": "r34",
+          "sheet": "main"
+        },
+        {
+          "name": "R36",
+          "value": 1000,
+          "type": "R",
+          "id": "r35",
+          "sheet": "main"
+        },
+        {
+          "name": "R37",
+          "value": 1000,
+          "type": "R",
+          "id": "r36",
+          "sheet": "main"
+        },
+        {
+          "name": "R38",
+          "value": 1000,
+          "type": "R",
+          "id": "r37",
+          "sheet": "main"
+        },
+        {
+          "name": "R39",
+          "value": 1000,
+          "type": "R",
+          "id": "r38",
+          "sheet": "main"
+        },
+        {
+          "name": "R40",
+          "value": 1000,
+          "type": "R",
+          "id": "r39",
+          "sheet": "main"
+        },
+        {
+          "name": "R41",
+          "value": 1000,
+          "type": "R",
+          "id": "r40",
+          "sheet": "main"
+        },
+        {
+          "name": "R42",
+          "value": 1000,
+          "type": "R",
+          "id": "r41",
+          "sheet": "main"
+        },
+        {
+          "name": "R43",
+          "value": 1000,
+          "type": "R",
+          "id": "r42",
+          "sheet": "main"
+        },
+        {
+          "name": "R44",
+          "value": 1000,
+          "type": "R",
+          "id": "r43",
+          "sheet": "main"
+        },
+        {
+          "name": "R45",
+          "value": 1000,
+          "type": "R",
+          "id": "r44",
+          "sheet": "main"
+        },
+        {
+          "name": "R46",
+          "value": 1000,
+          "type": "R",
+          "id": "r45",
+          "sheet": "main"
+        },
+        {
+          "name": "R47",
+          "value": 1000,
+          "type": "R",
+          "id": "r46",
+          "sheet": "main"
+        },
+        {
+          "name": "R48",
+          "value": 1000,
+          "type": "R",
+          "id": "r47",
+          "sheet": "main"
+        },
+        {
+          "name": "R49",
+          "value": 1000,
+          "type": "R",
+          "id": "r48",
+          "sheet": "main"
+        },
+        {
+          "name": "R50",
+          "value": 1000,
+          "type": "R",
+          "id": "r49",
+          "sheet": "main"
+        },
+        {
+          "name": "R51",
+          "value": 1000,
+          "type": "R",
+          "id": "r50",
+          "sheet": "main"
+        },
+        {
+          "name": "R52",
+          "value": 1000,
+          "type": "R",
+          "id": "r51",
+          "sheet": "main"
+        },
+        {
+          "name": "R53",
+          "value": 1000,
+          "type": "R",
+          "id": "r52",
+          "sheet": "main"
+        },
+        {
+          "name": "R54",
+          "value": 1000,
+          "type": "R",
+          "id": "r53",
+          "sheet": "main"
+        },
+        {
+          "name": "R55",
+          "value": 1000,
+          "type": "R",
+          "id": "r54",
+          "sheet": "main"
+        },
+        {
+          "name": "R56",
+          "value": 1000,
+          "type": "R",
+          "id": "r55",
+          "sheet": "main"
+        },
+        {
+          "name": "R57",
+          "value": 1000,
+          "type": "R",
+          "id": "r56",
+          "sheet": "main"
+        },
+        {
+          "name": "R58",
+          "value": 1000,
+          "type": "R",
+          "id": "r57",
+          "sheet": "main"
+        },
+        {
+          "name": "R59",
+          "value": 1000,
+          "type": "R",
+          "id": "r58",
+          "sheet": "main"
+        },
+        {
+          "name": "R60",
+          "value": 1000,
+          "type": "R",
+          "id": "r59",
+          "sheet": "main"
+        },
+        {
+          "name": "R61",
+          "value": 1000,
+          "type": "R",
+          "id": "r60",
+          "sheet": "main"
+        },
+        {
+          "name": "R62",
+          "value": 1000,
+          "type": "R",
+          "id": "r61",
+          "sheet": "main"
+        },
+        {
+          "name": "R63",
+          "value": 1000,
+          "type": "R",
+          "id": "r62",
+          "sheet": "main"
+        },
+        {
+          "name": "R64",
+          "value": 1000,
+          "type": "R",
+          "id": "r63",
+          "sheet": "main"
+        },
+        {
+          "name": "R65",
+          "value": 1000,
+          "type": "R",
+          "id": "r64",
+          "sheet": "main"
+        },
+        {
+          "name": "R66",
+          "value": 1000,
+          "type": "R",
+          "id": "r65",
+          "sheet": "main"
+        },
+        {
+          "name": "R67",
+          "value": 1000,
+          "type": "R",
+          "id": "r66",
+          "sheet": "main"
+        },
+        {
+          "name": "R68",
+          "value": 1000,
+          "type": "R",
+          "id": "r67",
+          "sheet": "main"
+        },
+        {
+          "name": "R69",
+          "value": 1000,
+          "type": "R",
+          "id": "r68",
+          "sheet": "main"
+        },
+        {
+          "name": "R70",
+          "value": 1000,
+          "type": "R",
+          "id": "r69",
+          "sheet": "main"
+        },
+        {
+          "name": "R71",
+          "value": 1000,
+          "type": "R",
+          "id": "r70",
+          "sheet": "main"
+        },
+        {
+          "name": "R72",
+          "value": 1000,
+          "type": "R",
+          "id": "r71",
+          "sheet": "main"
+        },
+        {
+          "name": "R73",
+          "value": 1000,
+          "type": "R",
+          "id": "r72",
+          "sheet": "main"
+        },
+        {
+          "name": "R74",
+          "value": 1000,
+          "type": "R",
+          "id": "r73",
+          "sheet": "main"
+        },
+        {
+          "name": "R75",
+          "value": 1000,
+          "type": "R",
+          "id": "r74",
+          "sheet": "main"
+        },
+        {
+          "name": "R76",
+          "value": 1000,
+          "type": "R",
+          "id": "r75",
+          "sheet": "main"
+        },
+        {
+          "name": "R77",
+          "value": 1000,
+          "type": "R",
+          "id": "r76",
+          "sheet": "main"
+        },
+        {
+          "name": "R78",
+          "value": 1000,
+          "type": "R",
+          "id": "r77",
+          "sheet": "main"
+        },
+        {
+          "name": "R79",
+          "value": 1000,
+          "type": "R",
+          "id": "r78",
+          "sheet": "main"
+        },
+        {
+          "name": "R80",
+          "value": 1000,
+          "type": "R",
+          "id": "r79",
+          "sheet": "main"
+        },
+        {
+          "name": "R81",
+          "value": 1000,
+          "type": "R",
+          "id": "r80",
+          "sheet": "main"
+        },
+        {
+          "name": "R82",
+          "value": 1000,
+          "type": "R",
+          "id": "r81",
+          "sheet": "main"
+        },
+        {
+          "name": "R83",
+          "value": 1000,
+          "type": "R",
+          "id": "r82",
+          "sheet": "main"
+        },
+        {
+          "name": "R84",
+          "value": 1000,
+          "type": "R",
+          "id": "r83",
+          "sheet": "main"
+        },
+        {
+          "name": "R85",
+          "value": 1000,
+          "type": "R",
+          "id": "r84",
+          "sheet": "main"
+        },
+        {
+          "name": "R86",
+          "value": 1000,
+          "type": "R",
+          "id": "r85",
+          "sheet": "main"
+        },
+        {
+          "name": "R87",
+          "value": 1000,
+          "type": "R",
+          "id": "r86",
+          "sheet": "main"
+        },
+        {
+          "name": "R88",
+          "value": 1000,
+          "type": "R",
+          "id": "r87",
+          "sheet": "main"
+        },
+        {
+          "name": "R89",
+          "value": 1000,
+          "type": "R",
+          "id": "r88",
+          "sheet": "main"
+        },
+        {
+          "name": "R90",
+          "value": 1000,
+          "type": "R",
+          "id": "r89",
+          "sheet": "main"
+        },
+        {
+          "name": "R91",
+          "value": 1000,
+          "type": "R",
+          "id": "r90",
+          "sheet": "main"
+        },
+        {
+          "name": "R92",
+          "value": 1000,
+          "type": "R",
+          "id": "r91",
+          "sheet": "main"
+        },
+        {
+          "name": "R93",
+          "value": 1000,
+          "type": "R",
+          "id": "r92",
+          "sheet": "main"
+        },
+        {
+          "name": "R94",
+          "value": 1000,
+          "type": "R",
+          "id": "r93",
+          "sheet": "main"
+        },
+        {
+          "name": "R95",
+          "value": 1000,
+          "type": "R",
+          "id": "r94",
+          "sheet": "main"
+        },
+        {
+          "name": "R96",
+          "value": 1000,
+          "type": "R",
+          "id": "r95",
+          "sheet": "main"
+        },
+        {
+          "name": "R97",
+          "value": 1000,
+          "type": "R",
+          "id": "r96",
+          "sheet": "main"
+        },
+        {
+          "name": "R98",
+          "value": 1000,
+          "type": "R",
+          "id": "r97",
+          "sheet": "main"
+        },
+        {
+          "name": "R99",
+          "value": 1000,
+          "type": "R",
+          "id": "r98",
+          "sheet": "main"
+        },
+        {
+          "name": "R100",
+          "value": 1000,
+          "type": "R",
+          "id": "r99",
+          "sheet": "main"
+        },
+        {
+          "name": "R101",
+          "value": 1000,
+          "type": "R",
+          "id": "r100",
+          "sheet": "main"
+        },
+        {
+          "name": "R102",
+          "value": 1000,
+          "type": "R",
+          "id": "r101",
+          "sheet": "main"
+        },
+        {
+          "name": "R103",
+          "value": 1000,
+          "type": "R",
+          "id": "r102",
+          "sheet": "main"
+        },
+        {
+          "name": "R104",
+          "value": 1000,
+          "type": "R",
+          "id": "r103",
+          "sheet": "main"
+        },
+        {
+          "name": "R105",
+          "value": 1000,
+          "type": "R",
+          "id": "r104",
+          "sheet": "main"
+        },
+        {
+          "name": "R106",
+          "value": 1000,
+          "type": "R",
+          "id": "r105",
+          "sheet": "main"
+        },
+        {
+          "name": "R107",
+          "value": 1000,
+          "type": "R",
+          "id": "r106",
+          "sheet": "main"
+        },
+        {
+          "name": "R108",
+          "value": 1000,
+          "type": "R",
+          "id": "r107",
+          "sheet": "main"
+        },
+        {
+          "name": "R109",
+          "value": 1000,
+          "type": "R",
+          "id": "r108",
+          "sheet": "main"
+        },
+        {
+          "name": "R110",
+          "value": 1000,
+          "type": "R",
+          "id": "r109",
+          "sheet": "main"
+        },
+        {
+          "name": "R111",
+          "value": 1000,
+          "type": "R",
+          "id": "r110",
+          "sheet": "main"
+        },
+        {
+          "name": "R112",
+          "value": 1000,
+          "type": "R",
+          "id": "r111",
+          "sheet": "main"
+        },
+        {
+          "name": "R113",
+          "value": 1000,
+          "type": "R",
+          "id": "r112",
+          "sheet": "main"
+        },
+        {
+          "name": "R114",
+          "value": 1000,
+          "type": "R",
+          "id": "r113",
+          "sheet": "main"
+        },
+        {
+          "name": "R115",
+          "value": 1000,
+          "type": "R",
+          "id": "r114",
+          "sheet": "main"
+        },
+        {
+          "name": "R116",
+          "value": 1000,
+          "type": "R",
+          "id": "r115",
+          "sheet": "main"
+        },
+        {
+          "name": "R117",
+          "value": 1000,
+          "type": "R",
+          "id": "r116",
+          "sheet": "main"
+        },
+        {
+          "name": "R118",
+          "value": 1000,
+          "type": "R",
+          "id": "r117",
+          "sheet": "main"
+        },
+        {
+          "name": "R119",
+          "value": 1000,
+          "type": "R",
+          "id": "r118",
+          "sheet": "main"
+        },
+        {
+          "name": "R120",
+          "value": 1000,
+          "type": "R",
+          "id": "r119",
+          "sheet": "main"
+        },
+        {
+          "name": "R121",
+          "value": 1000,
+          "type": "R",
+          "id": "r120",
+          "sheet": "main"
+        },
+        {
+          "name": "R122",
+          "value": 1000,
+          "type": "R",
+          "id": "r121",
+          "sheet": "main"
+        },
+        {
+          "name": "R123",
+          "value": 1000,
+          "type": "R",
+          "id": "r122",
+          "sheet": "main"
+        },
+        {
+          "name": "R124",
+          "value": 1000,
+          "type": "R",
+          "id": "r123",
+          "sheet": "main"
+        },
+        {
+          "name": "R125",
+          "value": 1000,
+          "type": "R",
+          "id": "r124",
+          "sheet": "main"
+        },
+        {
+          "name": "R126",
+          "value": 1000,
+          "type": "R",
+          "id": "r125",
+          "sheet": "main"
+        },
+        {
+          "name": "R127",
+          "value": 1000,
+          "type": "R",
+          "id": "r126",
+          "sheet": "main"
+        },
+        {
+          "name": "R128",
+          "value": 1000,
+          "type": "R",
+          "id": "r127",
+          "sheet": "main"
+        },
+        {
+          "name": "R129",
+          "value": 1000,
+          "type": "R",
+          "id": "r128",
+          "sheet": "main"
+        },
+        {
+          "name": "R130",
+          "value": 1000,
+          "type": "R",
+          "id": "r129",
+          "sheet": "main"
+        },
+        {
+          "name": "R131",
+          "value": 1000,
+          "type": "R",
+          "id": "r130",
+          "sheet": "main"
+        },
+        {
+          "name": "R132",
+          "value": 1000,
+          "type": "R",
+          "id": "r131",
+          "sheet": "main"
+        },
+        {
+          "name": "R133",
+          "value": 1000,
+          "type": "R",
+          "id": "r132",
+          "sheet": "main"
+        },
+        {
+          "name": "R134",
+          "value": 1000,
+          "type": "R",
+          "id": "r133",
+          "sheet": "main"
+        },
+        {
+          "name": "R135",
+          "value": 1000,
+          "type": "R",
+          "id": "r134",
+          "sheet": "main"
+        },
+        {
+          "name": "R136",
+          "value": 1000,
+          "type": "R",
+          "id": "r135",
+          "sheet": "main"
+        },
+        {
+          "name": "R137",
+          "value": 1000,
+          "type": "R",
+          "id": "r136",
+          "sheet": "main"
+        },
+        {
+          "name": "R138",
+          "value": 1000,
+          "type": "R",
+          "id": "r137",
+          "sheet": "main"
+        },
+        {
+          "name": "R139",
+          "value": 1000,
+          "type": "R",
+          "id": "r138",
+          "sheet": "main"
+        },
+        {
+          "name": "R140",
+          "value": 1000,
+          "type": "R",
+          "id": "r139",
+          "sheet": "main"
+        },
+        {
+          "name": "R141",
+          "value": 1000,
+          "type": "R",
+          "id": "r140",
+          "sheet": "main"
+        },
+        {
+          "name": "R142",
+          "value": 1000,
+          "type": "R",
+          "id": "r141",
+          "sheet": "main"
+        },
+        {
+          "name": "R143",
+          "value": 1000,
+          "type": "R",
+          "id": "r142",
+          "sheet": "main"
+        },
+        {
+          "name": "R144",
+          "value": 1000,
+          "type": "R",
+          "id": "r143",
+          "sheet": "main"
+        },
+        {
+          "name": "R145",
+          "value": 1000,
+          "type": "R",
+          "id": "r144",
+          "sheet": "main"
+        },
+        {
+          "name": "R146",
+          "value": 1000,
+          "type": "R",
+          "id": "r145",
+          "sheet": "main"
+        },
+        {
+          "name": "R147",
+          "value": 1000,
+          "type": "R",
+          "id": "r146",
+          "sheet": "main"
+        },
+        {
+          "name": "R148",
+          "value": 1000,
+          "type": "R",
+          "id": "r147",
+          "sheet": "main"
+        },
+        {
+          "name": "R149",
+          "value": 1000,
+          "type": "R",
+          "id": "r148",
+          "sheet": "main"
+        },
+        {
+          "name": "R150",
+          "value": 1000,
+          "type": "R",
+          "id": "r149",
+          "sheet": "main"
+        },
+        {
+          "name": "R151",
+          "value": 1000,
+          "type": "R",
+          "id": "r150",
+          "sheet": "main"
+        },
+        {
+          "name": "R152",
+          "value": 1000,
+          "type": "R",
+          "id": "r151",
+          "sheet": "main"
+        },
+        {
+          "name": "R153",
+          "value": 1000,
+          "type": "R",
+          "id": "r152",
+          "sheet": "main"
+        },
+        {
+          "name": "R154",
+          "value": 1000,
+          "type": "R",
+          "id": "r153",
+          "sheet": "main"
+        },
+        {
+          "name": "R155",
+          "value": 1000,
+          "type": "R",
+          "id": "r154",
+          "sheet": "main"
+        },
+        {
+          "name": "R156",
+          "value": 1000,
+          "type": "R",
+          "id": "r155",
+          "sheet": "main"
+        },
+        {
+          "name": "R157",
+          "value": 1000,
+          "type": "R",
+          "id": "r156",
+          "sheet": "main"
+        },
+        {
+          "name": "R158",
+          "value": 1000,
+          "type": "R",
+          "id": "r157",
+          "sheet": "main"
+        },
+        {
+          "name": "R159",
+          "value": 1000,
+          "type": "R",
+          "id": "r158",
+          "sheet": "main"
+        },
+        {
+          "name": "R160",
+          "value": 1000,
+          "type": "R",
+          "id": "r159",
+          "sheet": "main"
+        },
+        {
+          "name": "R161",
+          "value": 1000,
+          "type": "R",
+          "id": "r160",
+          "sheet": "main"
+        },
+        {
+          "name": "R162",
+          "value": 1000,
+          "type": "R",
+          "id": "r161",
+          "sheet": "main"
+        },
+        {
+          "name": "R163",
+          "value": 1000,
+          "type": "R",
+          "id": "r162",
+          "sheet": "main"
+        },
+        {
+          "name": "R164",
+          "value": 1000,
+          "type": "R",
+          "id": "r163",
+          "sheet": "main"
+        },
+        {
+          "name": "R165",
+          "value": 1000,
+          "type": "R",
+          "id": "r164",
+          "sheet": "main"
+        },
+        {
+          "name": "R166",
+          "value": 1000,
+          "type": "R",
+          "id": "r165",
+          "sheet": "main"
+        },
+        {
+          "name": "R167",
+          "value": 1000,
+          "type": "R",
+          "id": "r166",
+          "sheet": "main"
+        },
+        {
+          "name": "R168",
+          "value": 1000,
+          "type": "R",
+          "id": "r167",
+          "sheet": "main"
+        },
+        {
+          "name": "R169",
+          "value": 1000,
+          "type": "R",
+          "id": "r168",
+          "sheet": "main"
+        },
+        {
+          "name": "R170",
+          "value": 1000,
+          "type": "R",
+          "id": "r169",
+          "sheet": "main"
+        },
+        {
+          "name": "R171",
+          "value": 1000,
+          "type": "R",
+          "id": "r170",
+          "sheet": "main"
+        },
+        {
+          "name": "R172",
+          "value": 1000,
+          "type": "R",
+          "id": "r171",
+          "sheet": "main"
+        },
+        {
+          "name": "R173",
+          "value": 1000,
+          "type": "R",
+          "id": "r172",
+          "sheet": "main"
+        },
+        {
+          "name": "R174",
+          "value": 1000,
+          "type": "R",
+          "id": "r173",
+          "sheet": "main"
+        },
+        {
+          "name": "R175",
+          "value": 1000,
+          "type": "R",
+          "id": "r174",
+          "sheet": "main"
+        },
+        {
+          "name": "R176",
+          "value": 1000,
+          "type": "R",
+          "id": "r175",
+          "sheet": "main"
+        },
+        {
+          "name": "R177",
+          "value": 1000,
+          "type": "R",
+          "id": "r176",
+          "sheet": "main"
+        },
+        {
+          "name": "R178",
+          "value": 1000,
+          "type": "R",
+          "id": "r177",
+          "sheet": "main"
+        },
+        {
+          "name": "R179",
+          "value": 1000,
+          "type": "R",
+          "id": "r178",
+          "sheet": "main"
+        },
+        {
+          "name": "R180",
+          "value": 1000,
+          "type": "R",
+          "id": "r179",
+          "sheet": "main"
+        },
+        {
+          "name": "R181",
+          "value": 1000,
+          "type": "R",
+          "id": "r180",
+          "sheet": "main"
+        },
+        {
+          "name": "R182",
+          "value": 1000,
+          "type": "R",
+          "id": "r181",
+          "sheet": "main"
+        },
+        {
+          "name": "R183",
+          "value": 1000,
+          "type": "R",
+          "id": "r182",
+          "sheet": "main"
+        },
+        {
+          "name": "R184",
+          "value": 1000,
+          "type": "R",
+          "id": "r183",
+          "sheet": "main"
+        },
+        {
+          "name": "R185",
+          "value": 1000,
+          "type": "R",
+          "id": "r184",
+          "sheet": "main"
+        },
+        {
+          "name": "R186",
+          "value": 1000,
+          "type": "R",
+          "id": "r185",
+          "sheet": "main"
+        },
+        {
+          "name": "R187",
+          "value": 1000,
+          "type": "R",
+          "id": "r186",
+          "sheet": "main"
+        },
+        {
+          "name": "R188",
+          "value": 1000,
+          "type": "R",
+          "id": "r187",
+          "sheet": "main"
+        },
+        {
+          "name": "R189",
+          "value": 1000,
+          "type": "R",
+          "id": "r188",
+          "sheet": "main"
+        },
+        {
+          "name": "R190",
+          "value": 1000,
+          "type": "R",
+          "id": "r189",
+          "sheet": "main"
+        },
+        {
+          "name": "R191",
+          "value": 1000,
+          "type": "R",
+          "id": "r190",
+          "sheet": "main"
+        },
+        {
+          "name": "R192",
+          "value": 1000,
+          "type": "R",
+          "id": "r191",
+          "sheet": "main"
+        },
+        {
+          "name": "R193",
+          "value": 1000,
+          "type": "R",
+          "id": "r192",
+          "sheet": "main"
+        },
+        {
+          "name": "R194",
+          "value": 1000,
+          "type": "R",
+          "id": "r193",
+          "sheet": "main"
+        },
+        {
+          "name": "R195",
+          "value": 1000,
+          "type": "R",
+          "id": "r194",
+          "sheet": "main"
+        },
+        {
+          "name": "R196",
+          "value": 1000,
+          "type": "R",
+          "id": "r195",
+          "sheet": "main"
+        },
+        {
+          "name": "R197",
+          "value": 1000,
+          "type": "R",
+          "id": "r196",
+          "sheet": "main"
+        },
+        {
+          "name": "R198",
+          "value": 1000,
+          "type": "R",
+          "id": "r197",
+          "sheet": "main"
+        },
+        {
+          "name": "R199",
+          "value": 1000,
+          "type": "R",
+          "id": "r198",
+          "sheet": "main"
+        },
+        {
+          "name": "R200",
+          "value": 1000,
+          "type": "R",
+          "id": "r199",
+          "sheet": "main"
+        }
+      ],
+      "sheets": [
+        {
+          "id": "main"
+        }
+      ],
+      "board": {
+        "height": 46,
+        "placements": [
+          {
+            "y": 5,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p0",
+            "part": "r0"
+          },
+          {
+            "y": 5,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p1",
+            "part": "r1"
+          },
+          {
+            "y": 5,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p2",
+            "part": "r2"
+          },
+          {
+            "y": 5,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p3",
+            "part": "r3"
+          },
+          {
+            "y": 5,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p4",
+            "part": "r4"
+          },
+          {
+            "y": 5,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p5",
+            "part": "r5"
+          },
+          {
+            "y": 5,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p6",
+            "part": "r6"
+          },
+          {
+            "y": 5,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p7",
+            "part": "r7"
+          },
+          {
+            "y": 5,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p8",
+            "part": "r8"
+          },
+          {
+            "y": 5,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p9",
+            "part": "r9"
+          },
+          {
+            "y": 5,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p10",
+            "part": "r10"
+          },
+          {
+            "y": 5,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p11",
+            "part": "r11"
+          },
+          {
+            "y": 5,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p12",
+            "part": "r12"
+          },
+          {
+            "y": 5,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p13",
+            "part": "r13"
+          },
+          {
+            "y": 5,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p14",
+            "part": "r14"
+          },
+          {
+            "y": 5,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p15",
+            "part": "r15"
+          },
+          {
+            "y": 5,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p16",
+            "part": "r16"
+          },
+          {
+            "y": 5,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p17",
+            "part": "r17"
+          },
+          {
+            "y": 5,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p18",
+            "part": "r18"
+          },
+          {
+            "y": 5,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p19",
+            "part": "r19"
+          },
+          {
+            "y": 9,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p20",
+            "part": "r20"
+          },
+          {
+            "y": 9,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p21",
+            "part": "r21"
+          },
+          {
+            "y": 9,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p22",
+            "part": "r22"
+          },
+          {
+            "y": 9,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p23",
+            "part": "r23"
+          },
+          {
+            "y": 9,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p24",
+            "part": "r24"
+          },
+          {
+            "y": 9,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p25",
+            "part": "r25"
+          },
+          {
+            "y": 9,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p26",
+            "part": "r26"
+          },
+          {
+            "y": 9,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p27",
+            "part": "r27"
+          },
+          {
+            "y": 9,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p28",
+            "part": "r28"
+          },
+          {
+            "y": 9,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p29",
+            "part": "r29"
+          },
+          {
+            "y": 9,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p30",
+            "part": "r30"
+          },
+          {
+            "y": 9,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p31",
+            "part": "r31"
+          },
+          {
+            "y": 9,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p32",
+            "part": "r32"
+          },
+          {
+            "y": 9,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p33",
+            "part": "r33"
+          },
+          {
+            "y": 9,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p34",
+            "part": "r34"
+          },
+          {
+            "y": 9,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p35",
+            "part": "r35"
+          },
+          {
+            "y": 9,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p36",
+            "part": "r36"
+          },
+          {
+            "y": 9,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p37",
+            "part": "r37"
+          },
+          {
+            "y": 9,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p38",
+            "part": "r38"
+          },
+          {
+            "y": 9,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p39",
+            "part": "r39"
+          },
+          {
+            "y": 13,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p40",
+            "part": "r40"
+          },
+          {
+            "y": 13,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p41",
+            "part": "r41"
+          },
+          {
+            "y": 13,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p42",
+            "part": "r42"
+          },
+          {
+            "y": 13,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p43",
+            "part": "r43"
+          },
+          {
+            "y": 13,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p44",
+            "part": "r44"
+          },
+          {
+            "y": 13,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p45",
+            "part": "r45"
+          },
+          {
+            "y": 13,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p46",
+            "part": "r46"
+          },
+          {
+            "y": 13,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p47",
+            "part": "r47"
+          },
+          {
+            "y": 13,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p48",
+            "part": "r48"
+          },
+          {
+            "y": 13,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p49",
+            "part": "r49"
+          },
+          {
+            "y": 13,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p50",
+            "part": "r50"
+          },
+          {
+            "y": 13,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p51",
+            "part": "r51"
+          },
+          {
+            "y": 13,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p52",
+            "part": "r52"
+          },
+          {
+            "y": 13,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p53",
+            "part": "r53"
+          },
+          {
+            "y": 13,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p54",
+            "part": "r54"
+          },
+          {
+            "y": 13,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p55",
+            "part": "r55"
+          },
+          {
+            "y": 13,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p56",
+            "part": "r56"
+          },
+          {
+            "y": 13,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p57",
+            "part": "r57"
+          },
+          {
+            "y": 13,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p58",
+            "part": "r58"
+          },
+          {
+            "y": 13,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p59",
+            "part": "r59"
+          },
+          {
+            "y": 17,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p60",
+            "part": "r60"
+          },
+          {
+            "y": 17,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p61",
+            "part": "r61"
+          },
+          {
+            "y": 17,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p62",
+            "part": "r62"
+          },
+          {
+            "y": 17,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p63",
+            "part": "r63"
+          },
+          {
+            "y": 17,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p64",
+            "part": "r64"
+          },
+          {
+            "y": 17,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p65",
+            "part": "r65"
+          },
+          {
+            "y": 17,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p66",
+            "part": "r66"
+          },
+          {
+            "y": 17,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p67",
+            "part": "r67"
+          },
+          {
+            "y": 17,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p68",
+            "part": "r68"
+          },
+          {
+            "y": 17,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p69",
+            "part": "r69"
+          },
+          {
+            "y": 17,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p70",
+            "part": "r70"
+          },
+          {
+            "y": 17,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p71",
+            "part": "r71"
+          },
+          {
+            "y": 17,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p72",
+            "part": "r72"
+          },
+          {
+            "y": 17,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p73",
+            "part": "r73"
+          },
+          {
+            "y": 17,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p74",
+            "part": "r74"
+          },
+          {
+            "y": 17,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p75",
+            "part": "r75"
+          },
+          {
+            "y": 17,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p76",
+            "part": "r76"
+          },
+          {
+            "y": 17,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p77",
+            "part": "r77"
+          },
+          {
+            "y": 17,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p78",
+            "part": "r78"
+          },
+          {
+            "y": 17,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p79",
+            "part": "r79"
+          },
+          {
+            "y": 21,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p80",
+            "part": "r80"
+          },
+          {
+            "y": 21,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p81",
+            "part": "r81"
+          },
+          {
+            "y": 21,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p82",
+            "part": "r82"
+          },
+          {
+            "y": 21,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p83",
+            "part": "r83"
+          },
+          {
+            "y": 21,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p84",
+            "part": "r84"
+          },
+          {
+            "y": 21,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p85",
+            "part": "r85"
+          },
+          {
+            "y": 21,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p86",
+            "part": "r86"
+          },
+          {
+            "y": 21,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p87",
+            "part": "r87"
+          },
+          {
+            "y": 21,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p88",
+            "part": "r88"
+          },
+          {
+            "y": 21,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p89",
+            "part": "r89"
+          },
+          {
+            "y": 21,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p90",
+            "part": "r90"
+          },
+          {
+            "y": 21,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p91",
+            "part": "r91"
+          },
+          {
+            "y": 21,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p92",
+            "part": "r92"
+          },
+          {
+            "y": 21,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p93",
+            "part": "r93"
+          },
+          {
+            "y": 21,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p94",
+            "part": "r94"
+          },
+          {
+            "y": 21,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p95",
+            "part": "r95"
+          },
+          {
+            "y": 21,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p96",
+            "part": "r96"
+          },
+          {
+            "y": 21,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p97",
+            "part": "r97"
+          },
+          {
+            "y": 21,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p98",
+            "part": "r98"
+          },
+          {
+            "y": 21,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p99",
+            "part": "r99"
+          },
+          {
+            "y": 25,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p100",
+            "part": "r100"
+          },
+          {
+            "y": 25,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p101",
+            "part": "r101"
+          },
+          {
+            "y": 25,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p102",
+            "part": "r102"
+          },
+          {
+            "y": 25,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p103",
+            "part": "r103"
+          },
+          {
+            "y": 25,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p104",
+            "part": "r104"
+          },
+          {
+            "y": 25,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p105",
+            "part": "r105"
+          },
+          {
+            "y": 25,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p106",
+            "part": "r106"
+          },
+          {
+            "y": 25,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p107",
+            "part": "r107"
+          },
+          {
+            "y": 25,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p108",
+            "part": "r108"
+          },
+          {
+            "y": 25,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p109",
+            "part": "r109"
+          },
+          {
+            "y": 25,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p110",
+            "part": "r110"
+          },
+          {
+            "y": 25,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p111",
+            "part": "r111"
+          },
+          {
+            "y": 25,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p112",
+            "part": "r112"
+          },
+          {
+            "y": 25,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p113",
+            "part": "r113"
+          },
+          {
+            "y": 25,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p114",
+            "part": "r114"
+          },
+          {
+            "y": 25,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p115",
+            "part": "r115"
+          },
+          {
+            "y": 25,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p116",
+            "part": "r116"
+          },
+          {
+            "y": 25,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p117",
+            "part": "r117"
+          },
+          {
+            "y": 25,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p118",
+            "part": "r118"
+          },
+          {
+            "y": 25,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p119",
+            "part": "r119"
+          },
+          {
+            "y": 29,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p120",
+            "part": "r120"
+          },
+          {
+            "y": 29,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p121",
+            "part": "r121"
+          },
+          {
+            "y": 29,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p122",
+            "part": "r122"
+          },
+          {
+            "y": 29,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p123",
+            "part": "r123"
+          },
+          {
+            "y": 29,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p124",
+            "part": "r124"
+          },
+          {
+            "y": 29,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p125",
+            "part": "r125"
+          },
+          {
+            "y": 29,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p126",
+            "part": "r126"
+          },
+          {
+            "y": 29,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p127",
+            "part": "r127"
+          },
+          {
+            "y": 29,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p128",
+            "part": "r128"
+          },
+          {
+            "y": 29,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p129",
+            "part": "r129"
+          },
+          {
+            "y": 29,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p130",
+            "part": "r130"
+          },
+          {
+            "y": 29,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p131",
+            "part": "r131"
+          },
+          {
+            "y": 29,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p132",
+            "part": "r132"
+          },
+          {
+            "y": 29,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p133",
+            "part": "r133"
+          },
+          {
+            "y": 29,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p134",
+            "part": "r134"
+          },
+          {
+            "y": 29,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p135",
+            "part": "r135"
+          },
+          {
+            "y": 29,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p136",
+            "part": "r136"
+          },
+          {
+            "y": 29,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p137",
+            "part": "r137"
+          },
+          {
+            "y": 29,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p138",
+            "part": "r138"
+          },
+          {
+            "y": 29,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p139",
+            "part": "r139"
+          },
+          {
+            "y": 33,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p140",
+            "part": "r140"
+          },
+          {
+            "y": 33,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p141",
+            "part": "r141"
+          },
+          {
+            "y": 33,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p142",
+            "part": "r142"
+          },
+          {
+            "y": 33,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p143",
+            "part": "r143"
+          },
+          {
+            "y": 33,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p144",
+            "part": "r144"
+          },
+          {
+            "y": 33,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p145",
+            "part": "r145"
+          },
+          {
+            "y": 33,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p146",
+            "part": "r146"
+          },
+          {
+            "y": 33,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p147",
+            "part": "r147"
+          },
+          {
+            "y": 33,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p148",
+            "part": "r148"
+          },
+          {
+            "y": 33,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p149",
+            "part": "r149"
+          },
+          {
+            "y": 33,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p150",
+            "part": "r150"
+          },
+          {
+            "y": 33,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p151",
+            "part": "r151"
+          },
+          {
+            "y": 33,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p152",
+            "part": "r152"
+          },
+          {
+            "y": 33,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p153",
+            "part": "r153"
+          },
+          {
+            "y": 33,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p154",
+            "part": "r154"
+          },
+          {
+            "y": 33,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p155",
+            "part": "r155"
+          },
+          {
+            "y": 33,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p156",
+            "part": "r156"
+          },
+          {
+            "y": 33,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p157",
+            "part": "r157"
+          },
+          {
+            "y": 33,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p158",
+            "part": "r158"
+          },
+          {
+            "y": 33,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p159",
+            "part": "r159"
+          },
+          {
+            "y": 37,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p160",
+            "part": "r160"
+          },
+          {
+            "y": 37,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p161",
+            "part": "r161"
+          },
+          {
+            "y": 37,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p162",
+            "part": "r162"
+          },
+          {
+            "y": 37,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p163",
+            "part": "r163"
+          },
+          {
+            "y": 37,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p164",
+            "part": "r164"
+          },
+          {
+            "y": 37,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p165",
+            "part": "r165"
+          },
+          {
+            "y": 37,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p166",
+            "part": "r166"
+          },
+          {
+            "y": 37,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p167",
+            "part": "r167"
+          },
+          {
+            "y": 37,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p168",
+            "part": "r168"
+          },
+          {
+            "y": 37,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p169",
+            "part": "r169"
+          },
+          {
+            "y": 37,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p170",
+            "part": "r170"
+          },
+          {
+            "y": 37,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p171",
+            "part": "r171"
+          },
+          {
+            "y": 37,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p172",
+            "part": "r172"
+          },
+          {
+            "y": 37,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p173",
+            "part": "r173"
+          },
+          {
+            "y": 37,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p174",
+            "part": "r174"
+          },
+          {
+            "y": 37,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p175",
+            "part": "r175"
+          },
+          {
+            "y": 37,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p176",
+            "part": "r176"
+          },
+          {
+            "y": 37,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p177",
+            "part": "r177"
+          },
+          {
+            "y": 37,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p178",
+            "part": "r178"
+          },
+          {
+            "y": 37,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p179",
+            "part": "r179"
+          },
+          {
+            "y": 41,
+            "x": 5,
+            "footprint": "CHIP_0805",
+            "id": "p180",
+            "part": "r180"
+          },
+          {
+            "y": 41,
+            "x": 9,
+            "footprint": "CHIP_0805",
+            "id": "p181",
+            "part": "r181"
+          },
+          {
+            "y": 41,
+            "x": 13,
+            "footprint": "CHIP_0805",
+            "id": "p182",
+            "part": "r182"
+          },
+          {
+            "y": 41,
+            "x": 17,
+            "footprint": "CHIP_0805",
+            "id": "p183",
+            "part": "r183"
+          },
+          {
+            "y": 41,
+            "x": 21,
+            "footprint": "CHIP_0805",
+            "id": "p184",
+            "part": "r184"
+          },
+          {
+            "y": 41,
+            "x": 25,
+            "footprint": "CHIP_0805",
+            "id": "p185",
+            "part": "r185"
+          },
+          {
+            "y": 41,
+            "x": 29,
+            "footprint": "CHIP_0805",
+            "id": "p186",
+            "part": "r186"
+          },
+          {
+            "y": 41,
+            "x": 33,
+            "footprint": "CHIP_0805",
+            "id": "p187",
+            "part": "r187"
+          },
+          {
+            "y": 41,
+            "x": 37,
+            "footprint": "CHIP_0805",
+            "id": "p188",
+            "part": "r188"
+          },
+          {
+            "y": 41,
+            "x": 41,
+            "footprint": "CHIP_0805",
+            "id": "p189",
+            "part": "r189"
+          },
+          {
+            "y": 41,
+            "x": 45,
+            "footprint": "CHIP_0805",
+            "id": "p190",
+            "part": "r190"
+          },
+          {
+            "y": 41,
+            "x": 49,
+            "footprint": "CHIP_0805",
+            "id": "p191",
+            "part": "r191"
+          },
+          {
+            "y": 41,
+            "x": 53,
+            "footprint": "CHIP_0805",
+            "id": "p192",
+            "part": "r192"
+          },
+          {
+            "y": 41,
+            "x": 57,
+            "footprint": "CHIP_0805",
+            "id": "p193",
+            "part": "r193"
+          },
+          {
+            "y": 41,
+            "x": 61,
+            "footprint": "CHIP_0805",
+            "id": "p194",
+            "part": "r194"
+          },
+          {
+            "y": 41,
+            "x": 65,
+            "footprint": "CHIP_0805",
+            "id": "p195",
+            "part": "r195"
+          },
+          {
+            "y": 41,
+            "x": 69,
+            "footprint": "CHIP_0805",
+            "id": "p196",
+            "part": "r196"
+          },
+          {
+            "y": 41,
+            "x": 73,
+            "footprint": "CHIP_0805",
+            "id": "p197",
+            "part": "r197"
+          },
+          {
+            "y": 41,
+            "x": 77,
+            "footprint": "CHIP_0805",
+            "id": "p198",
+            "part": "r198"
+          },
+          {
+            "y": 41,
+            "x": 81,
+            "footprint": "CHIP_0805",
+            "id": "p199",
+            "part": "r199"
+          }
+        ],
+        "layers": 4,
+        "clearance": 0.4,
+        "width": 86,
+        "thickness": 1.6
+      },
+      "wires": [
+        {
+          "to": "junction:n0",
+          "from": "pin:r0.1",
+          "id": "w0a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n0",
+          "from": "pin:r1.1",
+          "id": "w1a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n1",
+          "from": "pin:r0.2",
+          "id": "w0b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n1",
+          "from": "pin:r1.2",
+          "id": "w1b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n1",
+          "from": "pin:r2.1",
+          "id": "w2a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n1",
+          "from": "pin:r3.1",
+          "id": "w3a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n2",
+          "from": "pin:r2.2",
+          "id": "w2b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n2",
+          "from": "pin:r3.2",
+          "id": "w3b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n2",
+          "from": "pin:r4.1",
+          "id": "w4a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n2",
+          "from": "pin:r5.1",
+          "id": "w5a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n3",
+          "from": "pin:r4.2",
+          "id": "w4b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n3",
+          "from": "pin:r5.2",
+          "id": "w5b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n3",
+          "from": "pin:r6.1",
+          "id": "w6a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n3",
+          "from": "pin:r7.1",
+          "id": "w7a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n4",
+          "from": "pin:r6.2",
+          "id": "w6b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n4",
+          "from": "pin:r7.2",
+          "id": "w7b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n4",
+          "from": "pin:r8.1",
+          "id": "w8a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n4",
+          "from": "pin:r9.1",
+          "id": "w9a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n5",
+          "from": "pin:r8.2",
+          "id": "w8b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n5",
+          "from": "pin:r9.2",
+          "id": "w9b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n5",
+          "from": "pin:r10.1",
+          "id": "w10a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n5",
+          "from": "pin:r11.1",
+          "id": "w11a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n6",
+          "from": "pin:r10.2",
+          "id": "w10b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n6",
+          "from": "pin:r11.2",
+          "id": "w11b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n6",
+          "from": "pin:r12.1",
+          "id": "w12a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n6",
+          "from": "pin:r13.1",
+          "id": "w13a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n7",
+          "from": "pin:r12.2",
+          "id": "w12b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n7",
+          "from": "pin:r13.2",
+          "id": "w13b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n7",
+          "from": "pin:r14.1",
+          "id": "w14a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n7",
+          "from": "pin:r15.1",
+          "id": "w15a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n8",
+          "from": "pin:r14.2",
+          "id": "w14b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n8",
+          "from": "pin:r15.2",
+          "id": "w15b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n8",
+          "from": "pin:r16.1",
+          "id": "w16a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n8",
+          "from": "pin:r17.1",
+          "id": "w17a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n9",
+          "from": "pin:r16.2",
+          "id": "w16b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n9",
+          "from": "pin:r17.2",
+          "id": "w17b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n9",
+          "from": "pin:r18.1",
+          "id": "w18a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n9",
+          "from": "pin:r19.1",
+          "id": "w19a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n10",
+          "from": "pin:r18.2",
+          "id": "w18b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n10",
+          "from": "pin:r19.2",
+          "id": "w19b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n10",
+          "from": "pin:r20.1",
+          "id": "w20a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n10",
+          "from": "pin:r21.1",
+          "id": "w21a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n11",
+          "from": "pin:r20.2",
+          "id": "w20b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n11",
+          "from": "pin:r21.2",
+          "id": "w21b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n11",
+          "from": "pin:r22.1",
+          "id": "w22a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n11",
+          "from": "pin:r23.1",
+          "id": "w23a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n12",
+          "from": "pin:r22.2",
+          "id": "w22b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n12",
+          "from": "pin:r23.2",
+          "id": "w23b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n12",
+          "from": "pin:r24.1",
+          "id": "w24a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n12",
+          "from": "pin:r25.1",
+          "id": "w25a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n13",
+          "from": "pin:r24.2",
+          "id": "w24b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n13",
+          "from": "pin:r25.2",
+          "id": "w25b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n13",
+          "from": "pin:r26.1",
+          "id": "w26a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n13",
+          "from": "pin:r27.1",
+          "id": "w27a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n14",
+          "from": "pin:r26.2",
+          "id": "w26b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n14",
+          "from": "pin:r27.2",
+          "id": "w27b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n14",
+          "from": "pin:r28.1",
+          "id": "w28a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n14",
+          "from": "pin:r29.1",
+          "id": "w29a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n15",
+          "from": "pin:r28.2",
+          "id": "w28b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n15",
+          "from": "pin:r29.2",
+          "id": "w29b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n15",
+          "from": "pin:r30.1",
+          "id": "w30a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n15",
+          "from": "pin:r31.1",
+          "id": "w31a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n16",
+          "from": "pin:r30.2",
+          "id": "w30b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n16",
+          "from": "pin:r31.2",
+          "id": "w31b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n16",
+          "from": "pin:r32.1",
+          "id": "w32a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n16",
+          "from": "pin:r33.1",
+          "id": "w33a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n17",
+          "from": "pin:r32.2",
+          "id": "w32b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n17",
+          "from": "pin:r33.2",
+          "id": "w33b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n17",
+          "from": "pin:r34.1",
+          "id": "w34a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n17",
+          "from": "pin:r35.1",
+          "id": "w35a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n18",
+          "from": "pin:r34.2",
+          "id": "w34b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n18",
+          "from": "pin:r35.2",
+          "id": "w35b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n18",
+          "from": "pin:r36.1",
+          "id": "w36a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n18",
+          "from": "pin:r37.1",
+          "id": "w37a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n19",
+          "from": "pin:r36.2",
+          "id": "w36b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n19",
+          "from": "pin:r37.2",
+          "id": "w37b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n19",
+          "from": "pin:r38.1",
+          "id": "w38a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n19",
+          "from": "pin:r39.1",
+          "id": "w39a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n20",
+          "from": "pin:r38.2",
+          "id": "w38b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n20",
+          "from": "pin:r39.2",
+          "id": "w39b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n20",
+          "from": "pin:r40.1",
+          "id": "w40a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n20",
+          "from": "pin:r41.1",
+          "id": "w41a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n21",
+          "from": "pin:r40.2",
+          "id": "w40b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n21",
+          "from": "pin:r41.2",
+          "id": "w41b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n21",
+          "from": "pin:r42.1",
+          "id": "w42a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n21",
+          "from": "pin:r43.1",
+          "id": "w43a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n22",
+          "from": "pin:r42.2",
+          "id": "w42b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n22",
+          "from": "pin:r43.2",
+          "id": "w43b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n22",
+          "from": "pin:r44.1",
+          "id": "w44a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n22",
+          "from": "pin:r45.1",
+          "id": "w45a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n23",
+          "from": "pin:r44.2",
+          "id": "w44b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n23",
+          "from": "pin:r45.2",
+          "id": "w45b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n23",
+          "from": "pin:r46.1",
+          "id": "w46a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n23",
+          "from": "pin:r47.1",
+          "id": "w47a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n24",
+          "from": "pin:r46.2",
+          "id": "w46b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n24",
+          "from": "pin:r47.2",
+          "id": "w47b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n24",
+          "from": "pin:r48.1",
+          "id": "w48a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n24",
+          "from": "pin:r49.1",
+          "id": "w49a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n25",
+          "from": "pin:r48.2",
+          "id": "w48b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n25",
+          "from": "pin:r49.2",
+          "id": "w49b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n25",
+          "from": "pin:r50.1",
+          "id": "w50a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n25",
+          "from": "pin:r51.1",
+          "id": "w51a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n26",
+          "from": "pin:r50.2",
+          "id": "w50b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n26",
+          "from": "pin:r51.2",
+          "id": "w51b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n26",
+          "from": "pin:r52.1",
+          "id": "w52a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n26",
+          "from": "pin:r53.1",
+          "id": "w53a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n27",
+          "from": "pin:r52.2",
+          "id": "w52b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n27",
+          "from": "pin:r53.2",
+          "id": "w53b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n27",
+          "from": "pin:r54.1",
+          "id": "w54a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n27",
+          "from": "pin:r55.1",
+          "id": "w55a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n28",
+          "from": "pin:r54.2",
+          "id": "w54b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n28",
+          "from": "pin:r55.2",
+          "id": "w55b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n28",
+          "from": "pin:r56.1",
+          "id": "w56a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n28",
+          "from": "pin:r57.1",
+          "id": "w57a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n29",
+          "from": "pin:r56.2",
+          "id": "w56b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n29",
+          "from": "pin:r57.2",
+          "id": "w57b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n29",
+          "from": "pin:r58.1",
+          "id": "w58a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n29",
+          "from": "pin:r59.1",
+          "id": "w59a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n30",
+          "from": "pin:r58.2",
+          "id": "w58b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n30",
+          "from": "pin:r59.2",
+          "id": "w59b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n30",
+          "from": "pin:r60.1",
+          "id": "w60a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n30",
+          "from": "pin:r61.1",
+          "id": "w61a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n31",
+          "from": "pin:r60.2",
+          "id": "w60b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n31",
+          "from": "pin:r61.2",
+          "id": "w61b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n31",
+          "from": "pin:r62.1",
+          "id": "w62a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n31",
+          "from": "pin:r63.1",
+          "id": "w63a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n32",
+          "from": "pin:r62.2",
+          "id": "w62b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n32",
+          "from": "pin:r63.2",
+          "id": "w63b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n32",
+          "from": "pin:r64.1",
+          "id": "w64a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n32",
+          "from": "pin:r65.1",
+          "id": "w65a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n33",
+          "from": "pin:r64.2",
+          "id": "w64b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n33",
+          "from": "pin:r65.2",
+          "id": "w65b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n33",
+          "from": "pin:r66.1",
+          "id": "w66a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n33",
+          "from": "pin:r67.1",
+          "id": "w67a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n34",
+          "from": "pin:r66.2",
+          "id": "w66b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n34",
+          "from": "pin:r67.2",
+          "id": "w67b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n34",
+          "from": "pin:r68.1",
+          "id": "w68a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n34",
+          "from": "pin:r69.1",
+          "id": "w69a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n35",
+          "from": "pin:r68.2",
+          "id": "w68b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n35",
+          "from": "pin:r69.2",
+          "id": "w69b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n35",
+          "from": "pin:r70.1",
+          "id": "w70a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n35",
+          "from": "pin:r71.1",
+          "id": "w71a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n36",
+          "from": "pin:r70.2",
+          "id": "w70b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n36",
+          "from": "pin:r71.2",
+          "id": "w71b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n36",
+          "from": "pin:r72.1",
+          "id": "w72a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n36",
+          "from": "pin:r73.1",
+          "id": "w73a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n37",
+          "from": "pin:r72.2",
+          "id": "w72b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n37",
+          "from": "pin:r73.2",
+          "id": "w73b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n37",
+          "from": "pin:r74.1",
+          "id": "w74a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n37",
+          "from": "pin:r75.1",
+          "id": "w75a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n38",
+          "from": "pin:r74.2",
+          "id": "w74b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n38",
+          "from": "pin:r75.2",
+          "id": "w75b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n38",
+          "from": "pin:r76.1",
+          "id": "w76a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n38",
+          "from": "pin:r77.1",
+          "id": "w77a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n39",
+          "from": "pin:r76.2",
+          "id": "w76b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n39",
+          "from": "pin:r77.2",
+          "id": "w77b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n39",
+          "from": "pin:r78.1",
+          "id": "w78a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n39",
+          "from": "pin:r79.1",
+          "id": "w79a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n40",
+          "from": "pin:r78.2",
+          "id": "w78b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n40",
+          "from": "pin:r79.2",
+          "id": "w79b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n40",
+          "from": "pin:r80.1",
+          "id": "w80a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n40",
+          "from": "pin:r81.1",
+          "id": "w81a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n41",
+          "from": "pin:r80.2",
+          "id": "w80b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n41",
+          "from": "pin:r81.2",
+          "id": "w81b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n41",
+          "from": "pin:r82.1",
+          "id": "w82a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n41",
+          "from": "pin:r83.1",
+          "id": "w83a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n42",
+          "from": "pin:r82.2",
+          "id": "w82b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n42",
+          "from": "pin:r83.2",
+          "id": "w83b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n42",
+          "from": "pin:r84.1",
+          "id": "w84a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n42",
+          "from": "pin:r85.1",
+          "id": "w85a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n43",
+          "from": "pin:r84.2",
+          "id": "w84b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n43",
+          "from": "pin:r85.2",
+          "id": "w85b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n43",
+          "from": "pin:r86.1",
+          "id": "w86a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n43",
+          "from": "pin:r87.1",
+          "id": "w87a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n44",
+          "from": "pin:r86.2",
+          "id": "w86b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n44",
+          "from": "pin:r87.2",
+          "id": "w87b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n44",
+          "from": "pin:r88.1",
+          "id": "w88a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n44",
+          "from": "pin:r89.1",
+          "id": "w89a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n45",
+          "from": "pin:r88.2",
+          "id": "w88b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n45",
+          "from": "pin:r89.2",
+          "id": "w89b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n45",
+          "from": "pin:r90.1",
+          "id": "w90a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n45",
+          "from": "pin:r91.1",
+          "id": "w91a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n46",
+          "from": "pin:r90.2",
+          "id": "w90b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n46",
+          "from": "pin:r91.2",
+          "id": "w91b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n46",
+          "from": "pin:r92.1",
+          "id": "w92a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n46",
+          "from": "pin:r93.1",
+          "id": "w93a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n47",
+          "from": "pin:r92.2",
+          "id": "w92b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n47",
+          "from": "pin:r93.2",
+          "id": "w93b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n47",
+          "from": "pin:r94.1",
+          "id": "w94a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n47",
+          "from": "pin:r95.1",
+          "id": "w95a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n48",
+          "from": "pin:r94.2",
+          "id": "w94b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n48",
+          "from": "pin:r95.2",
+          "id": "w95b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n48",
+          "from": "pin:r96.1",
+          "id": "w96a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n48",
+          "from": "pin:r97.1",
+          "id": "w97a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n49",
+          "from": "pin:r96.2",
+          "id": "w96b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n49",
+          "from": "pin:r97.2",
+          "id": "w97b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n49",
+          "from": "pin:r98.1",
+          "id": "w98a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n49",
+          "from": "pin:r99.1",
+          "id": "w99a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n50",
+          "from": "pin:r98.2",
+          "id": "w98b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n50",
+          "from": "pin:r99.2",
+          "id": "w99b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n50",
+          "from": "pin:r100.1",
+          "id": "w100a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n50",
+          "from": "pin:r101.1",
+          "id": "w101a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n51",
+          "from": "pin:r100.2",
+          "id": "w100b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n51",
+          "from": "pin:r101.2",
+          "id": "w101b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n51",
+          "from": "pin:r102.1",
+          "id": "w102a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n51",
+          "from": "pin:r103.1",
+          "id": "w103a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n52",
+          "from": "pin:r102.2",
+          "id": "w102b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n52",
+          "from": "pin:r103.2",
+          "id": "w103b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n52",
+          "from": "pin:r104.1",
+          "id": "w104a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n52",
+          "from": "pin:r105.1",
+          "id": "w105a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n53",
+          "from": "pin:r104.2",
+          "id": "w104b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n53",
+          "from": "pin:r105.2",
+          "id": "w105b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n53",
+          "from": "pin:r106.1",
+          "id": "w106a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n53",
+          "from": "pin:r107.1",
+          "id": "w107a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n54",
+          "from": "pin:r106.2",
+          "id": "w106b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n54",
+          "from": "pin:r107.2",
+          "id": "w107b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n54",
+          "from": "pin:r108.1",
+          "id": "w108a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n54",
+          "from": "pin:r109.1",
+          "id": "w109a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n55",
+          "from": "pin:r108.2",
+          "id": "w108b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n55",
+          "from": "pin:r109.2",
+          "id": "w109b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n55",
+          "from": "pin:r110.1",
+          "id": "w110a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n55",
+          "from": "pin:r111.1",
+          "id": "w111a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n56",
+          "from": "pin:r110.2",
+          "id": "w110b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n56",
+          "from": "pin:r111.2",
+          "id": "w111b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n56",
+          "from": "pin:r112.1",
+          "id": "w112a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n56",
+          "from": "pin:r113.1",
+          "id": "w113a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n57",
+          "from": "pin:r112.2",
+          "id": "w112b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n57",
+          "from": "pin:r113.2",
+          "id": "w113b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n57",
+          "from": "pin:r114.1",
+          "id": "w114a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n57",
+          "from": "pin:r115.1",
+          "id": "w115a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n58",
+          "from": "pin:r114.2",
+          "id": "w114b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n58",
+          "from": "pin:r115.2",
+          "id": "w115b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n58",
+          "from": "pin:r116.1",
+          "id": "w116a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n58",
+          "from": "pin:r117.1",
+          "id": "w117a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n59",
+          "from": "pin:r116.2",
+          "id": "w116b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n59",
+          "from": "pin:r117.2",
+          "id": "w117b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n59",
+          "from": "pin:r118.1",
+          "id": "w118a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n59",
+          "from": "pin:r119.1",
+          "id": "w119a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n60",
+          "from": "pin:r118.2",
+          "id": "w118b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n60",
+          "from": "pin:r119.2",
+          "id": "w119b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n60",
+          "from": "pin:r120.1",
+          "id": "w120a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n60",
+          "from": "pin:r121.1",
+          "id": "w121a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n61",
+          "from": "pin:r120.2",
+          "id": "w120b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n61",
+          "from": "pin:r121.2",
+          "id": "w121b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n61",
+          "from": "pin:r122.1",
+          "id": "w122a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n61",
+          "from": "pin:r123.1",
+          "id": "w123a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n62",
+          "from": "pin:r122.2",
+          "id": "w122b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n62",
+          "from": "pin:r123.2",
+          "id": "w123b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n62",
+          "from": "pin:r124.1",
+          "id": "w124a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n62",
+          "from": "pin:r125.1",
+          "id": "w125a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n63",
+          "from": "pin:r124.2",
+          "id": "w124b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n63",
+          "from": "pin:r125.2",
+          "id": "w125b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n63",
+          "from": "pin:r126.1",
+          "id": "w126a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n63",
+          "from": "pin:r127.1",
+          "id": "w127a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n64",
+          "from": "pin:r126.2",
+          "id": "w126b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n64",
+          "from": "pin:r127.2",
+          "id": "w127b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n64",
+          "from": "pin:r128.1",
+          "id": "w128a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n64",
+          "from": "pin:r129.1",
+          "id": "w129a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n65",
+          "from": "pin:r128.2",
+          "id": "w128b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n65",
+          "from": "pin:r129.2",
+          "id": "w129b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n65",
+          "from": "pin:r130.1",
+          "id": "w130a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n65",
+          "from": "pin:r131.1",
+          "id": "w131a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n66",
+          "from": "pin:r130.2",
+          "id": "w130b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n66",
+          "from": "pin:r131.2",
+          "id": "w131b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n66",
+          "from": "pin:r132.1",
+          "id": "w132a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n66",
+          "from": "pin:r133.1",
+          "id": "w133a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n67",
+          "from": "pin:r132.2",
+          "id": "w132b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n67",
+          "from": "pin:r133.2",
+          "id": "w133b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n67",
+          "from": "pin:r134.1",
+          "id": "w134a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n67",
+          "from": "pin:r135.1",
+          "id": "w135a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n68",
+          "from": "pin:r134.2",
+          "id": "w134b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n68",
+          "from": "pin:r135.2",
+          "id": "w135b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n68",
+          "from": "pin:r136.1",
+          "id": "w136a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n68",
+          "from": "pin:r137.1",
+          "id": "w137a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n69",
+          "from": "pin:r136.2",
+          "id": "w136b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n69",
+          "from": "pin:r137.2",
+          "id": "w137b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n69",
+          "from": "pin:r138.1",
+          "id": "w138a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n69",
+          "from": "pin:r139.1",
+          "id": "w139a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n70",
+          "from": "pin:r138.2",
+          "id": "w138b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n70",
+          "from": "pin:r139.2",
+          "id": "w139b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n70",
+          "from": "pin:r140.1",
+          "id": "w140a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n70",
+          "from": "pin:r141.1",
+          "id": "w141a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n71",
+          "from": "pin:r140.2",
+          "id": "w140b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n71",
+          "from": "pin:r141.2",
+          "id": "w141b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n71",
+          "from": "pin:r142.1",
+          "id": "w142a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n71",
+          "from": "pin:r143.1",
+          "id": "w143a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n72",
+          "from": "pin:r142.2",
+          "id": "w142b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n72",
+          "from": "pin:r143.2",
+          "id": "w143b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n72",
+          "from": "pin:r144.1",
+          "id": "w144a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n72",
+          "from": "pin:r145.1",
+          "id": "w145a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n73",
+          "from": "pin:r144.2",
+          "id": "w144b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n73",
+          "from": "pin:r145.2",
+          "id": "w145b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n73",
+          "from": "pin:r146.1",
+          "id": "w146a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n73",
+          "from": "pin:r147.1",
+          "id": "w147a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n74",
+          "from": "pin:r146.2",
+          "id": "w146b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n74",
+          "from": "pin:r147.2",
+          "id": "w147b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n74",
+          "from": "pin:r148.1",
+          "id": "w148a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n74",
+          "from": "pin:r149.1",
+          "id": "w149a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n75",
+          "from": "pin:r148.2",
+          "id": "w148b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n75",
+          "from": "pin:r149.2",
+          "id": "w149b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n75",
+          "from": "pin:r150.1",
+          "id": "w150a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n75",
+          "from": "pin:r151.1",
+          "id": "w151a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n76",
+          "from": "pin:r150.2",
+          "id": "w150b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n76",
+          "from": "pin:r151.2",
+          "id": "w151b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n76",
+          "from": "pin:r152.1",
+          "id": "w152a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n76",
+          "from": "pin:r153.1",
+          "id": "w153a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n77",
+          "from": "pin:r152.2",
+          "id": "w152b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n77",
+          "from": "pin:r153.2",
+          "id": "w153b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n77",
+          "from": "pin:r154.1",
+          "id": "w154a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n77",
+          "from": "pin:r155.1",
+          "id": "w155a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n78",
+          "from": "pin:r154.2",
+          "id": "w154b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n78",
+          "from": "pin:r155.2",
+          "id": "w155b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n78",
+          "from": "pin:r156.1",
+          "id": "w156a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n78",
+          "from": "pin:r157.1",
+          "id": "w157a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n79",
+          "from": "pin:r156.2",
+          "id": "w156b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n79",
+          "from": "pin:r157.2",
+          "id": "w157b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n79",
+          "from": "pin:r158.1",
+          "id": "w158a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n79",
+          "from": "pin:r159.1",
+          "id": "w159a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n80",
+          "from": "pin:r158.2",
+          "id": "w158b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n80",
+          "from": "pin:r159.2",
+          "id": "w159b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n80",
+          "from": "pin:r160.1",
+          "id": "w160a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n80",
+          "from": "pin:r161.1",
+          "id": "w161a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n81",
+          "from": "pin:r160.2",
+          "id": "w160b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n81",
+          "from": "pin:r161.2",
+          "id": "w161b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n81",
+          "from": "pin:r162.1",
+          "id": "w162a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n81",
+          "from": "pin:r163.1",
+          "id": "w163a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n82",
+          "from": "pin:r162.2",
+          "id": "w162b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n82",
+          "from": "pin:r163.2",
+          "id": "w163b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n82",
+          "from": "pin:r164.1",
+          "id": "w164a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n82",
+          "from": "pin:r165.1",
+          "id": "w165a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n83",
+          "from": "pin:r164.2",
+          "id": "w164b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n83",
+          "from": "pin:r165.2",
+          "id": "w165b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n83",
+          "from": "pin:r166.1",
+          "id": "w166a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n83",
+          "from": "pin:r167.1",
+          "id": "w167a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n84",
+          "from": "pin:r166.2",
+          "id": "w166b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n84",
+          "from": "pin:r167.2",
+          "id": "w167b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n84",
+          "from": "pin:r168.1",
+          "id": "w168a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n84",
+          "from": "pin:r169.1",
+          "id": "w169a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n85",
+          "from": "pin:r168.2",
+          "id": "w168b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n85",
+          "from": "pin:r169.2",
+          "id": "w169b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n85",
+          "from": "pin:r170.1",
+          "id": "w170a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n85",
+          "from": "pin:r171.1",
+          "id": "w171a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n86",
+          "from": "pin:r170.2",
+          "id": "w170b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n86",
+          "from": "pin:r171.2",
+          "id": "w171b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n86",
+          "from": "pin:r172.1",
+          "id": "w172a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n86",
+          "from": "pin:r173.1",
+          "id": "w173a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n87",
+          "from": "pin:r172.2",
+          "id": "w172b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n87",
+          "from": "pin:r173.2",
+          "id": "w173b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n87",
+          "from": "pin:r174.1",
+          "id": "w174a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n87",
+          "from": "pin:r175.1",
+          "id": "w175a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n88",
+          "from": "pin:r174.2",
+          "id": "w174b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n88",
+          "from": "pin:r175.2",
+          "id": "w175b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n88",
+          "from": "pin:r176.1",
+          "id": "w176a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n88",
+          "from": "pin:r177.1",
+          "id": "w177a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n89",
+          "from": "pin:r176.2",
+          "id": "w176b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n89",
+          "from": "pin:r177.2",
+          "id": "w177b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n89",
+          "from": "pin:r178.1",
+          "id": "w178a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n89",
+          "from": "pin:r179.1",
+          "id": "w179a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n90",
+          "from": "pin:r178.2",
+          "id": "w178b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n90",
+          "from": "pin:r179.2",
+          "id": "w179b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n90",
+          "from": "pin:r180.1",
+          "id": "w180a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n90",
+          "from": "pin:r181.1",
+          "id": "w181a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n91",
+          "from": "pin:r180.2",
+          "id": "w180b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n91",
+          "from": "pin:r181.2",
+          "id": "w181b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n91",
+          "from": "pin:r182.1",
+          "id": "w182a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n91",
+          "from": "pin:r183.1",
+          "id": "w183a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n92",
+          "from": "pin:r182.2",
+          "id": "w182b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n92",
+          "from": "pin:r183.2",
+          "id": "w183b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n92",
+          "from": "pin:r184.1",
+          "id": "w184a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n92",
+          "from": "pin:r185.1",
+          "id": "w185a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n93",
+          "from": "pin:r184.2",
+          "id": "w184b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n93",
+          "from": "pin:r185.2",
+          "id": "w185b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n93",
+          "from": "pin:r186.1",
+          "id": "w186a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n93",
+          "from": "pin:r187.1",
+          "id": "w187a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n94",
+          "from": "pin:r186.2",
+          "id": "w186b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n94",
+          "from": "pin:r187.2",
+          "id": "w187b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n94",
+          "from": "pin:r188.1",
+          "id": "w188a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n94",
+          "from": "pin:r189.1",
+          "id": "w189a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n95",
+          "from": "pin:r188.2",
+          "id": "w188b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n95",
+          "from": "pin:r189.2",
+          "id": "w189b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n95",
+          "from": "pin:r190.1",
+          "id": "w190a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n95",
+          "from": "pin:r191.1",
+          "id": "w191a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n96",
+          "from": "pin:r190.2",
+          "id": "w190b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n96",
+          "from": "pin:r191.2",
+          "id": "w191b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n96",
+          "from": "pin:r192.1",
+          "id": "w192a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n96",
+          "from": "pin:r193.1",
+          "id": "w193a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n97",
+          "from": "pin:r192.2",
+          "id": "w192b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n97",
+          "from": "pin:r193.2",
+          "id": "w193b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n97",
+          "from": "pin:r194.1",
+          "id": "w194a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n97",
+          "from": "pin:r195.1",
+          "id": "w195a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n98",
+          "from": "pin:r194.2",
+          "id": "w194b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n98",
+          "from": "pin:r195.2",
+          "id": "w195b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n98",
+          "from": "pin:r196.1",
+          "id": "w196a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n98",
+          "from": "pin:r197.1",
+          "id": "w197a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n99",
+          "from": "pin:r196.2",
+          "id": "w196b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n99",
+          "from": "pin:r197.2",
+          "id": "w197b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n99",
+          "from": "pin:r198.1",
+          "id": "w198a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:n99",
+          "from": "pin:r199.1",
+          "id": "w199a",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:gnd",
+          "from": "pin:r198.2",
+          "id": "w198b",
+          "sheet": "main"
+        },
+        {
+          "to": "junction:gnd",
+          "from": "pin:r199.2",
+          "id": "w199b",
+          "sheet": "main"
+        }
+      ]
+    }
+  },
+  "grid": 1,
+  "action": "preview",
+  "width": 0.3
+}

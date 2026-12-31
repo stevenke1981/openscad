@@ -174,6 +174,24 @@ XCORE2 IN OUT RCELL PARAMS: R={RV} C={CN}
     },
     "recursive expansion must fail");
 
+  Json arithmetic{{"action", "expand"},
+                  {"name", "stage"},
+                  {"pins", {"in", "out"}},
+                  {"params", {{"gain", 3}}},
+                  {"text", R"(.param unit=1k
+.subckt stage a b params: gain=1
+.param rx={unit * (gain + 1) / 2}
+R1 a b {rx - 1e-3 * 1k}
+C1 b 0 {2p * gain}
+.ends)"}};
+  const auto expandedCell = subckt(arithmetic).at("components");
+  require(expandedCell.at(0).at("value") == 1999, "local parameter substitution");
+  require(std::abs(expandedCell.at(1).at("value").get<double>() - 6e-12) < 1e-24, "scaled parameter");
+  for (const auto *bad : {"{1 / 0}", "{1e300 * 1e300}", "{gain()}", "{unknown}", "{1 2}", "{(3 * 4}",
+                          "{----------------------------------1}"}) {
+    arithmetic["text"] = std::string(".subckt stage a b params: gain=1\nR1 a b ") + bad + "\n.ends";
+    rejects([&] { subckt(arithmetic); }, "invalid expression must fail");
+  }
   std::cout << "subckt tests passed\n";
   return EXIT_SUCCESS;
 }

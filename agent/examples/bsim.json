@@ -1,0 +1,15 @@
+{
+  "action": "measure",
+  "model": {
+    "card": ".model SYNTHETIC_NMOS NMOS LEVEL=49 VERSION=3.3.0 TOX=3.5n NCH=2.4e17 NSUB=5e16 VTH0=0.15\n+ U0=600 RDSW=100"
+  },
+  "measurement": "id_vg",
+  "vds": 1.0,
+  "w": 0.00001,
+  "l": 0.000001,
+  "sweep": {
+    "start": 0.0,
+    "stop": 1.5,
+    "step": 0.1
+  }
+}

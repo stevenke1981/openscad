@@ -60,7 +60,7 @@ int main()
   assert(scad.find("explode_layers=0") != std::string::npos);
   assert(scad.find("linear_extrude(height=copper_thickness) union()") != std::string::npos);
   assert(scad.find("square([board_width-2*0.400000,board_height-2*0.400000])") != std::string::npos);
-  assert(scad.find("board_thickness+layers*explode_layers+2*copper_thickness+0.2,d=0.600000") !=
+  assert(scad.find("cylinder(h=abs((1.600000+4*explode_layers)-(-0.035000+1*explode_layers))") !=
          std::string::npos);
 
   auto tight = board;

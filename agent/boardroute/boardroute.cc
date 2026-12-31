@@ -564,7 +564,8 @@ Json boardroute(const Json& args)
     const auto net = str(v.at("net"), "via.net"), id = str(v.at("id"), "via.id");
     const P p{num(v.at("x"), "via.x"), num(v.at("y"), "via.y")};
     const double r = num(v.at("diameter"), "via.diameter") / 2;
-    for (int l = 1; l <= layerCount; ++l)
+    const int last = v.value("toLayer", layerCount);
+    for (int l = v.value("fromLayer", 1); l <= last; ++l)
       shapes.push_back({.net = net,
                         .label = "via:" + id,
                         .barrel = "via:" + id,

@@ -1,5 +1,7 @@
 #include "live/live.h"
 #include "batch/batch.h"
+#include "command_schema.h"
+#include "bsim/bsim.h"
 #include "agent.h"
 #include "studio/studio.h"
 #include "eda/project.h"
@@ -23,7 +25,6 @@
 #include <string>
 #include <system_error>
 
-#include <algorithm>
 #include <chrono>
 #include <cctype>
 #include <fstream>
@@ -123,11 +124,7 @@ Json Session::state() const
 Json Session::call(const std::string& name, const Json& args)
 {
   if (!args.is_object()) throw std::invalid_argument("Expected a JSON object");
-  static const auto definitions = tools();
-  const auto tool =
-    std::ranges::find_if(definitions, [&](const Json& entry) { return entry.at("name") == name; });
-  if (tool == definitions.end()) throw std::invalid_argument("Unknown command. Run openscad-agent help");
-  const auto& schema = tool->at("inputSchema");
+  const auto& schema = commandSchema(*this, name);
   for (const auto& [key, value] : args.items()) {
     if (!schema.at("properties").contains(key)) throw std::invalid_argument("Unexpected field: " + key);
   }
@@ -140,6 +137,9 @@ Json Session::call(const std::string& name, const Json& args)
     return {{"usage",
              "openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [JSON | --input "
              "FILE|-] [--output NAME]"},
+            {"stream",
+             "openscad-agent --root DIR stream (one read-only batch JSON object per line, one response "
+             "per line)"},
             {"mcp", "openscad-agent --root DIR mcp (stdio, openscad://session)"},
             {"examples",
              {"openscad-agent doctor",
@@ -150,6 +150,12 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent layerchange --input via.json",
               "openscad-agent boardroute --input board.json",
               "openscad-agent pairroute --input pairroute.json",
+              "openscad-agent pairroute --input vias.json",
+              "openscad-agent delay --input delay.json",
+              "openscad-agent field --input field.json",
+              "openscad-agent dense --input dense.json",
+              "openscad-agent bsim --input bsim.json",
+              "openscad-agent copper --input copper.json",
               "openscad-agent meander --input meander.json",
               "openscad-agent impedance --input impedance.json",
               "openscad-agent reroute --input reroute.json",
@@ -187,7 +193,7 @@ Json Session::call(const std::string& name, const Json& args)
              "R/C/I/V. spice "
              "uses ngspice op/tran/ac/dc with R/C/L/I/V/D/Q/M/X and checked "
              "models. Physical pinMap is one-based."},
-            {"tools", definitions}};
+            {"tools", catalogSchemas(*this)}};
   if (name == "state") return state();
   std::error_code ec;
   const bool ready = !executable.empty() && fs::is_regular_file(executable, ec);
@@ -238,6 +244,21 @@ Json Session::call(const std::string& name, const Json& args)
     const auto modelCount = models(Json::object()).at("models").size();
     const auto packageCount = footprints(Json::object()).at("footprints").size();
     auto modules = diagnoseElectronics();
+    try {
+      auto input = studio::engineeringExample("bsim");
+      const bool available = sp.at("ok").get<bool>();
+      if (!available) input = {{"action", "inspect"}, {"model", input.at("model")}};
+      const Staging scratch(root);
+      const auto out = eda::bsim(input, ngspice, scratch.dir);
+      if (!out.contains("model") || (available && out.at("samples").empty()))
+        throw std::runtime_error("BSIM probe failed");
+      modules["bsim"] = {{"ok", true},
+                         {"backendAvailable", available},
+                         {"probe", available ? "ngspice Id vs Vgs" : "card parsing only"}};
+    } catch (const std::exception& e) {
+      modules["bsim"] = {{"ok", false}, {"error", e.what()}};
+      modules["ok"] = false;
+    }
     try {
       const Json job{{"name", "impedance"}, {"arguments", studio::engineeringExample("impedance")}};
       const auto batch = evaluateBatch(*this, Json::array({job, job}));
@@ -344,6 +365,13 @@ Json Session::call(const std::string& name, const Json& args)
     } else publish(".gtl", files.at("copper"));
     publish(".gko", files.at("outline"));
     publish(".drl", files.at("drill"));
+    if (files.contains("drillLayers")) {
+      for (const auto& span : files.at("drillLayers")) {
+        publish(".L" + std::to_string(span.at("fromLayer").get<int>()) + "-L" +
+                  std::to_string(span.at("toLayer").get<int>()) + ".drl",
+                span.at("data"));
+      }
+    }
     if (files.contains("bom")) publish(".bom.csv", files.at("bom"));
     if (files.contains("pnp")) publish(".pnp.csv", files.at("pnp"));
     stage.publish(names);
@@ -364,12 +392,32 @@ Json Session::call(const std::string& name, const Json& args)
     return channel;
   }
   if (name == "live") return live::execute(root, args);
-  if (name == "pairroute" || name == "meander" || name == "impedance" || name == "reroute" ||
-      name == "subckt" || name == "assembly" || name == "boardroute" || name == "diffpair" ||
-      name == "precision" || name == "device" || name == "transient" || name == "shove" ||
-      name == "layerchange" || name == "autoroute" || name == "eda" || name == "studio" ||
-      name == "editor" || name == "routing" || name == "catalog" || name == "mechanical" ||
-      name == "nonlinear") {
+  if (name == "bsim") {
+    auto request = args;
+    request.erase("output");
+    if (request.contains("path")) {
+      if (request.contains("model")) throw std::invalid_argument("Choose model or path");
+      const auto ext = fs::path(request.at("path").get<std::string>()).extension().string();
+      if (ext != ".lib" && ext != ".mod" && ext != ".sp" && ext != ".cir" && ext != ".spice")
+        throw std::invalid_argument("Use a single BSIM card in .lib, .mod, .sp, .cir or .spice");
+      request["model"] = {{"card", readSource(root / filename(request.at("path"), ext))}};
+      request.erase("path");
+    }
+    Json result;
+    if (request.at("action") == "inspect") result = eda::bsim(request, {}, {});
+    else {
+      const Staging scratch(root);
+      result = eda::bsim(request, ngspice, scratch.dir);
+    }
+    if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
+    return result;
+  }
+  if (name == "dense" || name == "copper" || name == "field" || name == "delay" || name == "pairroute" ||
+      name == "meander" || name == "impedance" || name == "reroute" || name == "subckt" ||
+      name == "assembly" || name == "boardroute" || name == "diffpair" || name == "precision" ||
+      name == "device" || name == "transient" || name == "shove" || name == "layerchange" ||
+      name == "autoroute" || name == "eda" || name == "studio" || name == "editor" ||
+      name == "routing" || name == "catalog" || name == "mechanical" || name == "nonlinear") {
     auto request = args;
     request.erase("output");
     if (name == "subckt" && request.contains("path")) {
@@ -402,13 +450,13 @@ Json Session::call(const std::string& name, const Json& args)
       }
       auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
       if (!args.contains("output")) return result;
-      if (name == "mechanical" || name == "precision" || name == "assembly") {
+      if (name == "mechanical" || name == "precision" || name == "assembly" || name == "copper") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
       if (name == "nonlinear" || name == "transient" || name == "device" || name == "subckt" ||
-          name == "impedance") {
+          name == "impedance" || name == "field") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

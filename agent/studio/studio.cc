@@ -1,3 +1,7 @@
+#include "field/field.h"
+#include "delay/delay.h"
+#include "dense/dense.h"
+#include "copper/copper.h"
 #include "pairroute/pairroute.h"
 #include "meander/meander.h"
 #include "impedance/impedance.h"
@@ -35,6 +39,12 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "field") return Json::parse(fieldSample);
+  if (name == "delay") return Json::parse(delaySample);
+  if (name == "dense") return Json::parse(denseSample);
+  if (name == "copper") return Json::parse(copperSample);
+  if (name == "bsim") return Json::parse(bsimSample);
+  if (name == "vias") return Json::parse(viasSample);
   if (name == "pairroute") return Json::parse(pairrouteSample);
   if (name == "meander") return Json::parse(meanderSample);
   if (name == "impedance") return Json::parse(impedanceSample);
@@ -67,6 +77,10 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "field") return eda::field(args);
+  if (name == "delay") return eda::delay(args);
+  if (name == "dense") return eda::dense(args);
+  if (name == "copper") return eda::copper(args);
   if (name == "pairroute") return eda::pairroute(args);
   if (name == "meander") return eda::meander(args);
   if (name == "impedance") return eda::impedance(args);

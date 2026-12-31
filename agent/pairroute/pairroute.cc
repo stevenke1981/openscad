@@ -205,10 +205,11 @@ Json pairroute(const Json& args)
   struct Transition {
     std::size_t index;
     int layer;
+    std::string kind;
   };
   std::vector<Transition> transitions;
   for (const auto& value : transitionsJson) {
-    fields(value, {"index", "layer"}, "transition");
+    fields(value, {"index", "layer", "kind"}, "transition");
     require(value.contains("index") && value.at("index").is_number_integer(),
             "transition.index must be an integer");
     require(value.contains("layer") && value.at("layer").is_number_integer() && value.at("layer") >= 1 &&
@@ -227,7 +228,10 @@ Json pairroute(const Json& args)
     const int targetLayer = value.at("layer").get<int>();
     const int currentLayer = transitions.empty() ? startLayer : transitions.back().layer;
     require(targetLayer != currentLayer, "transition must change copper layer");
-    transitions.push_back({.index = index, .layer = targetLayer});
+    const std::string kind = value.value("kind", std::string("through"));
+    require(kind == "through" || kind == "blind" || kind == "buried",
+            "transition.kind must be through, blind or buried");
+    transitions.push_back({.index = index, .layer = targetLayer, .kind = kind});
   }
 
   const double offsetDistance = (width + gap) / 2;
@@ -260,8 +264,18 @@ Json pairroute(const Json& args)
   const int layers = board.at("layers").get<int>();
   require(layers % 2 == 0, "pairroute requires an even layer count");
   require(startLayer <= layers, "start layer exceeds board layers");
-  for (const auto& transition : transitions)
+  int priorSpanLayer = startLayer;
+  for (const auto& transition : transitions) {
     require(transition.layer <= layers, "transition layer exceeds board");
+    const int low = std::min(priorSpanLayer, transition.layer);
+    const int high = std::max(priorSpanLayer, transition.layer);
+    if (transition.kind == "blind")
+      require((low == 1 && high < layers) || (low > 1 && high == layers),
+              "blind transition must connect an outer layer to an inner layer");
+    if (transition.kind == "buried")
+      require(low > 1 && high < layers, "buried transition endpoints must both be inner layers");
+    priorSpanLayer = transition.layer;
+  }
   const auto expanded = scadagent::pcb(state.at("report").at("assembly")).at("expanded");
   const auto& pads = expanded.at("pads");
   endpointPad(pads, pNet, positive.front());
@@ -280,7 +294,8 @@ Json pairroute(const Json& args)
   double verticalLength = 0;
   int priorLayer = startLayer;
   for (const auto& transition : transitions) {
-    verticalLength += std::abs(z(transition.layer) - z(priorLayer));
+    verticalLength +=
+      transition.kind == "through" ? thickness : std::abs(z(transition.layer) - z(priorLayer));
     priorLayer = transition.layer;
   }
   const double positivePlanar = polyLength(positive);
@@ -313,8 +328,17 @@ Json pairroute(const Json& args)
       require(viaId.size() <= 64, "generated via ID exceeds 64 characters");
       require(desiredViaIds.insert(viaId).second, "generated pair via IDs collide");
       const auto position = runs[i].back();
-      const Json via{{"id", viaId},      {"net", net},           {"x", position[0]},
-                     {"y", position[1]}, {"diameter", diameter}, {"drill", drill}};
+      const int fromLayer =
+        transition.kind == "through"
+          ? 1
+          : std::min(i == 0 ? startLayer : transitions[i - 1].layer, transition.layer);
+      const int toLayer = transition.kind == "through"
+                            ? layers
+                            : std::max(i == 0 ? startLayer : transitions[i - 1].layer, transition.layer);
+      const Json via{
+        {"id", viaId},          {"net", net},     {"x", position[0]},        {"y", position[1]},
+        {"diameter", diameter}, {"drill", drill}, {"kind", transition.kind}, {"fromLayer", fromLayer},
+        {"toLayer", toLayer}};
       changes.push_back({{"collection", "vias"}, {"id", viaId}, {"after", via}});
     }
   }

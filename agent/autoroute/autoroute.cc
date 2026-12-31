@@ -377,6 +377,7 @@ Json autoroute(const Json& args)
       {.a = center, .b = center, .radius = number(pad.at("diameter"), "pad.diameter") / 2.0});
   }
   for (const auto& via : vias) {
+    if (layer < via.value("fromLayer", 1) || layer > via.value("toLayer", layerCount)) continue;
     if (via.at("net") == net) continue;
     const Point center{number(via.at("x"), "via.x"), number(via.at("y"), "via.y")};
     obstacles.push_back(

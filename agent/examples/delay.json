@@ -1,0 +1,268 @@
+{
+  "action": "preview",
+  "project": {
+    "events": [
+      {
+        "action": "apply",
+        "changes": [
+          {
+            "after": {
+              "id": "dp_p",
+              "layer": 1,
+              "net": "pos",
+              "points": [
+                [
+                  13.73,
+                  5.0
+                ],
+                [
+                  13.73,
+                  10.0
+                ]
+              ],
+              "width": 0.5
+            },
+            "collection": "traces",
+            "id": "dp_p"
+          },
+          {
+            "after": {
+              "id": "dp_p_s1",
+              "layer": 3,
+              "net": "pos",
+              "points": [
+                [
+                  13.73,
+                  10.0
+                ],
+                [
+                  13.73,
+                  15.52605122421383
+                ],
+                [
+                  18.73,
+                  20.52605122421383
+                ],
+                [
+                  18.73,
+                  20.73
+                ],
+                [
+                  13.73,
+                  20.73
+                ],
+                [
+                  13.73,
+                  25.0
+                ]
+              ],
+              "width": 0.5
+            },
+            "collection": "traces",
+            "id": "dp_p_s1"
+          },
+          {
+            "after": {
+              "diameter": 0.6,
+              "drill": 0.2,
+              "id": "dp_p_v1",
+              "net": "pos",
+              "x": 13.73,
+              "y": 10.0
+            },
+            "collection": "vias",
+            "id": "dp_p_v1"
+          },
+          {
+            "after": {
+              "id": "dp_n",
+              "layer": 1,
+              "net": "0",
+              "points": [
+                [
+                  16.27,
+                  5.0
+                ],
+                [
+                  16.27,
+                  10.0
+                ]
+              ],
+              "width": 0.5
+            },
+            "collection": "traces",
+            "id": "dp_n"
+          },
+          {
+            "after": {
+              "id": "dp_n_s1",
+              "layer": 3,
+              "net": "0",
+              "points": [
+                [
+                  16.27,
+                  10.0
+                ],
+                [
+                  16.27,
+                  14.47394877578617
+                ],
+                [
+                  21.27,
+                  19.47394877578617
+                ],
+                [
+                  21.27,
+                  23.27
+                ],
+                [
+                  16.27,
+                  23.27
+                ],
+                [
+                  16.27,
+                  25.0
+                ]
+              ],
+              "width": 0.5
+            },
+            "collection": "traces",
+            "id": "dp_n_s1"
+          },
+          {
+            "after": {
+              "diameter": 0.6,
+              "drill": 0.2,
+              "id": "dp_n_v1",
+              "net": "0",
+              "x": 16.27,
+              "y": 10.0
+            },
+            "collection": "vias",
+            "id": "dp_n_v1"
+          }
+        ]
+      }
+    ],
+    "format": "openscad.eda/1",
+    "id": "pairroute_fixture",
+    "origin": {
+      "board": {
+        "clearance": 0.2,
+        "height": 30,
+        "layers": 4,
+        "placements": [
+          {
+            "footprint": "HEADER_2",
+            "id": "p1",
+            "part": "src",
+            "rotation": 0,
+            "x": 15,
+            "y": 5
+          },
+          {
+            "footprint": "HEADER_2",
+            "id": "p2",
+            "part": "load",
+            "rotation": 0,
+            "x": 15,
+            "y": 25
+          }
+        ],
+        "thickness": 1.6,
+        "traces": [],
+        "vias": [],
+        "width": 30
+      },
+      "junctions": [
+        {
+          "id": "positive",
+          "name": "pos",
+          "sheet": "main"
+        },
+        {
+          "id": "negative",
+          "name": "0",
+          "sheet": "main"
+        }
+      ],
+      "parts": [
+        {
+          "id": "src",
+          "name": "V1",
+          "sheet": "main",
+          "type": "V",
+          "value": 5
+        },
+        {
+          "id": "load",
+          "name": "R1",
+          "sheet": "main",
+          "type": "R",
+          "value": 1000
+        }
+      ],
+      "sheets": [
+        {
+          "id": "main"
+        }
+      ],
+      "wires": [
+        {
+          "from": "pin:src.1",
+          "id": "w1",
+          "sheet": "main",
+          "to": "junction:positive"
+        },
+        {
+          "from": "pin:src.2",
+          "id": "w2",
+          "sheet": "main",
+          "to": "junction:negative"
+        },
+        {
+          "from": "pin:load.1",
+          "id": "w3",
+          "sheet": "main",
+          "to": "junction:positive"
+        },
+        {
+          "from": "pin:load.2",
+          "id": "w4",
+          "sheet": "main",
+          "to": "junction:negative"
+        }
+      ]
+    },
+    "revision": 1,
+    "units": {
+      "angle": "deg",
+      "electrical": "SI",
+      "length": "mm"
+    }
+  },
+  "expectedRevision": 1,
+  "positive": {
+    "id": "dp_p",
+    "net": "pos",
+    "packageDelayPs": 3.0
+  },
+  "negative": {
+    "id": "dp_n",
+    "net": "0"
+  },
+  "layerPropagation": [
+    {
+      "layer": 1,
+      "psPerMm": 6.0
+    },
+    {
+      "layer": 3,
+      "psPerMm": 12.0
+    }
+  ],
+  "viaDelayPs": 0.75,
+  "tolerancePs": 0.01,
+  "pitch": 2.0,
+  "maxAmplitude": 5.0
+}

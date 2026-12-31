@@ -123,7 +123,7 @@ Json layout(const Json& args)
   const Json& traces_json = args.contains("traces") ? args.at("traces") : empty;
   if (!pads_json.is_array() || !traces_json.is_array())
     throw std::invalid_argument("pads and traces must be arrays");
-  if (pads_json.size() > 512 || traces_json.size() > 256)
+  if (pads_json.size() > 512 || traces_json.size() > 512)
     throw std::invalid_argument("PCB exceeds supported pad or trace count");
 
   std::vector<Pad> pads;

@@ -1,0 +1,47 @@
+{
+  "action": "inspect",
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "copper-demo",
+    "revision": 0,
+    "units": { "length": "mm", "angle": "deg", "electrical": "SI" },
+    "events": [],
+    "origin": {
+      "sheets": [{ "id": "main" }],
+      "parts": [{ "id": "r1", "sheet": "main", "name": "R1", "type": "R", "value": 1000 }],
+      "junctions": [
+        { "id": "sense", "sheet": "main", "name": "sense" },
+        { "id": "gnd", "sheet": "main", "name": "0" }
+      ],
+      "wires": [
+        { "id": "w1", "sheet": "main", "from": "pin:r1.1", "to": "junction:sense" },
+        { "id": "w2", "sheet": "main", "from": "pin:r1.2", "to": "junction:gnd" }
+      ],
+      "board": {
+        "width": 40,
+        "height": 30,
+        "thickness": 1.6,
+        "layers": 4,
+        "clearance": 0.2,
+        "placements": [
+          { "id": "p1", "part": "r1", "footprint": "CHIP_0805", "x": 10, "y": 10, "rotation": 0 }
+        ],
+        "traces": [
+          { "id": "t1", "net": "sense", "width": 0.25, "layer": 1, "points": [[8, 10], [3, 10]] },
+          { "id": "t2", "net": "sense", "width": 0.25, "layer": 3, "points": [[12, 10], [18, 14]] }
+        ],
+        "vias": [
+          { "id": "v1", "net": "sense", "x": 20, "y": 20, "diameter": 1.0, "drill": 0.4,
+            "kind": "through", "fromLayer": 1, "toLayer": 4 }
+        ],
+        "planes": [
+          { "id": "ground-inner", "net": "0", "layer": 2, "clearance": 0.25 }
+        ]
+      }
+    }
+  },
+  "pours": [
+    { "id": "sense-island", "net": "sense", "layer": 4, "clearance": 0.3,
+      "points": [[2, 18], [14, 18], [14, 27], [2, 27]] }
+  ]
+}

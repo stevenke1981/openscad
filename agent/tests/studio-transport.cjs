@@ -20,6 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
+  "dense", "field", "delay", "bsim", "copper",
   "pairroute", "meander", "impedance", "subckt", "assembly", "reroute", "batch",
   "scope",
   "boardroute",
@@ -191,12 +192,21 @@ cases.push(["subckt", { action: "inspect", path: "filter.lib" }]);
 cases.push(["assembly", example("board-assembly"), exact ? 0 : 3]);
 if (exact)
   cases.push(["assembly", { ...example("board-assembly"), action: "step", output: "board.step" }]);
+assert.equal(diagnostic.electronics.vias.ok, true);
+assert.equal(diagnostic.electronics.bsim.backendAvailable, true);
+assert.equal(diagnostic.electronics.copper.backendAvailable, exact);
+cases.push(["pairroute", example("vias")]);
+for (const name of ["dense","delay","field","bsim"]) cases.push([name, example(name)]);
+for (const root of [cli,mcp]) fs.writeFileSync(path.join(root,"device.mod"),example("bsim").model.card);
+cases.push(["bsim",{action:"inspect",path:"device.mod"}]);
+cases.push(["copper", example("copper"), exact ? 0 : 3]);
+if(exact)cases.push(["copper",{...example("copper"),action:"step",output:"copper.step"}]);
 const expected = cases.map(([name, args, rc], i) => {
   add(i + 20, "tools/call", { name, arguments: args });
   return invoke(name, args, rc);
 });
-add(61, "resources/read", { uri: "openscad://scope" });
-add(60, "resources/read", { uri: "openscad://session" });
+add(161, "resources/read", { uri: "openscad://scope" });
+add(160, "resources/read", { uri: "openscad://session" });
 const messages = call(mcp, "mcp", requests.map((r) => JSON.stringify(r)).join("\n") + "\n")
   .trim()
   .split(/\r?\n/)
@@ -204,17 +214,17 @@ const messages = call(mcp, "mcp", requests.map((r) => JSON.stringify(r)).join("\
 assert.ok(messages.some((m) => m.method === "roots/list"));
 const answer = (id) => messages.find((m) => m.id === id).result;
 assert.deepEqual(answer(12).tools, help.tools);
-assert.deepEqual(JSON.parse(answer(61).contents[0].text), expected[2]);
+assert.deepEqual(JSON.parse(answer(161).contents[0].text), expected[2]);
 assert.equal(expected[2].cursor.value, wave.samples[10].currents.rc);
 assert.equal(expected[3].valid, true);
 assert.ok(expected[3].vias.length >= 4);
 assert.equal(expected[4].changes.length, 2);
-const publications = exact ? 9 : 6;
+const publications = exact ? 10 : 6;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
 );
-assert.equal(JSON.parse(answer(60).contents[0].text).revision, publications);
+assert.equal(JSON.parse(answer(160).contents[0].text).revision, publications);
 for (const [i, result] of expected.entries()) {
   const reply = answer(20 + i);
   if (cases[i][2] === 1) {
@@ -224,6 +234,8 @@ for (const [i, result] of expected.entries()) {
 }
 for (const root of [cli, mcp]) {
   assert.ok(!fs.existsSync(path.join(root, "stale.json")));
+  if (exact)
+    assert.ok(fs.readFileSync(path.join(root,"copper.step"),"utf8").startsWith("ISO-10303-21;"));
   if (exact)
     assert.ok(fs.readFileSync(path.join(root, "board.step"), "utf8").startsWith("ISO-10303-21;"));
   if (exact)

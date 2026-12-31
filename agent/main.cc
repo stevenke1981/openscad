@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "batch/stream.h"
 #include <array>
 #include <string>
 #include <system_error>
@@ -95,8 +96,8 @@ int run(int argc, fs::path::value_type **argv)
         std::ifstream data(file, std::ios::binary);
         if (!data) throw std::invalid_argument("Cannot open --input file");
         const auto ext = file.extension();
-        args = parseInput(
-          data, ext == ".cir" || ext == ".sp" || ext == ".spice" || ext == ".lib" || ext == ".sub");
+        args = parseInput(data, ext == ".cir" || ext == ".sp" || ext == ".spice" || ext == ".lib" ||
+                                  ext == ".sub" || ext == ".mod");
       }
     } else if (command.empty()) {
       command = arg == "--help" || arg == "-h" ? "help" : arg;
@@ -109,6 +110,8 @@ int run(int argc, fs::path::value_type **argv)
   if (command.empty()) command = "help";
   if (command == "subckt" && args.size() == 1 && args.contains("netlist"))
     args = {{"action", "inspect"}, {"text", args.at("netlist")}};
+  if (command == "bsim" && args.size() == 1 && args.contains("netlist"))
+    args = {{"action", "inspect"}, {"model", {{"card", args.at("netlist")}}}};
   // Avoid probing every directory on PATH for local, in-memory operations.
   const bool full = command == "doctor" || command == "mcp";
   if (renderer.empty() &&
@@ -117,8 +120,14 @@ int run(int argc, fs::path::value_type **argv)
                              (args.contains("output") && args.at("output").is_string() &&
                               args.at("output").get_ref<const std::string&>().ends_with(".glb"))))))
     renderer = program("OPENSCAD_BIN", renderName);
-  if (ngspice.empty() && (full || command == "spice")) ngspice = program("NGSPICE_BIN", spiceName);
+  if (ngspice.empty() && (full || command == "spice" || command == "bsim"))
+    ngspice = program("NGSPICE_BIN", spiceName);
   Session session(root, renderer, ngspice);
+  if (command == "stream") {
+    if (supplied || !output.empty())
+      throw std::invalid_argument("stream requires exclusive use of stdio");
+    return streamBatches(std::cin, std::cout, session);
+  }
   if (command == "mcp") {
     if (supplied || !output.empty()) throw std::invalid_argument("mcp requires exclusive use of stdio");
     return serve(std::cin, std::cout, session);
@@ -131,7 +140,8 @@ int run(int argc, fs::path::value_type **argv)
   const auto result = session.call(command, args);
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
-  if ((command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
+  if ((command == "dense" || command == "delay" || command == "field" || command == "copper" ||
+       command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
        command == "studio" || command == "live" || command == "shove" || command == "layerchange" ||
        command == "autoroute" || command == "boardroute" || command == "diffpair" ||
        command == "precision" || command == "assembly" || command == "pairroute" ||

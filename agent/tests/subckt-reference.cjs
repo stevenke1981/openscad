@@ -8,7 +8,8 @@ assert.ok(out, "pass CLI, ngspice executable and test output directory");
 fs.mkdirSync(out, { recursive: true });
 const root = path.resolve(fs.mkdtempSync(path.join(out, "compare-")));
 const library = `.subckt FILTER a y params: rval=1k cval=100p
-R1 a y {rval}
+.param scaled={rval * (3 - 1) / 2}
+R1 a y {scaled}
 C1 y 0 {cval}
 .ends FILTER
 .subckt STAGE a y

@@ -11,6 +11,7 @@
 #include <ios>
 #include <limits>
 #include <map>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -344,6 +345,9 @@ std::vector<std::string> boardLayerEvents(const Json& board, int layer)
     }
   }
   for (const auto& via : vias) {
+    const int layerCount = board.value("layers", 1);
+    const int fromLayer = via.value("fromLayer", 1), toLayer = via.value("toLayer", layerCount);
+    if (layer < fromLayer || layer > toLayer) continue;
     const Point pos = point(via, "x", "y", "via");
     const double diameter = numeric(via, "diameter");
     addFlash('P', diameter, pos);
@@ -474,21 +478,27 @@ std::vector<std::string> parseExcellon(std::string_view text)
   return hits;
 }
 
-std::vector<std::string> expectedDrills(const Json& board)
+std::vector<std::string> expectedDrills(const Json& board, int fromLayer, int toLayer)
 {
   const Json empty = Json::array();
   std::vector<std::string> hits;
+  const int layerCount = board.value("layers", 1);
+  const bool through = fromLayer == 1 && toLayer == layerCount;
   const auto add = [&](double diameter, double x, double y, const std::string& label) {
     const auto size = scaled(diameter, 4, label + ".diameter");
     const auto px = scaled(x, 4, label + ".x"), py = scaled(y, 4, label + ".y");
     hits.push_back(std::to_string(size) + ":" + std::to_string(px) + "," + std::to_string(py));
   };
-  for (const auto& pad : board.value("pads", empty)) {
-    const double drill = fieldNumber(pad, "drill", 0.0);
-    if (drill > 0.0) add(drill, numeric(pad, "x"), numeric(pad, "y"), "pad drill");
+  if (through)
+    for (const auto& pad : board.value("pads", empty)) {
+      const double drill = fieldNumber(pad, "drill", 0.0);
+      if (drill > 0.0) add(drill, numeric(pad, "x"), numeric(pad, "y"), "pad drill");
+    }
+  for (const auto& via : board.value("vias", empty)) {
+    const int first = via.value("fromLayer", 1), last = via.value("toLayer", layerCount);
+    if (first == fromLayer && last == toLayer)
+      add(numeric(via, "drill"), numeric(via, "x"), numeric(via, "y"), "via drill");
   }
-  for (const auto& via : board.value("vias", empty))
-    add(numeric(via, "drill"), numeric(via, "x"), numeric(via, "y"), "via drill");
   std::ranges::sort(hits);
   return hits;
 }
@@ -682,12 +692,51 @@ Json readback(const Json& args)
     checks.push_back(check("drill", {"missing Excellon string"}));
   } else {
     try {
+      const int layerCount = board.value("layers", 1);
+      const auto expected = expectedDrills(board, 1, layerCount);
       auto errors = compareEvents(parseExcellon(artifacts.at("drill").get_ref<const std::string&>()),
-                                  expectedDrills(board), "drill");
-      checks.push_back(check("drill", std::move(errors), {{"holes", expectedDrills(board).size()}}));
+                                  expected, "drill");
+      checks.push_back(check("drill", std::move(errors), {{"holes", expected.size()}}));
     } catch (const std::exception& e) {
       checks.push_back(check("drill", {e.what()}));
     }
+  }
+  const Json emptyDrillLayers = Json::array();
+  const auto& drillLayers = artifacts.value("drillLayers", emptyDrillLayers);
+  if (!drillLayers.is_array()) {
+    checks.push_back(check("drillLayers", {"drillLayers must be an array"}));
+  } else {
+    const int layerCount = board.value("layers", 1);
+    std::set<std::pair<int, int>> spans;
+    for (const auto& via : board.value("vias", Json::array())) {
+      const int from = via.value("fromLayer", 1), to = via.value("toLayer", layerCount);
+      if (from != 1 || to != layerCount) spans.emplace(from, to);
+    }
+    std::set<std::pair<int, int>> seen;
+    for (const auto& entry : drillLayers) {
+      try {
+        if (!entry.is_object() || !entry.contains("fromLayer") || !entry.contains("toLayer") ||
+            !entry.contains("data") || !entry.at("fromLayer").is_number_integer() ||
+            !entry.at("toLayer").is_number_integer() || !entry.at("data").is_string())
+          throw std::invalid_argument("drill layer entry must contain integer span and Excellon data");
+        const int from = entry.at("fromLayer").get<int>(), to = entry.at("toLayer").get<int>();
+        const auto span = std::pair{from, to};
+        if (!spans.contains(span)) throw std::invalid_argument("unexpected drill layer span");
+        if (!seen.insert(span).second) throw std::invalid_argument("duplicate drill layer span");
+        const auto expected = expectedDrills(board, from, to);
+        auto errors = compareEvents(parseExcellon(entry.at("data").get_ref<const std::string&>()),
+                                    expected, "drill layer span");
+        checks.push_back(check("drillLayers", std::move(errors),
+                               {{"fromLayer", from}, {"toLayer", to}, {"holes", expected.size()}}));
+      } catch (const std::exception& e) {
+        checks.push_back(check("drillLayers", {e.what()}));
+      }
+    }
+    for (const auto& span : spans)
+      if (!seen.contains(span))
+        checks.push_back(
+          check("drillLayers", {"missing Excellon file for layer span " + std::to_string(span.first) +
+                                ".." + std::to_string(span.second)}));
   }
 
   for (const auto *field : {"bom", "pnp"}) {

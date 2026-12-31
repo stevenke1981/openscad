@@ -231,6 +231,45 @@ int main(int argc, char **argv)
     require(viaState.at("design").at("board").at("traces").size() == 5,
             "through-via apply did not publish both layer segments");
 
+    const auto blindRoot = root / "blind-workspace";
+    std::filesystem::create_directory(blindRoot);
+    auto four = viaProject;
+    four["origin"]["board"]["layers"] = 4;
+    scadagent::live::execute(blindRoot, {{"action", "init"}, {"project", four}});
+    scadagent::qt::Panel blindPanel(blindRoot);
+    blindPanel.resize(1100, 720);
+    blindPanel.show();
+    blindPanel.findChild<QTabWidget *>("designTabs")->setCurrentIndex(1);
+    QTest::qWait(100);
+    const auto *blindView = blindPanel.findChild<QGraphicsView *>("boardView");
+    const auto *blindControls =
+      dynamic_cast<scadagent::qt::RouteControls *>(blindPanel.findChild<QWidget *>("routeControls"));
+    auto *kind = blindPanel.findChild<QComboBox *>("routeViaKind");
+    auto *checkVia = blindPanel.findChild<QCheckBox *>("routeVia");
+    auto *applyVia = blindPanel.findChild<QPushButton *>("routeApply");
+    auto *previewVia = blindPanel.findChild<QPushButton *>("routePreview");
+    require(blindControls && blindView && kind && checkVia && applyVia && previewVia,
+            "Missing blind via controls");
+    checkVia->setChecked(true);
+    require(kind->isEnabled() && kind->count() == 3, "Four-layer via selector missing");
+    kind->setCurrentIndex(kind->findData("buried"));
+    QTest::mouseClick(blindPanel.findChild<QPushButton *>("routeStart"), Qt::LeftButton);
+    clickPad(blindControls, blindView, "V1.1");
+    clickBend(blindView, blindControls->scenePointForPhysical(8, 11));
+    clickPad(blindControls, blindView, "R1.1");
+    QTest::mouseClick(previewVia, Qt::LeftButton);
+    require(!applyVia->isEnabled(), "Buried via cannot touch L1");
+    kind->setCurrentIndex(kind->findData("blind"));
+    QTest::mouseClick(previewVia, Qt::LeftButton);
+    require(applyVia->isEnabled(), "L1 to L2 blind via rejected");
+    saveShot(shots, "route-blind-preview.png", blindPanel);
+    QTest::mouseClick(applyVia, Qt::LeftButton);
+    const Json blindState = scadagent::live::execute(blindRoot, {{"action", "read"}});
+    const auto& bore = blindState.at("design").at("board").at("vias").at(0);
+    require(bore.at("kind") == "blind" && bore.at("fromLayer") == 1 && bore.at("toLayer") == 2,
+            "Via span lost");
+    blindPanel.close();
+
     // Live shove candidate follows the mouse, then the final preview and atomic apply preserve DRC.
     const auto shoveRoot = root / "shove-workspace";
     std::filesystem::create_directory(shoveRoot);

@@ -333,7 +333,12 @@ Json mechanical(const Json& args)
   if (board.contains("vias")) {
     if (!board.at("vias").is_array() || board.at("vias").size() > 512)
       throw std::invalid_argument("board.vias must contain at most 512 items");
-    for (const auto& via : board.at("vias")) holeList.push_back(via);
+    for (const auto& via : board.at("vias")) {
+      if (via.value("kind", "through") != "through" || via.value("fromLayer", 1) != 1 ||
+          via.value("toLayer", board.value("layers", 2)) != board.value("layers", 2))
+        throw std::invalid_argument("Use assembly or copper for depth-limited via drills");
+      holeList.push_back(via);
+    }
   }
   if (!holeList.is_array() || holeList.size() > 1024)
     throw std::invalid_argument("board drill keepouts must contain at most 1024 items");

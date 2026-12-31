@@ -36,7 +36,26 @@ struct Hole {
   std::string label;
   Point center;
   double diameter;
+  int fromLayer;
+  int toLayer;
 };
+
+int layerValue(const Json& object, const char *key, int count, int fallback)
+{
+  if (!object.contains(key)) return fallback;
+  if (!object.at(key).is_number_integer())
+    throw std::invalid_argument(std::string(key) + " must be an integer");
+  if (object.at(key).is_number_unsigned()) {
+    const auto raw = object.at(key).get<std::uint64_t>();
+    if (raw < 1 || std::cmp_greater(raw, count))
+      throw std::invalid_argument(std::string(key) + " is outside the board stack");
+    return static_cast<int>(raw);
+  }
+  const auto raw = object.at(key).get<std::int64_t>();
+  if (raw < 1 || raw > count)
+    throw std::invalid_argument(std::string(key) + " is outside the board stack");
+  return static_cast<int>(raw);
+}
 
 struct Plane {
   std::string net;
@@ -214,7 +233,7 @@ Json multilayer(const Json& board)
   if (!pads_json.is_array() || !traces_json.is_array() || !vias_json.is_array() ||
       !planes_json.is_array())
     throw std::invalid_argument("pads, traces, vias and planes must be arrays");
-  if (pads_json.size() > 512 || traces_json.size() > 256 || vias_json.size() > 512 ||
+  if (pads_json.size() > 512 || traces_json.size() > 512 || vias_json.size() > 512 ||
       planes_json.size() > 8)
     throw std::invalid_argument("multilayer board exceeds supported item counts");
 
@@ -249,7 +268,13 @@ Json multilayer(const Json& board)
                         .segments = {{center, center}},
                         .through = drill > 0,
                         .barrel = drill > 0 ? "pad:" + name : ""});
-    if (drill > 0) holes.push_back({.net = net, .label = name, .center = center, .diameter = drill});
+    if (drill > 0)
+      holes.push_back({.net = net,
+                       .label = name,
+                       .center = center,
+                       .diameter = drill,
+                       .fromLayer = 1,
+                       .toLayer = layers});
   }
 
   for (std::size_t i = 0; i < traces_json.size(); ++i) {
@@ -292,15 +317,32 @@ Json multilayer(const Json& board)
     const double drill = number(value, "drill", 0, true);
     if (diameter <= 0 || drill <= 0 || drill >= diameter)
       throw std::invalid_argument("via requires positive diameter and drill smaller than diameter");
-    const std::string label =
-      value.contains("name") ? stringField(value, "name") : "via " + std::to_string(i);
+    const std::string label = value.contains("id")     ? stringField(value, "id")
+                              : value.contains("name") ? stringField(value, "name")
+                                                       : "via " + std::to_string(i);
     if (!pad_names.insert(label).second)
       throw std::invalid_argument("via and pad names must be unique: " + label);
+    const std::string kind = value.value("kind", std::string("through"));
+    if (kind != "through" && kind != "blind" && kind != "buried")
+      throw std::invalid_argument("via kind must be through, blind or buried");
+    if (value.contains("fromLayer") != value.contains("toLayer"))
+      throw std::invalid_argument("via fromLayer and toLayer must be provided together");
+    const int from_layer = layerValue(value, "fromLayer", layers, 1);
+    const int to_layer = layerValue(value, "toLayer", layers, layers);
+    if (from_layer >= to_layer)
+      throw std::invalid_argument("via span must have distinct ascending fromLayer and toLayer");
+    if (kind == "through" && (from_layer != 1 || to_layer != layers))
+      throw std::invalid_argument("through via span must cover layers 1..N");
+    if (kind == "blind" &&
+        !((from_layer == 1 && to_layer < layers) || (from_layer > 1 && to_layer == layers)))
+      throw std::invalid_argument("blind via must connect an outer layer to an inner layer");
+    if (kind == "buried" && (from_layer == 1 || to_layer == layers))
+      throw std::invalid_argument("buried via endpoints must both be inner layers");
     if (!inBounds(center, diameter / 2, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", label}});
-    if (shapes.size() + static_cast<std::size_t>(layers) > 1024)
+    if (shapes.size() + static_cast<std::size_t>(to_layer - from_layer + 1) > 1024)
       throw std::invalid_argument("multilayer board exceeds 1024 copper shapes");
-    for (int current = 1; current <= layers; ++current)
+    for (int current = from_layer; current <= to_layer; ++current)
       shapes.push_back({.net = net,
                         .label = label,
                         .layer = current,
@@ -308,7 +350,12 @@ Json multilayer(const Json& board)
                         .segments = {{center, center}},
                         .through = true,
                         .barrel = "via:" + std::to_string(i)});
-    holes.push_back({.net = net, .label = label, .center = center, .diameter = drill});
+    holes.push_back({.net = net,
+                     .label = label,
+                     .center = center,
+                     .diameter = drill,
+                     .fromLayer = from_layer,
+                     .toLayer = to_layer});
   }
 
   std::set<int> plane_layers;
@@ -380,6 +427,7 @@ Json multilayer(const Json& board)
   }
   for (const auto& hole : holes) {
     for (const auto& shape : shapes) {
+      if (shape.layer < hole.fromLayer || shape.layer > hole.toLayer) continue;
       if (shape.label == hole.label || shape.net == hole.net) continue;
       const double gap = distanceToPoint(shape, hole.center) - hole.diameter / 2;
       if (gap + 1e-9 < clearance) {
@@ -408,7 +456,7 @@ Json multilayer(const Json& board)
       }
     }
     for (const auto& hole : holes) {
-      if (hole.net == plane.net)
+      if (hole.net == plane.net && plane.layer >= hole.fromLayer && plane.layer <= hole.toLayer)
         obstacles.push_back({.segments = {{hole.center, hole.center}}, .radius = hole.diameter / 2});
     }
     if (obstacles.size() > 2048)
@@ -531,10 +579,14 @@ Json multilayer(const Json& board)
              << "); translate([" << fmt(points[i][0].get<double>()) << ","
              << fmt(points[i][1].get<double>()) << "]) circle(d=" << fmt(trace_width) << "); }\n";
     }
-    for (const auto& via : vias_json)
+    for (const auto& via : vias_json) {
+      const int from = layerValue(via, "fromLayer", layers, 1);
+      const int to = layerValue(via, "toLayer", layers, layers);
+      if (current < from || current > to) continue;
       scad << "      translate([" << fmt(number(via, "x", 0, true)) << ","
            << fmt(number(via, "y", 0, true)) << "]) circle(d=" << fmt(number(via, "diameter", 0, true))
            << ");\n";
+    }
     for (const auto& plane : planes) {
       if (plane.layer != current) continue;
       scad << "      translate([" << fmt(plane.clearance) << "," << fmt(plane.clearance)
@@ -556,6 +608,9 @@ Json multilayer(const Json& board)
         }
       }
       for (const auto& via : vias_json) {
+        const int via_from = layerValue(via, "fromLayer", layers, 1);
+        const int via_to = layerValue(via, "toLayer", layers, layers);
+        if (current < via_from || current > via_to) continue;
         const auto via_net = stringField(via, "net");
         if (via_net == plane.net) {
           scad << "        translate([" << fmt(number(via, "x", 0, true) - plane.clearance) << ","
@@ -585,10 +640,26 @@ Json multilayer(const Json& board)
     scad << "    }\n";
   }
   scad << "  }\n";
-  for (const auto& hole : holes)
-    scad << "  translate([" << fmt(hole.center[0]) << "," << fmt(hole.center[1])
-         << ",-0.1]) cylinder(h=board_thickness+layers*explode_layers+2*copper_thickness+0.2,d="
-         << fmt(hole.diameter) << ");\n";
+  for (const auto& hole : holes) {
+    const int top_layer = hole.fromLayer;
+    const int bottom_layer = hole.toLayer;
+    const auto layerZ = [&](int copperLayer) {
+      if (copperLayer == 1) return thickness;
+      if (copperLayer == layers) return -copper_thickness;
+      return thickness -
+             static_cast<double>(copperLayer - 1) * thickness / static_cast<double>(layers - 1);
+    };
+    const double first_z = layerZ(top_layer);
+    const double last_z = layerZ(bottom_layer);
+    const int first_explode = layers - top_layer + 1;
+    const int last_explode = layers - bottom_layer + 1;
+    scad << "  translate([" << fmt(hole.center[0]) << "," << fmt(hole.center[1]) << ",min("
+         << fmt(first_z) << "+" << first_explode << "*explode_layers," << fmt(last_z) << "+"
+         << last_explode << "*explode_layers)-0.1]) cylinder(h=abs((" << fmt(first_z) << "+"
+         << first_explode << "*explode_layers)-(" << fmt(last_z) << "+" << last_explode
+         << "*explode_layers))"
+         << "+copper_thickness+0.2,d=" << fmt(hole.diameter) << ");\n";
+  }
   scad << "}\n";
 
   Json layer_info = Json::array();

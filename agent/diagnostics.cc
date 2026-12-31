@@ -55,6 +55,26 @@ Json diagnoseElectronics()
       return response.at("valid") == true && !response.at("changes").empty();
     });
   }
+  for (const auto *name : {"vias", "delay", "dense", "field"}) {
+    check(name, [&] {
+      const auto response =
+        probe(std::string_view(name) == "vias" ? "pairroute" : name, studio::engineeringExample(name));
+      if (std::string_view(name) == "field")
+        return response.at("valid") == true && response.at("impedanceOhm") > 0 &&
+               response.at("convergence").at("converged") == true;
+      return response.at("valid") == true && !response.at("changes").empty();
+    });
+  }
+  bool copperAvailable = false;
+  check("copper", [&] {
+    const auto response = probe("copper", studio::engineeringExample("copper"));
+    copperAvailable = response.value("backendAvailable", false);
+    return copperAvailable ? response.at("valid") == true
+                           : response.value("valid", true) == false &&
+                               response.value("checksPerformed", true) == false;
+  });
+  report["copper"]["backendAvailable"] = copperAvailable;
+  report["copper"]["probe"] = copperAvailable ? "OCCT copper and clearance" : "backend unavailable";
   bool exactAssembly = false;
   check("assembly", [&] {
     const auto response = probe("assembly", studio::engineeringExample("assembly"));

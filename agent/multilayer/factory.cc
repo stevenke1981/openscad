@@ -1,6 +1,7 @@
 #include "factory.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -32,6 +33,8 @@ struct Trace {
 struct Via {
   std::string net;
   double x, y, diameter, drill;
+  int fromLayer, toLayer;
+  std::string kind;
 };
 struct Plane {
   std::string net;
@@ -208,11 +211,43 @@ Json multilayerFiles(const Json& board)
   std::vector<Via> vias;
   for (const auto& item : viasJson) {
     if (!item.is_object()) throw std::invalid_argument("each via must be an object");
+    const std::string kind = item.value("kind", std::string("through"));
+    if (kind != "through" && kind != "blind" && kind != "buried")
+      throw std::invalid_argument("via kind must be through, blind or buried");
+    if (item.contains("fromLayer") != item.contains("toLayer"))
+      throw std::invalid_argument("via fromLayer and toLayer must be provided together");
+    const auto parseLayer = [&](const char *key, int fallback) {
+      if (!item.contains(key)) return fallback;
+      if (!item.at(key).is_number_integer())
+        throw std::invalid_argument(std::string(key) + " must be an integer");
+      if (item.at(key).is_number_unsigned()) {
+        const auto raw = item.at(key).get<std::uint64_t>();
+        if (raw < 1 || std::cmp_greater(raw, layerCount))
+          throw std::invalid_argument(std::string(key) + " is outside board stackup");
+        return static_cast<int>(raw);
+      }
+      const auto raw = item.at(key).get<std::int64_t>();
+      if (raw < 1 || raw > layerCount)
+        throw std::invalid_argument(std::string(key) + " is outside board stackup");
+      return static_cast<int>(raw);
+    };
+    const int fromLayer = parseLayer("fromLayer", 1), toLayer = parseLayer("toLayer", layerCount);
+    if (fromLayer >= toLayer) throw std::invalid_argument("via span must be ascending and non-zero");
+    if (kind == "through" && (fromLayer != 1 || toLayer != layerCount))
+      throw std::invalid_argument("through via must span layers 1..N");
+    if (kind == "blind" &&
+        !((fromLayer == 1 && toLayer < layerCount) || (fromLayer > 1 && toLayer == layerCount)))
+      throw std::invalid_argument("blind via must connect an outer layer to an inner layer");
+    if (kind == "buried" && (fromLayer == 1 || toLayer == layerCount))
+      throw std::invalid_argument("buried via endpoints must both be inner layers");
     Via via{.net = fieldString(item, "net"),
             .x = number(item.at("x"), "via.x"),
             .y = number(item.at("y"), "via.y"),
             .diameter = number(item.at("diameter"), "via.diameter"),
-            .drill = number(item.at("drill"), "via.drill")};
+            .drill = number(item.at("drill"), "via.drill"),
+            .fromLayer = fromLayer,
+            .toLayer = toLayer,
+            .kind = kind};
     if (via.diameter <= 0.0 || via.drill <= 0.0 || via.drill >= via.diameter)
       throw std::invalid_argument("via drill must be positive and smaller than via diameter");
     (void)gridValue(via.x, 6, "via.x");
@@ -252,6 +287,7 @@ Json multilayerFiles(const Json& board)
       }
     }
     for (const auto& via : vias) {
+      if (layer < via.fromLayer || layer > via.toLayer) continue;
       addAperture(apertures, via.diameter);
       if (plane != planes.end() && via.net != plane->net)
         addAperture(apertures, via.diameter + 2.0 * plane->clearance);
@@ -283,7 +319,7 @@ Json multilayerFiles(const Json& board)
                 pad.name + " plane clearance");
       }
       for (const auto& via : vias) {
-        if (via.net != plane->net)
+        if (layer >= via.fromLayer && layer <= via.toLayer && via.net != plane->net)
           flash(gerber, apertures, via.diameter + 2.0 * plane->clearance, via.x, via.y,
                 "via plane clearance");
       }
@@ -298,7 +334,9 @@ Json multilayerFiles(const Json& board)
       if (pad.drill > 0.0 || pad.layer == layer)
         flash(gerber, apertures, pad.diameter, pad.x, pad.y, pad.name);
     }
-    for (const auto& via : vias) flash(gerber, apertures, via.diameter, via.x, via.y, "via");
+    for (const auto& via : vias)
+      if (layer >= via.fromLayer && layer <= via.toLayer)
+        flash(gerber, apertures, via.diameter, via.x, via.y, "via");
     for (const auto& trace : traces) {
       if (trace.layer == layer) stroke(gerber, apertures, trace.width, trace.points, "trace");
     }
@@ -314,32 +352,42 @@ Json multilayerFiles(const Json& board)
           << xy(0.0, height, "outline") << "D01*\n"
           << xy(0.0, 0.0, "outline") << "D01*\nM02*\n";
 
-  std::map<double, int> drillTools;
-  for (const auto& pad : pads)
-    if (pad.drill > 0.0) drillTools.emplace(pad.drill, 0);
-  for (const auto& via : vias) drillTools.emplace(via.drill, 0);
-  int tool = 1;
-  for (auto& [diameter, id] : drillTools) {
-    (void)diameter;
-    id = tool++;
-  }
-  std::ostringstream drill;
-  drill << "M48\nMETRIC,TZ\n";
-  for (const auto& [diameter, id] : drillTools)
-    drill << 'T' << std::setw(2) << std::setfill('0') << id << "C"
+  const auto makeDrill = [](const std::vector<std::array<double, 4>>& hits) {
+    std::map<double, int> drillTools;
+    for (const auto& hit : hits) drillTools.emplace(hit[2], 0);
+    int tool = 1;
+    for (auto& [diameter, id] : drillTools) {
+      (void)diameter;
+      id = tool++;
+    }
+    std::ostringstream out;
+    out << "M48\nMETRIC,TZ\n";
+    for (const auto& [diameter, id] : drillTools)
+      out << 'T' << std::setw(2) << std::setfill('0') << id << "C"
           << fixedGrid(diameter, 4, "drill diameter") << "\n";
-  drill << "%\nG90\nG05\n";
-  for (const auto& pad : pads) {
-    if (pad.drill > 0.0)
-      drill << 'T' << std::setw(2) << std::setfill('0') << drillTools.at(pad.drill) << "\n"
-            << drillXY(pad.x, pad.y, pad.name + " drill") << "\n";
+    out << "%\nG90\nG05\n";
+    for (const auto& hit : hits)
+      out << 'T' << std::setw(2) << std::setfill('0') << drillTools.at(hit[2]) << "\n"
+          << drillXY(hit[0], hit[1], "drill hit") << "\n";
+    out << "M30\n";
+    return out.str();
+  };
+  std::vector<std::array<double, 4>> throughHits;
+  for (const auto& pad : pads)
+    if (pad.drill > 0.0) throughHits.push_back({pad.x, pad.y, pad.drill, 0.0});
+  std::map<std::pair<int, int>, std::vector<std::array<double, 4>>> spanHits;
+  for (const auto& via : vias) {
+    auto& target = via.kind == "through" ? throughHits : spanHits[{via.fromLayer, via.toLayer}];
+    target.push_back({via.x, via.y, via.drill, 0.0});
   }
-  for (const auto& via : vias)
-    drill << 'T' << std::setw(2) << std::setfill('0') << drillTools.at(via.drill) << "\n"
-          << drillXY(via.x, via.y, "via drill") << "\n";
-  drill << "M30\n";
-
-  return {{"copperLayers", copperLayers}, {"outline", outline.str()}, {"drill", drill.str()}};
+  Json drillLayers = Json::array();
+  for (const auto& [span, hits] : spanHits)
+    drillLayers.push_back(
+      {{"fromLayer", span.first}, {"toLayer", span.second}, {"data", makeDrill(hits)}});
+  return {{"copperLayers", copperLayers},
+          {"outline", outline.str()},
+          {"drill", makeDrill(throughHits)},
+          {"drillLayers", drillLayers}};
 }
 
 }  // namespace scadagent
