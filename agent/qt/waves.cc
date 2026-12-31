@@ -55,6 +55,8 @@ struct SignalData {
 
 struct WaveData {
   Json source;
+  bool dc = false;
+  double axisSign = 1;
   std::vector<double> times;
   std::vector<SignalData> channels;
   std::size_t revision = 0;
@@ -72,25 +74,30 @@ double finite(const Json& value, const std::string& field)
 
 WaveData parseWave(Json document)
 {
-  if (!document.is_object() || document.value("analysis", std::string()) != "tran" ||
+  if (!document.is_object() ||
+      (document.value("analysis", std::string()) != "tran" &&
+       !(document.at("analysis") == "dc" && document.value("sweepUnit", "") == "V")) ||
       !document.contains("samples") || !document.at("samples").is_array() ||
       document.at("samples").size() < 2 || document.at("samples").size() > 100'000)
-    throw std::invalid_argument("Expected transient waveform JSON with 2-100000 samples");
+    throw std::invalid_argument("Expected transient or DC voltage sweep JSON with 2-100000 samples");
 
   WaveData output;
   output.source = std::move(document);
   const auto& samples = output.source.at("samples");
+  output.dc = output.source.at("analysis") == "dc";
+  const auto *axis = output.dc ? "sweep" : "time";
+  // Keep the search coordinate increasing, including negative-going gate sweeps.
+  if (output.dc && samples[1].at(axis) < samples[0].at(axis)) output.axisSign = -1;
   output.times.reserve(samples.size());
   std::map<std::string, SignalData> channelMap;
   for (std::size_t i = 0; i < samples.size(); ++i) {
     const auto& sample = samples.at(i);
-    if (!sample.is_object() || !sample.contains("time") || !sample.contains("voltages") ||
+    if (!sample.is_object() || !sample.contains(axis) || !sample.contains("voltages") ||
         !sample.contains("currents") || !sample.at("voltages").is_object() ||
         !sample.at("currents").is_object())
-      throw std::invalid_argument("Each waveform sample needs time, voltages, and currents");
-    const double time = finite(sample.at("time"), "sample.time");
-    if (i > 0 && time <= output.times.back())
-      throw std::invalid_argument("Waveform sample times must increase strictly");
+      throw std::invalid_argument("Each waveform sample needs an axis value, voltages, and currents");
+    const double time = output.axisSign * finite(sample.at(axis), axis);
+    if (i > 0 && time <= output.times.back()) throw std::invalid_argument("Invalid waveform axis order");
     output.times.push_back(time);
     for (const auto& [key, value] : sample.at("voltages").items()) {
       const std::string signal = "V(" + key + ")";
@@ -235,7 +242,7 @@ protected:
     painter.drawRect(plot);
     if (!data_ || data_->times.size() < 2) {
       painter.setPen(ink);
-      painter.drawText(plot, Qt::AlignCenter, "Waiting for transient waveform data");
+      painter.drawText(plot, Qt::AlignCenter, "Waiting for waveform data");
       return;
     }
     const auto signal = std::ranges::find_if(
@@ -279,7 +286,8 @@ protected:
       const double x = plot.left() + ratio * plot.width();
       painter.drawLine(QPointF(x, plot.top()), QPointF(x, plot.bottom()));
       painter.setPen(ink);
-      painter.drawText(QRectF(x - 42, plot.bottom() + 7, 84, 20), Qt::AlignHCenter, formatTime(time));
+      painter.drawText(QRectF(x - 42, plot.bottom() + 7, 84, 20), Qt::AlignHCenter,
+                       data_->dc ? formatNumber(time * data_->axisSign) + " V" : formatTime(time));
       painter.setPen(QPen(gridColor, 1));
     }
 
@@ -324,7 +332,8 @@ protected:
     painter.drawText(QRectF(-plot.height() / 2, -12, plot.height(), 22), Qt::AlignCenter,
                      "Signal [" + signal->unit + "]");
     painter.restore();
-    painter.drawText(QRectF(plot.left(), height() - 25, plot.width(), 20), Qt::AlignCenter, "Time");
+    painter.drawText(QRectF(plot.left(), height() - 25, plot.width(), 20), Qt::AlignCenter,
+                     data_->dc ? "Source voltage" : "Time");
   }
 
   void mouseReleaseEvent(QMouseEvent *event) override
@@ -429,7 +438,7 @@ public:
     scaleRow->addWidget(new QLabel("Zoom", this));
     scaleRow->addWidget(zoom_, 1);
     scaleRow->addSpacing(8);
-    scaleRow->addWidget(new QLabel("Time window", this));
+    scaleRow->addWidget(new QLabel("View range", this));
     scaleRow->addWidget(scroll_, 1);
     controls->addLayout(sourceRow);
     controls->addLayout(scaleRow);
@@ -438,7 +447,7 @@ public:
     outer->addWidget(plot_, 1);
     status_ = new QLabel("Waiting for .openscad-scope.json", this);
     status_->setObjectName("waveStatus");
-    cursor_ = new QLabel("Time cursor · —", this);
+    cursor_ = new QLabel("Cursor · —", this);
     cursor_->setObjectName("waveCursor");
     status_->setTextFormat(Qt::PlainText);
     cursor_->setTextFormat(Qt::PlainText);
@@ -509,7 +518,7 @@ private:
     const auto status = std::filesystem::symlink_status(sourcePath_, error);
     if (error || !std::filesystem::is_regular_file(status)) {
       if (followsLive_)
-        status_->setText("Waiting for live transient · " + QString::fromStdWString(livePath_.wstring()));
+        status_->setText("Waiting for live waveform · " + QString::fromStdWString(livePath_.wstring()));
       return;
     }
     const auto stamp = std::filesystem::last_write_time(sourcePath_, error);
@@ -522,7 +531,7 @@ private:
     try {
       const Json shared = live::scope(root_, {{"action", "read"}});
       if (shared.is_null()) {
-        status_->setText("Waiting for live transient · " + QString::fromStdWString(livePath_.wstring()));
+        status_->setText("Waiting for live waveform · " + QString::fromStdWString(livePath_.wstring()));
         return;
       }
       if (!force && data_ && shared.at("revision") == data_->revision) return;
@@ -551,6 +560,10 @@ private:
   void acceptWave(WaveData parsed, bool live, const std::filesystem::path& path,
                   std::filesystem::file_time_type stamp)
   {
+    if (data_ && data_->dc != parsed.dc) {
+      zoom_->setValue(zoom_->minimum());
+      scroll_->setValue(scroll_->minimum());
+    }
     const auto& current = data_.emplace(std::move(parsed));
     lastWrite_ = stamp;
     populateSignals();
@@ -585,8 +598,11 @@ private:
       data_->channels, [&](const SignalData& item) { return item.key == data_->selected; });
     if (signal == data_->channels.end()) return;
     const auto index = std::min(data_->cursor, data_->times.size() - 1);
-    cursor_->setText("Cursor · " + formatTime(data_->times[index]) + " · " + signal->key + " = " +
-                     formatNumber(signal->values[index]) + " " + signal->unit);
+    cursor_->setText("Cursor · " +
+                     (data_->dc ? formatNumber(data_->times[index] * data_->axisSign) + " V"
+                                : formatTime(data_->times[index])) +
+                     " · " + signal->key + " = " + formatNumber(signal->values[index]) + " " +
+                     signal->unit);
   }
 
   void publishSelection()

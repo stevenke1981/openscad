@@ -1,0 +1,6 @@
+{
+  "action": "select",
+  "corner": "tt",
+  "model": "nmos_core",
+  "card": ".param gate_oxide=2.4n\n.lib tt\n.param core_u0=600 core_vth=0.42\n.model nmos_core nmos (level=54 version=4.8.2 vth0={core_vth} u0={core_u0}\n+ tox={gate_oxide} k1=0.5 phi=0.7 ua=1e-9)\n.model pmos_core pmos level=54 version=4.8.2 vth0=-0.48 u0=250 tox=2.6n\n.endl tt\n.lib ss\n.param core_u0=400 core_vth=0.58 gate_oxide=3n\n.model nmos_core nmos level=54 version=4.8.2 vth0={core_vth} u0={core_u0} tox={gate_oxide}\n.endl ss\n"
+}

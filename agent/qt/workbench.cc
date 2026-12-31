@@ -8,7 +8,6 @@
 #include "agent.h"
 #include "live/live.h"
 #include "studio/studio.h"
-#include "agent.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -54,6 +53,13 @@ QString toolTitle(const QString& tool)
   if (tool == "dense") return "Dense routing";
   if (tool == "bsim") return "BSIM transistor";
   if (tool == "copper") return "3D copper check";
+  if (tool == "maxwell") return "Waveguide / TEM dispersion";
+  if (tool == "compact") return "Compact BSIM circuit";
+  if (tool == "pdk") return "PDK model selection";
+  if (tool == "hdi") return "HDI project route";
+  if (tool == "escape") return "BGA escape routing";
+  if (tool == "zones") return "Copper zones / thermal relief";
+  if (tool == "stackup") return "Material stackup / STEP";
   if (tool == "pairroute") return "Differential pair route";
   if (tool == "meander") return "Length tune";
   if (tool == "impedance") return "Controlled impedance";
@@ -66,7 +72,8 @@ QString toolTitle(const QString& tool)
 bool usesProject(const QString& tool)
 {
   return tool == "pairroute" || tool == "vias" || tool == "delay" || tool == "dense" ||
-         tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly";
+         tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly" ||
+         tool == "hdi" || tool == "stackup" || tool == "zones";
 }
 
 std::filesystem::path localPath(const QString& value);
@@ -96,7 +103,8 @@ QString summarize(const Json& result)
     return object.is_object() && object.contains(key) ? value(object.at(key)) : QStringLiteral("—");
   };
   QStringList lines;
-  for (const auto *key : {"violations", "conflicts", "clearanceConflicts", "housingConflicts"}) {
+  for (const auto *key :
+       {"violations", "conflicts", "clearanceConflicts", "housingConflicts", "interferences"}) {
     if (!result.contains(key) || result.at(key).empty()) continue;
     const auto& list = result.at(key);
     const auto& issue = list.front();
@@ -122,6 +130,10 @@ QString summarize(const Json& result)
   }
   if (result.contains("metadata") && result.at("metadata").is_object()) {
     const auto& m = result.at("metadata");
+    if (m.value("hdi", false))
+      lines << QString("Fanout %1 · %2 routed tracks · %3 new vias")
+                 .arg(metric(m, "escapeViaCount"), metric(m, "routingTraceCount"),
+                      metric(m, "routingViaCount"));
     if (m.contains("attemptCount"))
       lines << QString("%1 attempts    %2 tracks    %3 vias")
                  .arg(metric(m, "attemptCount"), metric(m, "traceCount"), metric(m, "viaCount"));
@@ -174,7 +186,7 @@ QString summarize(const Json& result)
                       metric(convergence, "residual"), metric(convergence, "tolerance"));
     }
   }
-  if (result.contains("model") && result.at("model").is_object()) {
+  if (!result.contains("corner") && result.contains("model") && result.at("model").is_object()) {
     const auto& model = result.at("model");
     lines << QString("BSIM %1 · level %2 · %3")
                .arg(QString::fromStdString(model.value("type", std::string("model"))),
@@ -185,6 +197,47 @@ QString summarize(const Json& result)
     if (result.contains("samples"))
       lines << QString("%1 VGS samples · Id = −i(VDS)").arg(result.at("samples").size());
   }
+  if (result.contains("corner") && result.at("corner").is_string() && result.contains("model") &&
+      result.at("model").is_object())
+    lines << QString("PDK %1 · %2 %3 · level %4")
+               .arg(QString::fromStdString(result.at("corner").get<std::string>()),
+                    QString::fromStdString(result.at("model").value("type", std::string("MOS"))),
+                    QString::fromStdString(result.at("model").value("name", std::string{})),
+                    QString::number(result.at("model").value("level", 0)));
+  if (result.contains("corner") && result.contains("unsupportedNativeParameters"))
+    lines << (result.at("unsupportedNativeParameters").empty() ? "Supported by reduced DC model"
+                                                               : "Unsupported DC parameters · see JSON");
+  if (result.contains("modelScope")) lines << "Reduced BSIM3 channel · DC only";
+  if (result.contains("residuals") && result.at("residuals").is_object())
+    lines << QString("KCL %1 · KVL %2 · %3 iterations")
+               .arg(metric(result.at("residuals"), "maxKcl"), metric(result.at("residuals"), "maxKvl"),
+                    result.contains("iterations") && result.at("iterations").is_object()
+                      ? metric(result.at("iterations"), "total")
+                    : result.contains("iterations") && result.at("iterations").is_number()
+                      ? QString::number(result.at("iterations").get<int>())
+                      : QStringLiteral("—"));
+  if (result.contains("mode") && result.contains("samples") && result.contains("summary") &&
+      result.at("summary").is_object()) {
+    const auto& m = result.at("summary");
+    lines << QString("Cutoff %1 Hz · length %2 mm · ε∞ %3")
+               .arg(metric(m, "cutoffHz"), metric(m, "lengthMm"),
+                    QString::number(m.value("erInf", 0.0), 'g', 6));
+  }
+  if (result.contains("summary") && result.at("summary").contains("escapedPins")) {
+    const auto& m = result.at("summary");
+    lines << QString("%1 escaped pins · %2 blind vias to L%3")
+               .arg(metric(m, "escapedPins"), metric(m, "vias"), metric(m, "targetLayer"));
+  }
+  if (result.contains("areaMm2"))
+    lines << QString("Zone area %1 mm² · %2 islands · %3 thermal reliefs · %4 removed")
+               .arg(metric(result, "areaMm2"), metric(result, "islandCount"),
+                    metric(result, "thermalCount"), metric(result, "removedCount"));
+  if (result.contains("layers") && result.at("layers").is_array() && result.contains("boardThicknessMm"))
+    lines << QString("%1 layers · %2 copper · %3 mm · %4 packages")
+               .arg(result.value("layerCount", static_cast<int>(result.at("layers").size())))
+               .arg(result.value("copperLayerCount", 0))
+               .arg(metric(result, "boardThicknessMm"))
+               .arg(result.value("componentCount", 0));
   if (result.contains("conductorsByLayer")) {
     lines << QString("%1 tracks    %2 vias    %3 holes")
                .arg(metric(result, "traceCount"), metric(result, "viaCount"),
@@ -253,17 +306,26 @@ private:
     outer->setContentsMargins(12, 10, 12, 10);
     outer->setSpacing(8);
     auto *top = new QHBoxLayout;
-    auto *toolLabel = new QLabel("Engineering tool", this);
+    const auto heading = [this](const QString& title) {
+      auto *text = new QLabel(title, this);
+      QFont face = font();
+      face.setBold(true);
+      text->setFont(face);
+      return text;
+    };
+    auto *toolLabel = heading("Tool");
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
-    for (const auto *name : {"pairroute", "vias", "delay", "field", "dense", "bsim", "copper", "meander",
-                             "impedance", "reroute", "subckt", "assembly"})
+    for (const auto *name :
+         {"pairroute", "vias", "delay", "field", "dense", "bsim", "copper", "maxwell", "compact", "pdk",
+          "hdi", "escape", "zones", "stackup", "meander", "impedance", "reroute", "subckt", "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
-    liveProject_ = new QCheckBox("Use current live project", this);
+    liveProject_ = new QCheckBox("Use live project", this);
     liveProject_->setObjectName("useLiveProject");
     liveProject_->setToolTip("Inject the current project and revision for project-aware tools.");
-    loadButton_ = new QPushButton("Load JSON / SPICE", this);
+    loadButton_ = new QPushButton("Load input…", this);
+    loadButton_->setToolTip("Load JSON, SPICE, PDK library or STEP housing");
     loadButton_->setObjectName("loadEngineeringFile");
     top->addWidget(toolLabel);
     top->addWidget(tool_);
@@ -275,11 +337,13 @@ private:
     auto *body = new QHBoxLayout;
     body->setSpacing(10);
     auto *inputColumn = new QVBoxLayout;
-    auto *inputLabel = new QLabel("Editable tool arguments · JSON", this);
+    auto *inputLabel = heading("Input · JSON");
     inputLabel->setObjectName("engineeringInputLabel");
     input_ = new QPlainTextEdit(this);
     input_->setObjectName("engineeringInput");
-    input_->setLineWrapMode(QPlainTextEdit::NoWrap);
+    input_->setLineWrapMode(QPlainTextEdit::WidgetWidth);
+    input_->setTabChangesFocus(true);
+    inputLabel->setBuddy(input_);
     input_->setFont(QFont("Consolas", 10));
     input_->setMinimumWidth(300);
     inputColumn->addWidget(inputLabel);
@@ -287,6 +351,10 @@ private:
     auto *actionRow = new QHBoxLayout;
     runButton_ = new QPushButton("Run preview", this);
     runButton_->setObjectName("runEngineering");
+    runButton_->setStyleSheet(
+      "QPushButton:enabled { background: #006b69; color: white; padding: 4px 10px; border: 2px solid "
+      "#006b69; border-radius: 3px; font-weight: bold; } QPushButton:focus { border-color: #eda635; } "
+      "QPushButton:hover { background: #005755; }");
     applyButton_ = new QPushButton("Apply reviewed", this);
     applyButton_->setObjectName("applyEngineering");
     applyButton_->setEnabled(false);
@@ -296,17 +364,17 @@ private:
     body->addLayout(inputColumn, 1);
 
     auto *resultColumn = new QVBoxLayout;
-    resultColumn->addWidget(new QLabel("Result summary", this));
+    resultColumn->addWidget(heading("Results"));
     summary_ = new QLabel("Choose a tool and review its example input.", this);
     summary_->setObjectName("engineeringSummary");
     summary_->setWordWrap(true);
     summary_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
     summary_->setTextFormat(Qt::PlainText);
-    summary_->setMinimumHeight(54);
+    summary_->setMinimumHeight(44);
     resultColumn->addWidget(summary_);
     views_ = new QTabWidget(this);
     plot_ = new EngineeringPlot(views_);
-    views_->addTab(plot_, "Geometry");
+    views_->addTab(plot_, "Preview");
     output_ = new QPlainTextEdit(this);
     output_->setObjectName("engineeringOutput");
     output_->setReadOnly(true);
@@ -331,6 +399,7 @@ private:
     status_->setObjectName("engineeringStatus");
     status_->setTextFormat(Qt::PlainText);
     status_->setWordWrap(true);
+    status_->setMargin(2);
     outer->addWidget(status_);
 
     poll_ = new QTimer(this);
@@ -349,7 +418,7 @@ private:
     connect(runButton_, &QPushButton::clicked, this, [this] { runTool(); });
     connect(applyButton_, &QPushButton::clicked, this, [this] { applyPreview(); });
     connect(publishButton_, &QPushButton::clicked, this, [this] { publishWaveform(); });
-    connect(exportButton_, &QPushButton::clicked, this, [this] { exportStep(); });
+    connect(exportButton_, &QPushButton::clicked, this, [this] { exportArtifact(); });
   }
 
   QString tool() const { return tool_->currentData().toString(); }
@@ -363,7 +432,7 @@ private:
       const Json args = studio::engineeringExample(tool().toStdString());
       const QSignalBlocker blocker(input_);
       input_->setPlainText(QString::fromStdString(args.dump(2)));
-      status_->setText("Loaded " + toolTitle(tool()) + " example. Live project injection is optional.");
+      status_->setText("Loaded " + toolTitle(tool()) + " example. Edit the input or run a preview.");
       clearResult();
     } catch (const std::exception& error) {
       input_->clear();
@@ -377,6 +446,14 @@ private:
     QPalette colors = status_->palette();
     colors.setColor(QPalette::WindowText, palette().color(QPalette::WindowText));
     status_->setPalette(colors);
+    const auto name = tool();
+    const bool artifact = name == "zones" || name == "stackup" || name == "assembly" || name == "copper";
+    const bool waveform = name == "compact" || name == "subckt";
+    liveProject_->setVisible(usesProject(name));
+    applyButton_->setVisible(usesProject(name) && !artifact);
+    exportButton_->setText(name == "zones" ? "Export Gerber…" : "Export STEP…");
+    exportButton_->setVisible(artifact);
+    publishButton_->setVisible(waveform);
     result_.reset();
     resultFromLive_ = false;
     output_->clear();
@@ -403,7 +480,8 @@ private:
     dialog.setObjectName("engineeringFileDialog");
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setNameFilter(
-      "Engineering inputs (*.json *.cir *.sp *.net *.lib *.mod *.sub *.spice);;All files (*)");
+      "Engineering inputs (*.json *.cir *.sp *.net *.lib *.mod *.sub *.spice *.step *.stp);;All files "
+      "(*)");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().empty()) return;
     const auto path = localPath(dialog.selectedFiles().front());
@@ -419,13 +497,25 @@ private:
         input_->setPlainText(QString::fromStdString(parsed.dump(2)));
       } else {
         const QString extension = QFileInfo(QString::fromStdWString(path.wstring())).suffix().toLower();
-        const bool modelCard = extension == "lib" || extension == "mod";
-        const QString inputTool = modelCard ? QStringLiteral("bsim") : QStringLiteral("subckt");
+        const bool pdkCard = extension == "lib" && tool() == "pdk";
+        const bool modelCard = (extension == "lib" || extension == "mod") && !pdkCard;
+        const bool stepModel = extension == "step" || extension == "stp";
+        const QString inputTool = pdkCard     ? QStringLiteral("pdk")
+                                  : modelCard ? QStringLiteral("bsim")
+                                  : stepModel ? QStringLiteral("stackup")
+                                              : QStringLiteral("subckt");
         const auto index = tool_->findData(inputTool);
         if (index >= 0) tool_->setCurrentIndex(index);
-        const Json payload = modelCard
-                               ? Json{{"action", "inspect"}, {"model", {{"card", std::move(contents)}}}}
-                               : Json{{"action", "inspect"}, {"text", std::move(contents)}};
+        Json payload;
+        if (modelCard) payload = Json{{"action", "inspect"}, {"model", {{"card", std::move(contents)}}}};
+        else if (pdkCard) {
+          payload = studio::engineeringExample("pdk");
+          payload["card"] = std::move(contents);
+        } else if (stepModel) {
+          payload = studio::engineeringExample("stackup");
+          payload["action"] = "step";
+          payload["housingStep"] = std::move(contents);
+        } else payload = Json{{"action", "inspect"}, {"text", std::move(contents)}};
         input_->setPlainText(QString::fromStdString(payload.dump(2)));
       }
       status_->setText("Loaded " + QString::fromStdWString(path.filename().wstring()));
@@ -446,7 +536,7 @@ private:
       Json request{{"tool", dispatchName.toStdString()}, {"arguments", args}};
       bool fromLive = false;
       liveRevision_ = 0;
-      if (name == "subckt" && args.value("action", "") == "simulate") {
+      if (name == "compact" || (name == "subckt" && args.value("action", "") == "simulate")) {
         const auto prior = live::scope(root_, {{"action", "read"}});
         scopeRevision_ = prior.is_null() ? 0 : prior.at("revision").get<std::size_t>();
       }
@@ -455,11 +545,14 @@ private:
         if (!liveState.contains("project") || !liveState.contains("revision"))
           throw std::invalid_argument("No live project is available");
         args["project"] = liveState.at("project");
-        if (name != "assembly" && name != "copper") args["expectedRevision"] = liveState.at("revision");
+        if (name == "zones") args.erase("board");
+        if (name == "zones" || name == "stackup" || name == "hdi") args.erase("path");
+        if (name != "assembly" && name != "copper" && name != "stackup" && name != "zones")
+          args["expectedRevision"] = liveState.at("revision");
         request["arguments"] = args;
         liveRevision_ = liveState.at("revision").get<std::size_t>();
         liveProjectId_ = liveState.at("project").at("id").get<std::string>();
-        fromLive = name != "assembly" && name != "copper";
+        fromLive = name != "assembly" && name != "copper" && name != "stackup" && name != "zones";
       }
       clearResult();
       resultFromLive_ = fromLive;
@@ -478,6 +571,13 @@ private:
             throw std::runtime_error("BSIM measurement needs ngspice_con or ngspice. Set NGSPICE_BIN.");
           Session session(root, {}, simulator);
           return session.call("bsim", request.at("arguments"));
+        }
+        if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
+            name == "hdi" || name == "maxwell" || name == "escape") {
+          if (request.at("arguments").contains("output"))
+            throw std::invalid_argument("Use the export button for file output");
+          Session session(root, {}, {});
+          return session.call(name.toStdString(), request.at("arguments"));
         }
         return studio::dispatch(request);
       });
@@ -509,11 +609,15 @@ private:
       input_->setEnabled(true);
       if (!result_->is_object()) throw std::invalid_argument("Tool returned a non-object result");
       summary_->setText(summarize(*result_));
+      views_->setTabText(0, tool() == "pdk"                ? "Parameters"
+                            : tool() == "stackup"          ? "Layers"
+                            : result_->contains("samples") ? "Plot"
+                                                           : "Layout");
       const bool plotted = plot_->showResult(*result_);
       views_->setTabVisible(0, plotted);
       views_->setCurrentIndex(plotted ? 0 : 1);
       Json display = *result_;
-      for (const auto *key : {"step", "text"})
+      for (const auto *key : {"step", "text", "gerber"})
         if (display.contains(key) && display.at(key).is_string() &&
             (std::string_view(key) == "step" || result_->contains("valid")))
           display[key] = "[omitted from detail view; available through validated export]";
@@ -522,16 +626,22 @@ private:
       const bool hasChanges = result_->contains("changes") && result_->at("changes").is_array() &&
                               !result_->at("changes").empty();
       applyButton_->setEnabled(valid && hasChanges && resultFromLive_);
-      publishButton_->setEnabled(result_->contains("analysis") && result_->at("analysis") == "tran" &&
-                                 result_->contains("samples") && result_->at("samples").is_array() &&
-                                 !result_->at("samples").empty());
-      exportButton_->setEnabled(valid &&
-                                ((result_->contains("step") && result_->at("step").is_string()) ||
-                                 (result_->contains("text") && result_->at("text").is_string())));
+      publishButton_->setEnabled(
+        result_->contains("analysis") &&
+        (result_->at("analysis") == "tran" || result_->value("sweepUnit", "") == "V") &&
+        result_->contains("samples") && result_->at("samples").is_array() &&
+        result_->at("samples").size() >= 2);
+      const bool hasStep = valid && ((result_->contains("step") && result_->at("step").is_string()) ||
+                                     (result_->contains("text") && result_->at("text").is_string()));
+      const bool hasGerber = valid && result_->contains("gerber") && result_->at("gerber").is_string();
+      exportButton_->setText(tool() == "zones" ? "Export Gerber…" : "Export STEP…");
+      exportButton_->setEnabled(hasStep || hasGerber);
       const bool hasValidity = result_->contains("valid") && result_->at("valid").is_boolean();
       status_->setText(applyButton_->isEnabled()
                          ? "Valid preview · review the change summary before Apply."
-                       : valid       ? "Tool completed · no live project changes to apply."
+                       : hasGerber   ? "Copper layer ready. Review the retained regions before export."
+                       : hasStep     ? "STEP readback passed. Save the checked assembly to a new file."
+                       : valid       ? "Preview ready. The project is unchanged."
                        : hasValidity ? "Review tool findings before exporting or publishing."
                                      : "Tool completed. Review the result details.");
     } catch (const std::exception& error) {
@@ -543,7 +653,7 @@ private:
       input_->setEnabled(true);
       result_.reset();
       resultFromLive_ = false;
-      setError(QString::fromUtf8(error.what()));
+      setError(toolTitle(tool()) + " · " + QString::fromUtf8(error.what()));
     }
   }
 
@@ -600,22 +710,24 @@ private:
     }
   }
 
-  void exportStep()
+  void exportArtifact()
   {
     if (!result_) return;
     if (!result_->contains("valid") || result_->at("valid") != true) return;
     const Json *step = nullptr;
-    if (result_->contains("step") && result_->at("step").is_string()) step = &result_->at("step");
+    const bool gerber = result_->contains("gerber") && result_->at("gerber").is_string();
+    if (gerber) step = &result_->at("gerber");
+    else if (result_->contains("step") && result_->at("step").is_string()) step = &result_->at("step");
     else if (result_->contains("text") && result_->at("text").is_string() &&
              result_->contains("valid") && result_->at("valid") == true)
       step = &result_->at("text");
     if (!step) return;
-    QFileDialog dialog(this, "Export STEP model");
+    QFileDialog dialog(this, gerber ? "Export Gerber copper layer" : "Export STEP model");
     dialog.setObjectName("workbenchStepDialog");
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilter("STEP models (*.step *.stp)");
-    dialog.setDefaultSuffix("step");
+    dialog.setNameFilter(gerber ? "Gerber copper layers (*.gbr *.ger)" : "STEP models (*.step *.stp)");
+    dialog.setDefaultSuffix(gerber ? "gbr" : "step");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     dialog.setOption(QFileDialog::DontConfirmOverwrite);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().empty()) return;
@@ -629,15 +741,17 @@ private:
           static_cast<qint64>(bytes.size())) {
         file.close();
         QFile::remove(file.fileName());
-        throw std::runtime_error("STEP export could not write the complete model.");
+        throw std::runtime_error("Output export could not write the complete artifact.");
       }
       if (!file.flush()) {
         file.close();
         QFile::remove(file.fileName());
-        throw std::runtime_error("STEP export could not flush the complete model");
+        throw std::runtime_error("Output export could not flush the complete artifact");
       }
       file.close();
-      status_->setText("Exported STEP · " + QString::fromStdWString(path.filename().wstring()));
+      status_->setText(
+        QString("Exported %1 · %2")
+          .arg(gerber ? "Gerber" : "STEP", QString::fromStdWString(path.filename().wstring())));
     } catch (const std::exception& error) {
       setError(QString::fromUtf8(error.what()));
     }

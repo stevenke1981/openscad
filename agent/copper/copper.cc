@@ -1,3 +1,4 @@
+#include "artwork.h"
 #include "copper.h"
 
 #include "../eda/project.h"
@@ -285,6 +286,11 @@ TopoDS_Shape shell(const Json& housing, double boardWidth, double boardHeight)
 }  // namespace
 
 Json copper(const Json& args)
+{
+  return copper_detail::build(args, nullptr);
+}
+
+Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
 {
   if (!args.is_object()) throw std::invalid_argument("copper args must be an object");
   const std::string action = args.value("action", "inspect");
@@ -597,6 +603,9 @@ Json copper(const Json& args)
       shape = cut.Shape();
     }
     conductors.emplace(key, shape);
+    if (artwork)
+      artwork->foils.push_back(
+        {.layer = key.first, .bottom = center - copperThickness / 2, .shape = shape});
     GProp_GProps props;
     BRepGProp::VolumeProperties(shape, props);
     copperByLayer.push_back(

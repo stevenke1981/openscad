@@ -24,18 +24,27 @@ Json updateScope(const Json& previous, const Json& args)
     throw std::invalid_argument("Stale scope revision. Read openscad://scope before editing");
   const bool replace = args.at("action") == "publish";
   if (!replace && (args.at("action") != "select" || previous.is_null() || args.contains("result")))
-    throw std::invalid_argument("Publish a transient result before selecting a cursor");
+    throw std::invalid_argument("Publish a waveform before selecting a cursor");
   const auto& source = replace ? args.at("result") : previous;
   const auto& samples = source.at("samples");
-  if (source.at("analysis") != "tran" || !samples.is_array() || samples.size() < 2)
-    throw std::invalid_argument("Scope needs at least two transient samples");
-  Json state{{"analysis", "tran"}, {"samples", samples}, {"revision", revision + 1}};
+  const bool dc = source.at("analysis") == "dc";
+  if ((!dc && source.at("analysis") != "tran") || !samples.is_array() || samples.size() < 2)
+    throw std::invalid_argument("Scope needs at least two transient or voltage sweep samples");
+  const auto *axis = dc ? "sweep" : "time";
+  Json state{{"analysis", source.at("analysis")}, {"samples", samples}, {"revision", revision + 1}};
+  if (dc) {
+    if (source.value("sweepUnit", "") != "V")
+      throw std::invalid_argument("DC scope requires sweepUnit V");
+    state["sweepUnit"] = "V";
+  }
+  const bool descending = dc && samples[1].at(axis) < samples[0].at(axis);
   const auto index = args.contains("index") ? natural(args.at("index")) : 0;
   if (index >= samples.size()) throw std::invalid_argument("Cursor index outside sample range");
   double last = -std::numeric_limits<double>::infinity();
   for (const auto& sample : samples) {
-    const auto t = sample.at("time").get<double>();
-    if (!std::isfinite(t) || t <= last) throw std::invalid_argument("Expected increasing finite times");
+    const auto t = sample.at(axis).get<double>() * (descending ? -1 : 1);
+    if (!std::isfinite(t) || t <= last)
+      throw std::invalid_argument("Expected finite strictly monotonic samples");
     last = t;
     for (const auto *group : {"voltages", "currents"}) {
       const auto& fields = sample.at(group);
@@ -56,7 +65,7 @@ Json updateScope(const Json& previous, const Json& args)
   state["index"] = index;
   state["signal"] = signal;
   state["cursor"] = {
-    {"time", row.at("time")},
+    {axis, row.at(axis)},
     {"value",
      row.at(signal[0] == 'V' ? "voltages" : "currents").at(signal.substr(2, signal.size() - 3))},
     {"unit", signal[0] == 'V' ? "V" : "A"}};

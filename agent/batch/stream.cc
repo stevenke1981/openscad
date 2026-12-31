@@ -7,7 +7,7 @@
 #include <stdexcept>
 #include <string>
 namespace scadagent {
-int streamBatches(std::istream& in, std::ostream& out, Session& session)
+int streamBatches(std::istream const& in, std::ostream& out, Session& session)
 {
   // One bounded line and one response at a time. Discard an oversized frame
   // through its delimiter so that the next request stays synchronized.
@@ -17,13 +17,15 @@ int streamBatches(std::istream& in, std::ostream& out, Session& session)
   for (;;) {
     line.clear();
     bool oversized = false;
-    char ch = 0;
-    while (in.get(ch) && ch != '\n') {
-      if (line.size() < limit) line.push_back(ch);
+    const auto end = std::char_traits<char>::eof();
+    auto *buffer = in.rdbuf();
+    int ch = 0;
+    while ((ch = buffer->sbumpc()) != end && ch != '\n') {
+      if (line.size() < limit) line.push_back(static_cast<char>(ch));
       else oversized = true;
     }
     if (in.bad()) return 1;
-    if (in.eof() && line.empty()) break;
+    if (ch == end && line.empty()) break;
     Json frame{{"sequence", ++sequence}};
     try {
       if (oversized) throw std::invalid_argument("Frame exceeds 1 MiB");
@@ -37,7 +39,7 @@ int streamBatches(std::istream& in, std::ostream& out, Session& session)
     }
     out << frame.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n' << std::flush;
     if (!out) return 1;
-    if (in.eof()) break;
+    if (ch == end) break;
   }
   return 0;
 }

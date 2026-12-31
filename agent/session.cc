@@ -1,3 +1,4 @@
+#include "batch/project_input.h"
 #include "live/live.h"
 #include "batch/batch.h"
 #include "command_schema.h"
@@ -121,6 +122,18 @@ Json Session::state() const
   return {{"revision", revision}, {"lastFile", lastFile}};
 }
 
+std::string projectBytes(const Session& session, const Json& path)
+{
+  return readSource(session.workspace() / filename(path, ".json"));
+}
+Json parseProject(const std::string& bytes)
+{
+  return Json::parse(bytes, [](int depth, Json::parse_event_t, Json&) {
+    if (depth > 64) throw std::invalid_argument("Project nesting exceeds 64 levels");
+    return true;
+  });
+}
+
 Json Session::call(const std::string& name, const Json& args)
 {
   if (!args.is_object()) throw std::invalid_argument("Expected a JSON object");
@@ -151,6 +164,13 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent boardroute --input board.json",
               "openscad-agent pairroute --input pairroute.json",
               "openscad-agent pairroute --input vias.json",
+              "openscad-agent maxwell --input maxwell.json",
+              "openscad-agent compact --input compact.json",
+              "openscad-agent pdk --input pdk.json",
+              "openscad-agent hdi --input hdi.json",
+              "openscad-agent escape --input escape.json",
+              "openscad-agent zones --input zones.json",
+              "openscad-agent stackup --input stackup.json",
               "openscad-agent delay --input delay.json",
               "openscad-agent field --input field.json",
               "openscad-agent dense --input dense.json",
@@ -412,14 +432,27 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "dense" || name == "copper" || name == "field" || name == "delay" || name == "pairroute" ||
-      name == "meander" || name == "impedance" || name == "reroute" || name == "subckt" ||
-      name == "assembly" || name == "boardroute" || name == "diffpair" || name == "precision" ||
-      name == "device" || name == "transient" || name == "shove" || name == "layerchange" ||
-      name == "autoroute" || name == "eda" || name == "studio" || name == "editor" ||
-      name == "routing" || name == "catalog" || name == "mechanical" || name == "nonlinear") {
+  if (name == "maxwell" || name == "compact" || name == "pdk" || name == "hdi" || name == "escape" ||
+      name == "zones" || name == "stackup" || name == "dense" || name == "copper" || name == "field" ||
+      name == "delay" || name == "pairroute" || name == "meander" || name == "impedance" ||
+      name == "reroute" || name == "subckt" || name == "assembly" || name == "boardroute" ||
+      name == "diffpair" || name == "precision" || name == "device" || name == "transient" ||
+      name == "shove" || name == "layerchange" || name == "autoroute" || name == "eda" ||
+      name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
+      name == "mechanical" || name == "nonlinear") {
     auto request = args;
     request.erase("output");
+    if (name == "pdk" && request.contains("path")) {
+      if (request.contains("card")) throw std::invalid_argument("Choose inline PDK card or path");
+      request["card"] = readSource(root / filename(request.at("path"), ".lib"));
+      request.erase("path");
+    }
+    if (name == "stackup" && request.contains("housingPath")) {
+      if (request.contains("housingStep"))
+        throw std::invalid_argument("Choose housingStep or housingPath");
+      request["housingStep"] = readSource(root / filename(request.at("housingPath"), ".step"));
+      request.erase("housingPath");
+    }
     if (name == "subckt" && request.contains("path")) {
       if (request.contains("text")) throw std::invalid_argument("Choose path or inline SPICE text");
       const auto ext = fs::path(request.at("path").get<std::string>()).extension().string();
@@ -430,12 +463,8 @@ Json Session::call(const std::string& name, const Json& args)
     }
     if (request.contains("path")) {
       if (request.contains("project")) throw std::invalid_argument("Choose path or inline project");
-      const auto bytes = readSource(root / filename(request.at("path"), ".json"));
+      request["project"] = parseProject(projectBytes(*this, request.at("path")));
       request.erase("path");
-      request["project"] = Json::parse(bytes, [](int depth, Json::parse_event_t, Json&) {
-        if (depth > 64) throw std::invalid_argument("Project nesting exceeds 64 levels");
-        return true;
-      });
     }
     if (name != "eda") {
       if (request.contains("libraryPath")) {
@@ -450,13 +479,20 @@ Json Session::call(const std::string& name, const Json& args)
       }
       auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
       if (!args.contains("output")) return result;
-      if (name == "mechanical" || name == "precision" || name == "assembly" || name == "copper") {
+      if (name == "zones") {
+        if (!result.value("valid", false) || !result.contains("gerber"))
+          throw std::invalid_argument("No valid copper layer to export");
+        return document(std::move(result), "gerber", ".gbr");
+      }
+      if (name == "stackup" || name == "mechanical" || name == "precision" || name == "assembly" ||
+          name == "copper") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
       if (name == "nonlinear" || name == "transient" || name == "device" || name == "subckt" ||
-          name == "impedance" || name == "field") {
+          name == "impedance" || name == "field" || name == "compact" || name == "maxwell" ||
+          name == "pdk" || name == "escape") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

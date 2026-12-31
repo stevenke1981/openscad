@@ -36,6 +36,7 @@ struct PadRef {
   P at;
   int layer;
   bool through;
+  bool fanout = false;
 };
 struct Plane {
   std::string net;
@@ -460,7 +461,7 @@ Json boardroute(const Json& args)
   need(args.is_object(), "boardroute request must be an object");
   const std::set<std::string> allowed{"action",  "project", "expectedRevision", "grid",
                                       "width",   "layers",  "diameter",         "drill",
-                                      "viaCost", "nets",    "searchBudget"};
+                                      "viaCost", "nets",    "searchBudget",     "fanouts"};
   for (const auto& [k, v] : args.items()) {
     (void)v;
     need(allowed.contains(k), "unexpected boardroute field: " + k);
@@ -560,18 +561,51 @@ Json boardroute(const Json& args)
                       .radius = r,
                       .segments = std::move(segs)});
   }
+  std::map<std::string, std::vector<std::size_t>> viaShapes;
   for (const auto& v : viaJson) {
     const auto net = str(v.at("net"), "via.net"), id = str(v.at("id"), "via.id");
     const P p{num(v.at("x"), "via.x"), num(v.at("y"), "via.y")};
     const double r = num(v.at("diameter"), "via.diameter") / 2;
     const int last = v.value("toLayer", layerCount);
-    for (int l = v.value("fromLayer", 1); l <= last; ++l)
+    for (int l = v.value("fromLayer", 1); l <= last; ++l) {
+      viaShapes[id].push_back(shapes.size());
       shapes.push_back({.net = net,
                         .label = "via:" + id,
                         .barrel = "via:" + id,
                         .layer = l,
                         .radius = r,
                         .segments = {{.a = p, .b = p}}});
+    }
+  }
+  if (args.contains("fanouts")) {
+    need(args.at("fanouts").is_array() && args.at("fanouts").size() <= 512,
+         "fanouts must be an array with at most 512 entries");
+    std::set<std::string> names;
+    for (const auto& fanout : args.at("fanouts")) {
+      need(fanout.is_object() && fanout.contains("name") && fanout.contains("net") &&
+             fanout.contains("x") && fanout.contains("y") && fanout.contains("layer"),
+           "fanout requires name, net, x, y, and layer");
+      const auto name = str(fanout.at("name"), "fanout.name");
+      const auto net = str(fanout.at("net"), "fanout.net");
+      need(names.insert(name).second, "duplicate fanout name: " + name);
+      const P at{num(fanout.at("x"), "fanout.x"), num(fanout.at("y"), "fanout.y")};
+      need(fanout.at("layer").is_number_integer(), "fanout.layer must be an integer");
+      const int layer = fanout.at("layer").get<int>();
+      need(layer >= 1 && layer <= layerCount, "fanout.layer is outside the board stack");
+      std::vector<std::size_t> linked;
+      for (const auto& via : viaJson) {
+        if (via.at("net") != net || std::abs(via.at("x").get<double>() - at[0]) > 1e-9 ||
+            std::abs(via.at("y").get<double>() - at[1]) > 1e-9)
+          continue;
+        if (layer < via.value("fromLayer", 1) || layer > via.value("toLayer", layerCount)) continue;
+        linked = viaShapes.at(via.at("id").get<std::string>());
+        break;
+      }
+      need(!linked.empty(), "fanout does not match a via on the requested layer: " + name);
+      padShape[name] = linked;
+      pads.push_back(
+        {.name = name, .net = net, .at = at, .layer = layer, .through = false, .fanout = true});
+    }
   }
   std::vector<Plane> planes;
   for (const auto& p : planeJson)
@@ -634,6 +668,7 @@ Json boardroute(const Json& args)
       if (roots.size() <= 1) break;
       struct Candidate {
         double d;
+        bool fanout;
         std::string a, b;
         std::size_t i, j;
       };
@@ -643,10 +678,15 @@ Json boardroute(const Json& args)
         for (std::size_t bi = ai + 1; bi < list.size(); ++bi) {
           const auto i = list[ai], j = list[bi];
           if (rootFor(i) == rootFor(j)) continue;
-          candidates.push_back(
-            {.d = dist(pads[i].at, pads[j].at), .a = pads[i].name, .b = pads[j].name, .i = i, .j = j});
+          candidates.push_back({.d = dist(pads[i].at, pads[j].at),
+                                .fanout = pads[i].fanout || pads[j].fanout,
+                                .a = pads[i].name,
+                                .b = pads[j].name,
+                                .i = i,
+                                .j = j});
         }
       std::ranges::sort(candidates, [](const Candidate& a, const Candidate& b) {
+        if (a.fanout != b.fanout) return a.fanout > b.fanout;
         return std::tie(a.d, a.a, a.b) < std::tie(b.d, b.a, b.b);
       });
       bool connected = false;

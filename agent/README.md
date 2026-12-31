@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+For guided-wave dispersion, PDK corners, intrinsic MOS DC, HDI and BGA routing, Gerber regions and STEP housing checks, see [Advanced engineering tools](ADVANCED.md) and the [workflow skill](skills/openscad-advanced/SKILL.md).
+
 For blind and buried vias, field impedance, delay balancing, dense routing, BSIM, copper and housing checks and persistent CLI analysis, see [Field, delay, routing and board checks](FRONTIER.md) and the [workflow skill](skills/openscad-frontier/SKILL.md).
 
 For multilayer pairs, serpentine tuning, nominal impedance, bounded rerouting, interactive shove, SPICE subcircuits, board assembly and batch analysis, see the [Engineering workbench](ENGINEERING.md) and [agent skill](skills/openscad-engineering/SKILL.md).

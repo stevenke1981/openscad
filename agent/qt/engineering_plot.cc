@@ -16,10 +16,13 @@
 #include <array>
 #include <cstddef>
 #include <cstdlib>
+#include <cmath>
 #include <iterator>
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
+#include <utility>
 #include "agent.h"
 
 namespace scadagent::qt {
@@ -71,7 +74,12 @@ void crossSection(QGraphicsScene& scene, const Json& data)
 
 void routeMap(QGraphicsScene& scene, const Json& data)
 {
-  const auto& board = data.at("design").at("board");
+  const Json *boardPtr = nullptr;
+  if (data.contains("design") && data.at("design").is_object() && data.at("design").contains("board"))
+    boardPtr = &data.at("design").at("board");
+  else if (data.contains("board") && data.at("board").is_object()) boardPtr = &data.at("board");
+  if (!boardPtr) return;
+  const auto& board = *boardPtr;
   const double w = board.at("width"), h = board.at("height");
   const bool hasVias = board.contains("vias") && !board.at("vias").empty();
   const double scale = std::min(380 / w, (hasVias ? 152. : 180.) / h);
@@ -99,6 +107,20 @@ void routeMap(QGraphicsScene& scene, const Json& data)
     scene.addPath(path,
                   QPen(QColor(copper[layer - 1]), std::max(1.7, trace.at("width").get<double>() * scale),
                        Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+  }
+  if (data.contains("pads") && data.contains("summary")) {
+    // Draw the pad at each physical ball centre. The blind drill remains hollow.
+    const auto& pads = data.at("pads");
+    for (const auto& pad : pads) {
+      const double d = std::max(6., pad.at("diameter").get<double>() * scale);
+      scene.addEllipse(x + pad.at("x").get<double>() * scale - d / 2,
+                       y - pad.at("y").get<double>() * scale - d / 2, d, d, QPen(QColor("#e1ffff"), 1),
+                       QColor(copper.front()));
+    }
+    scene.addEllipse(17, 222, 9, 9, Qt::NoPen, QColor(copper.front()));
+    label(scene, QString("BGA pads (%1)").arg(pads.size()), 34, 217);
+    scene.addEllipse(201, 222, 9, 9, QPen(QColor("#ffdb98"), 2), QColor("#0e1c28"));
+    label(scene, "Blind fanout via", 218, 217);
   }
   if (board.contains("vias"))
     for (const auto& via : board.at("vias")) {
@@ -192,27 +214,41 @@ bool samplesPlot(QGraphicsScene& scene, const Json& result)
   const auto& first = samples.front();
   const char *xKey = first.contains("vgs") ? "vgs" : first.contains("sweep") ? "sweep" : "time";
   const char *yKey = first.contains("id") ? "id" : "value";
-  std::string voltageKey;
-  if (!first.contains(yKey) && first.contains("voltages") && first.at("voltages").is_object() &&
-      !first.at("voltages").empty()) {
+  std::string channelKey;
+  if (result.value("sweepUnit", "") == "V" && !first.contains(yKey) && first.contains("currents") &&
+      first.at("currents").is_object() && !first.at("currents").empty()) {
+    const auto& currents = first.at("currents");
+    channelKey = currents.begin().key();
+    for (auto current = currents.begin(); current != currents.end(); ++current)
+      if (current.key().starts_with('m')) {
+        channelKey = current.key();
+        break;
+      }
+    yKey = "currents";
+  } else if (!first.contains(yKey) && first.contains("voltages") && first.at("voltages").is_object() &&
+             !first.at("voltages").empty()) {
     const auto& voltages = first.at("voltages");
-    voltageKey = voltages.contains("out") ? "out" : voltages.begin().key();
-    if (voltageKey == "0" && voltages.size() > 1) voltageKey = std::next(voltages.begin()).key();
+    channelKey = voltages.contains("out") ? "out" : voltages.begin().key();
+    if (channelKey == "0" && voltages.size() > 1) channelKey = std::next(voltages.begin()).key();
     yKey = "voltages";
   }
   const auto getY = [&](const Json& sample) {
-    return yKey == std::string_view("voltages") ? sample.at("voltages").at(voltageKey).get<double>()
-                                                : sample.at(yKey).get<double>();
+    return yKey == std::string_view("voltages") || yKey == std::string_view("currents")
+             ? sample.at(yKey).at(channelKey).get<double>()
+             : sample.at(yKey).get<double>();
   };
   if (!first.contains(xKey) || !first.contains(yKey) ||
-      (yKey != std::string_view("voltages") && !first.at(yKey).is_number()))
+      (yKey != std::string_view("voltages") && yKey != std::string_view("currents") &&
+       !first.at(yKey).is_number()))
     return false;
   double xmin = std::numeric_limits<double>::infinity(), xmax = -xmin;
   double ymin = xmin, ymax = -xmin;
   for (const auto& item : samples) {
     if (!item.contains(xKey) || !item.at(xKey).is_number() || !item.contains(yKey) ||
-        (yKey != std::string_view("voltages") && !item.at(yKey).is_number()) ||
-        (yKey == std::string_view("voltages") && !item.at("voltages").contains(voltageKey)))
+        (yKey != std::string_view("voltages") && yKey != std::string_view("currents") &&
+         !item.at(yKey).is_number()) ||
+        ((yKey == std::string_view("voltages") || yKey == std::string_view("currents")) &&
+         !item.at(yKey).contains(channelKey)))
       return false;
     xmin = std::min(xmin, item.at(xKey).get<double>());
     xmax = std::max(xmax, item.at(xKey).get<double>());
@@ -245,6 +281,11 @@ bool samplesPlot(QGraphicsScene& scene, const Json& result)
   if (result.value("measurement", std::string{}) == "id_vg") {
     label(scene, "Drain current (A)  " + number(ymin) + " → " + number(ymax), 16, 7);
     label(scene, "Gate voltage (V)  " + number(xmin) + " → " + number(xmax), 16, 210);
+  } else if (yKey == std::string_view("currents")) {
+    label(scene,
+          "I(" + QString::fromStdString(channelKey) + ")  " + number(ymin) + " → " + number(ymax) + " A",
+          16, 7);
+    label(scene, "Source voltage (V)  " + number(xmin) + " → " + number(xmax), 16, 210);
   } else {
     label(scene, QString::fromStdString(result.value("measurement", std::string("Transient / sweep"))),
           16, 7);
@@ -308,6 +349,184 @@ void copperPlot(QGraphicsScene& scene, const Json& result)
           .arg(result.value("housingConflicts", Json::array()).size()),
         17, 222);
 }
+
+void zoneMap(QGraphicsScene& scene, const Json& result)
+{
+  if (!result.contains("regions") || !result.at("regions").is_array() || result.at("regions").empty())
+    return;
+  double xmin = std::numeric_limits<double>::infinity(), ymin = xmin;
+  double xmax = -xmin, ymax = -xmin;
+  for (const auto& polygon : result.at("regions"))
+    for (const auto& point : polygon) {
+      xmin = std::min(xmin, point.at(0).get<double>());
+      xmax = std::max(xmax, point.at(0).get<double>());
+      ymin = std::min(ymin, point.at(1).get<double>());
+      ymax = std::max(ymax, point.at(1).get<double>());
+    }
+  if (!(xmax > xmin) || !(ymax > ymin)) return;
+  const double scale = std::min(360 / (xmax - xmin), 178 / (ymax - ymin));
+  const double left = 215 - (xmax - xmin) * scale / 2;
+  const double bottom = 228;
+  scene.addRect(left - 12, bottom - (ymax - ymin) * scale - 12, (xmax - xmin) * scale + 24,
+                (ymax - ymin) * scale + 24, QPen(QColor("#78909c"), 1), QColor("#132c39"));
+  QPainterPath path;
+  for (const auto& polygon : result.at("regions")) {
+    if (!polygon.is_array() || polygon.size() < 3) continue;
+    for (std::size_t i = 0; i < polygon.size(); ++i) {
+      const auto& point = polygon.at(i);
+      const QPointF p(left + (point.at(0).get<double>() - xmin) * scale,
+                      bottom - (point.at(1).get<double>() - ymin) * scale);
+      if (i == 0) path.moveTo(p);
+      else path.lineTo(p);
+    }
+    path.closeSubpath();
+  }
+  scene.addPath(path, Qt::NoPen, QColor("#b8763b"));
+  label(scene,
+        QString("%1 · %2 mm² · %3 thermal · %4 islands")
+          .arg(result.value("net", std::string("Zone")))
+          .arg(number(result.value("areaMm2", 0.0)))
+          .arg(result.value("thermalCount", 0))
+          .arg(result.value("islandCount", 0)),
+        16, 5);
+}
+
+void stackupPlot(QGraphicsScene& scene, const Json& result)
+{
+  if (!result.contains("layers") || !result.at("layers").is_array() || result.at("layers").empty())
+    return;
+  double total = 0;
+  for (const auto& layer : result.at("layers"))
+    if (layer.contains("thicknessMm") && layer.at("thicknessMm").is_number())
+      total += layer.at("thicknessMm").get<double>();
+  if (!(total > 0)) return;
+  const auto& layers = result.at("layers");
+  double y = 35;
+  std::size_t row = 0;
+  for (auto it = layers.rbegin(); it != layers.rend(); ++it) {
+    const auto& layer = *it;
+    const double thickness = layer.at("thicknessMm").get<double>();
+    const auto kind = layer.at("kind").get<std::string>();
+    const QColor fill(kind == "copper" ? "#ebaa51" : kind == "soldermask" ? "#54c6a0" : "#34566a");
+    const double h = 170 * thickness / total;
+    scene.addRect(23, y, 90, h, Qt::NoPen, fill);
+    if (row < 8 || (row == 8 && layers.size() == 9)) {
+      const double line = 34 + 20.0 * static_cast<double>(row);
+      const auto name = QString::fromStdString(layer.at("name").get<std::string>()).left(14);
+      const auto material = QString::fromStdString(layer.at("material").get<std::string>()).left(12);
+      scene.addRect(128, line + 3, 10, 10, Qt::NoPen, fill);
+      label(scene, name + " · " + material + " · " + number(thickness) + " mm", 144, line);
+    } else if (row == 8)
+      label(scene, QString("+ %1 more layers in JSON").arg(layers.size() - row), 144, 194);
+    y += h;
+    ++row;
+  }
+  label(scene,
+        QString("Stackup · total %1 mm · %2 layers")
+          .arg(number(result.value("boardThicknessMm", total)))
+          .arg(result.at("layers").size()),
+        16, 8);
+  if (result.contains("housingBoundsMm") && !result.at("housingBoundsMm").is_null())
+    label(scene, "STEP housing bounds available · see JSON", 17, 222);
+}
+
+void maxwellPlot(QGraphicsScene& scene, const Json& result)
+{
+  const auto& samples = result.at("samples");
+  if (samples.size() == 1) {
+    const auto& point = samples.front();
+    label(scene, number(point.at("frequencyHz")) + " Hz  ·  Z (Ω)", 18, 30);
+    label(scene,
+          number(point.at("impedanceOhm").at("real")) + " + j " +
+            number(point.at("impedanceOhm").at("imag")),
+          18, 62);
+    label(scene, "S11 " + number(point.at("s11").at("db")) + " dB", 18, 110);
+    label(scene, "S21 " + number(point.at("s21").at("db")) + " dB", 18, 140);
+    return;
+  }
+  double const fMin = samples.front().at("frequencyHz").get<double>();
+  double const fMax = samples.back().at("frequencyHz").get<double>();
+  if (!(fMax > fMin)) return;
+
+  const std::array<const char *, 4> colors{"#ff8b85", "#55dfcb", "#efb35e", "#9caaff"};
+  double floorDb = -20;
+  for (const auto& sample : samples)
+    for (const auto *key : {"s11", "s21"})
+      floorDb =
+        std::max(-120., std::min(floorDb, 10 * std::floor(sample.at(key).at("db").get<double>() / 10)));
+  const std::array<double, 4> mins{floorDb, floorDb, -180, -180}, maxs{0, 0, 180, 180};
+  const std::array<QString, 4> titles{"S11 dB", "S21 dB", "S11 phase °", "S21 phase °"};
+  const double left = 48, right = 406, plotWidth = right - left;
+  for (int panel = 0; panel < 2; ++panel) {
+    const double top = panel == 0 ? 25 : 122;
+    const double height = 58;
+    scene.addRect(left, top, plotWidth, height, QPen(QColor("#526b7a"), 0.8), Qt::NoBrush);
+    for (int g = 1; g < 4; ++g) {
+      const double gy = top + height * g / 4;
+      scene.addLine(left, gy, right, gy, QPen(QColor("#25404e"), 0.8, Qt::DotLine));
+    }
+    label(scene, panel == 0 ? "0" : "180", 6, top - 3);
+    label(scene, number(mins[panel == 0 ? 0 : 2]), 6, top + height - 12);
+    for (int curve = 0; curve < 2; ++curve) {
+      const int which = panel * 2 + curve;
+      const auto stride = std::max<std::size_t>(1, samples.size() / 48);
+      QPainterPath path;
+      const QColor color(colors[which]);
+      for (std::size_t i = 0; i < samples.size(); ++i) {
+        const auto& sample = samples.at(i);
+        const auto& datum = sample.at(curve == 0 ? "s11" : "s21");
+        const double f = sample.at("frequencyHz").get<double>();
+        const double v =
+          std::clamp(datum.at(panel == 0 ? "db" : "phaseDeg").get<double>(), mins[which], maxs[which]);
+        const double x = left + (f - fMin) / (fMax - fMin) * plotWidth;
+        const double y = top + height - (v - mins[which]) / (maxs[which] - mins[which]) * height;
+        if (i == 0) path.moveTo(x, y);
+        else path.lineTo(x, y);
+        if (i % stride == 0) scene.addEllipse(x - 2, y - 2, 4, 4, Qt::NoPen, color);
+      }
+      scene.addPath(path, QPen(color, 1.6));
+      label(scene, titles[which], 124 + curve * 102, top - 21, colors[which]);
+    }
+    const double axisY = top + height + 1;
+    label(scene, number(fMin / 1e9) + " GHz", left, axisY);
+    label(scene, number(fMax / 1e9) + " GHz", right - 66, axisY);
+  }
+  const auto& summary = result.at("summary");
+  label(scene,
+        QString("%1 · cutoff %2 Hz · εr %3 → %4")
+          .arg(QString::fromStdString(result.value("mode", std::string("TE10"))),
+               number(summary.value("cutoffHz", 0.0)), number(summary.value("erInf", 0.0)),
+               number(summary.value("erStatic",
+                                    summary.value("erInf", 0.0) + summary.value("deltaEr", 0.0)))),
+        14, 227);
+}
+
+void modelPlot(QGraphicsScene& scene, const Json& result)
+{
+  if (!result.contains("model") || !result.at("model").is_object() ||
+      !result.at("model").contains("parameters") || !result.at("model").at("parameters").is_object())
+    return;
+  const auto& parameters = result.at("model").at("parameters");
+  std::vector<std::pair<std::string, double>> values;
+  for (const auto& [name, value] : parameters.items())
+    if (value.is_number()) values.emplace_back(name, value.get<double>());
+  if (values.empty()) return;
+  std::ranges::sort(values, [](const auto& a, const auto& b) { return a.first < b.first; });
+  values.resize(std::min<std::size_t>(values.size(), 8));
+  // Model parameters mix physical dimensions. Keep their values in a table.
+  label(scene,
+        QString("%1 · %2 · %3")
+          .arg(QString::fromStdString(result.value("corner", std::string("model"))),
+               QString::fromStdString(result.at("model").value("type", std::string("MOS"))),
+               QString::fromStdString(result.at("model").value("name", std::string{}))),
+        14, 8);
+  for (std::size_t i = 0; i < values.size(); ++i) {
+    const double y = 37 + i * 24;
+    scene.addRect(14, y - 2, 395, 22, Qt::NoPen, QColor(i % 2 == 0 ? "#183544" : "#132c39"));
+    label(scene, QString::fromStdString(values[i].first), 24, y, "#66e1ce");
+    label(scene, number(values[i].second), 208, y);
+  }
+}
 }  // namespace
 EngineeringPlot::EngineeringPlot(QWidget *parent) : QGraphicsView(parent)
 {
@@ -329,13 +548,20 @@ bool EngineeringPlot::showResult(const Json& result)
   scene()->clear();
   if (result.contains("potential") && result.at("potential").is_object()) fieldMap(*scene(), result);
   else if (result.contains("delay") && result.at("delay").is_object()) delayPlot(*scene(), result);
+  else if (result.contains("summary") && result.contains("samples") && result.at("samples").is_array() &&
+           !result.at("samples").empty() && result.at("samples").front().contains("s11"))
+    maxwellPlot(*scene(), result);
+  else if (result.contains("corner") && result.contains("model")) modelPlot(*scene(), result);
   else if (result.contains("conductorsByLayer") && result.at("conductorsByLayer").is_array())
     copperPlot(*scene(), result);
+  else if (result.contains("regions") && result.at("regions").is_array()) zoneMap(*scene(), result);
+  else if (result.contains("layers") && result.at("layers").is_array()) stackupPlot(*scene(), result);
   else if (result.contains("samples") && result.at("samples").is_array()) {
     if (!samplesPlot(*scene(), result)) return false;
   } else if (result.contains("ohms")) crossSection(*scene(), result);
-  else if (result.contains("design") && result.at("design").contains("board") &&
-           result.at("design").at("board").contains("traces"))
+  else if ((result.contains("design") && result.at("design").contains("board") &&
+            result.at("design").at("board").contains("traces")) ||
+           (result.contains("board") && result.at("board").contains("traces")))
     routeMap(*scene(), result);
   else return false;
   scene()->setSceneRect(scene()->itemsBoundingRect().united(QRectF(0, 0, 430, 244)));

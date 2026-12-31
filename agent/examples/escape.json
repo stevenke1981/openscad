@@ -1,0 +1,29 @@
+{
+  "board": {
+    "width": 10,
+    "height": 10,
+    "thickness": 1.6,
+    "clearance": 0.2,
+    "layers": 4,
+    "pads": [],
+    "traces": [],
+    "vias": []
+  },
+  "bga": {
+    "name": "U1",
+    "origin": [3.5, 3.5],
+    "rows": 2,
+    "cols": 2,
+    "pitch": 3,
+    "padDiameter": 0.8,
+    "nets": [
+      { "row": 0, "col": 0, "net": "SDA" },
+      { "row": 0, "col": 1, "net": "SCL" },
+      { "row": 1, "col": 0, "net": "RESET" },
+      { "row": 1, "col": 1, "net": "INT" }
+    ]
+  },
+  "via": { "diameter": 0.4, "drill": 0.2, "layer": 2 },
+  "traceWidth": 0.25,
+  "escapeLength": 1.0
+}

@@ -1,0 +1,96 @@
+{
+  "board": {
+    "width": 30,
+    "height": 20,
+    "layers": 4,
+    "clearance": 0.2,
+    "pads": [
+      {
+        "name": "J1.1",
+        "net": "GND",
+        "x": 6,
+        "y": 10,
+        "diameter": 2.4,
+        "drill": 0.8
+      },
+      {
+        "name": "J1.2",
+        "net": "SIG",
+        "x": 14,
+        "y": 10,
+        "diameter": 1.5,
+        "layer": 1
+      }
+    ],
+    "traces": [
+      {
+        "net": "SIG",
+        "layer": 1,
+        "width": 0.45,
+        "points": [
+          [
+            14,
+            10
+          ],
+          [
+            14,
+            5
+          ],
+          [
+            18,
+            5
+          ]
+        ]
+      }
+    ]
+  },
+  "layer": 1,
+  "net": "GND",
+  "points": [
+    [
+      1,
+      1
+    ],
+    [
+      29,
+      1
+    ],
+    [
+      29,
+      16
+    ],
+    [
+      24,
+      19
+    ],
+    [
+      1,
+      19
+    ]
+  ],
+  "keepouts": [
+    [
+      [
+        20,
+        0
+      ],
+      [
+        21,
+        0
+      ],
+      [
+        21,
+        20
+      ],
+      [
+        20,
+        20
+      ]
+    ]
+  ],
+  "thermalGap": 0.6,
+  "spokeWidth": 0.5,
+  "clearance": 0.45,
+  "removeIslands": true,
+  "minAreaMm2": 0.1
+}

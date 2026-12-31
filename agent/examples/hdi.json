@@ -1,0 +1,60 @@
+{
+  "action": "preview",
+  "expectedRevision": 0,
+  "grid": 1,
+  "width": 0.3,
+  "layers": [1, 2, 3, 4],
+  "diameter": 0.6,
+  "drill": 0.3,
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "hdi-bga-demo",
+    "revision": 0,
+    "units": {"length": "mm", "angle": "deg", "electrical": "SI"},
+    "events": [],
+    "origin": {
+      "sheets": [{"id": "main"}],
+      "parts": [
+        {"id": "ra", "sheet": "main", "name": "R1", "type": "R", "value": 1000},
+        {"id": "rb", "sheet": "main", "name": "R2", "type": "R", "value": 1000}
+      ],
+      "junctions": [
+        {"id": "signal", "sheet": "main", "name": "signal"},
+        {"id": "ground", "sheet": "main", "name": "0"}
+      ],
+      "wires": [
+        {"id": "w1", "sheet": "main", "from": "pin:ra.1", "to": "junction:signal"},
+        {"id": "w2", "sheet": "main", "from": "pin:rb.1", "to": "junction:signal"},
+        {"id": "w3", "sheet": "main", "from": "pin:ra.2", "to": "junction:ground"},
+        {"id": "w4", "sheet": "main", "from": "pin:rb.2", "to": "junction:ground"}
+      ],
+      "board": {
+        "width": 30,
+        "height": 24,
+        "thickness": 1.6,
+        "clearance": 0.3,
+        "layers": 4,
+        "placements": [
+          {"id": "pa", "part": "ra", "footprint": "CHIP_0805", "x": 6, "y": 12},
+          {"id": "pb", "part": "rb", "footprint": "CHIP_0805", "x": 24, "y": 12}
+        ],
+        "traces": [
+          {"id": "wall_top", "net": "0", "width": 0.3, "layer": 1, "points": [[15, 0.7], [15, 23.3]]},
+          {"id": "wall_inner", "net": "0", "width": 0.3, "layer": 2, "points": [[15, 0.7], [15, 23.3]]}
+        ],
+        "vias": [
+          {"id": "wall_join", "net": "0", "x": 15, "y": 0.7, "diameter": 0.6, "drill": 0.3}
+        ]
+      }
+    }
+  },
+  "escape": {
+    "traces": [
+      {"id": "bga_escape_0", "net": "signal", "width": 0.3, "layer": 1, "points": [[5, 12], [5, 10]]}
+    ],
+    "vias": [
+      {"id": "bga_fanout_0", "net": "signal", "x": 5, "y": 10, "diameter": 0.6, "drill": 0.3,
+       "kind": "blind", "fromLayer": 1, "toLayer": 2}
+    ]
+  }
+}

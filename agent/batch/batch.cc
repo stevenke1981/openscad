@@ -1,4 +1,5 @@
 #include "batch.h"
+#include "project_input.h"
 
 #include <cstddef>
 #include <exception>
@@ -17,6 +18,10 @@ Json evaluateBatch(Session& session, const Json& requests)
   Json results = Json::array();
   std::size_t remaining = 4uz * 1024 * 1024;
   bool valid = true;
+  // Retain only one pure EDA result within this frame. Check the complete
+  // bytes on every open so a replaced file never hits a timestamp cache.
+  std::string lastBytes, lastAction;
+  std::size_t lastIndex = 0, lastSize = 0;
   for (const auto& item : requests) {
     try {
       const auto name = item.at("name").get<std::string>();
@@ -25,17 +30,36 @@ Json evaluateBatch(Session& session, const Json& requests)
         throw std::invalid_argument("Use name and arguments without output");
       const auto action = args.value("action", "");
       const bool read =
-        name == "field" || (name == "bsim" && action == "inspect") || name == "impedance" ||
-        name == "device" || name == "subckt" ||
+        name == "zones" || name == "maxwell" || name == "escape" || name == "compact" || name == "pdk" ||
+        (name == "stackup" && action == "inspect") || name == "field" ||
+        (name == "bsim" && action == "inspect") || name == "impedance" || name == "device" ||
+        name == "subckt" ||
         (name == "eda" && (action == "inspect" || action == "solve" || action == "netlist")) ||
         ((name == "copper" || name == "assembly" || name == "precision") &&
          (action == "inspect" || action == "list")) ||
         ((name == "pairroute" || name == "meander" || name == "reroute" || name == "shove" ||
-          name == "boardroute" || name == "dense" || name == "delay") &&
+          name == "boardroute" || name == "hdi" || name == "dense" || name == "delay") &&
          action == "preview");
       if (!read) throw std::invalid_argument("Use a supported read-only analysis or route preview");
-      auto result = session.call(name, args);
-      const auto bytes = result.dump().size();
+      Json result;
+      std::size_t bytes = 0;
+      if (name == "eda" && args.size() == 2 && args.contains("path")) {
+        auto source = projectBytes(session, args.at("path"));
+        if (action == lastAction && source == lastBytes) {
+          bytes = lastSize;
+          result = results.at(lastIndex);
+        } else {
+          result = session.call(name, {{"action", action}, {"project", parseProject(source)}});
+          bytes = result.dump().size();
+          lastBytes = std::move(source);
+          lastAction = action;
+          lastIndex = results.size();
+          lastSize = bytes;
+        }
+      } else {
+        result = session.call(name, args);
+        bytes = result.dump().size();
+      }
       if (bytes > remaining) throw std::invalid_argument("Reduce batch output below 4 MiB");
       remaining -= bytes;
       valid = valid && result.value("valid", true);

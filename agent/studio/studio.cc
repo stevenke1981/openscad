@@ -1,3 +1,10 @@
+#include "maxwell/maxwell.h"
+#include "compact/compact.h"
+#include "pdk/pdk.h"
+#include "hdi/hdi.h"
+#include "escape/escape.h"
+#include "zones/zones.h"
+#include "stackup/stackup.h"
 #include "field/field.h"
 #include "delay/delay.h"
 #include "dense/dense.h"
@@ -39,6 +46,13 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "maxwell") return Json::parse(maxwellSample);
+  if (name == "compact") return Json::parse(compactSample);
+  if (name == "pdk") return Json::parse(pdkSample);
+  if (name == "hdi") return Json::parse(hdiSample);
+  if (name == "escape") return Json::parse(escapeSample);
+  if (name == "zones") return Json::parse(zonesSample);
+  if (name == "stackup") return Json::parse(stackupSample);
   if (name == "field") return Json::parse(fieldSample);
   if (name == "delay") return Json::parse(delaySample);
   if (name == "dense") return Json::parse(denseSample);
@@ -77,6 +91,13 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "maxwell") return eda::maxwell(args);
+  if (name == "compact") return eda::compact(args);
+  if (name == "pdk") return eda::pdk(args);
+  if (name == "hdi") return eda::hdi(args);
+  if (name == "escape") return eda::escape(args);
+  if (name == "zones") return eda::zones(args);
+  if (name == "stackup") return eda::stackup(args);
   if (name == "field") return eda::field(args);
   if (name == "delay") return eda::delay(args);
   if (name == "dense") return eda::dense(args);

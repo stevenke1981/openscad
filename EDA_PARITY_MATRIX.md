@@ -2,6 +2,49 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.9.0 導波色散、HDI、原生 MOS、覆銅及實體層疊
+
+[操作與物理假設](agent/ADVANCED.md) · [Agent 工作流程](agent/skills/openscad-advanced/SKILL.md) · [跨模組驗證](agent/tests/advanced.cjs)。PASS 只涵蓋下列輸入和斷言。完整商用軟體對齊及製造簽核仍待驗證。
+
+|參考能力與優先級|實作範圍|驗證結果與證據|待補項目|
+|---|---|---|---|
+|P4 · 全波模態阻抗及色散|`maxwell` 在空氣埠間解平行板 TEM 或矩形波導 TE10，單段均勻介質、單極 Debye 與導電損耗。逐頻輸出複數阻抗、傳播常數、S11/S21|PASS · [解析檢查](agent/tests/maxwell.cc) 涵蓋空氣截止頻率、相位和零長度。在 ωτ=1 的測試點驗證 εr=3−j、TEM 阻抗幅值及被動性|任意 PCB、過孔、非均勻材料和高階模態的三維全波解 NOT_RUN。既有 field 仍為準靜態|
+|P2 · HDI 自動走線及 BGA 逃線|`escape` 由球位、腳位網路及方向產生頂層短線與盲孔。`hdi` 可從內層出口續接，依連接層縮短孔跨距，整批重新檢查|PASS · [球位及碰撞](agent/tests/escape.cc)、[HDI](agent/tests/hdi.cc) 及跨模組測試。L1/L2 障礙迫使搜尋新增 L2→L3 埋孔及 L1→L3 盲孔，另驗證預覽、套用、舊版本拒絕及復原|搜尋仍先以通孔篩選候選點。BGA 需既有專案焊盤位置與網路吻合。任意高密度封裝全逃線、疊孔製程與板廠限制 NOT_RUN|
+|P1 · 原生 MNA 與 BSIM|`compact` 解 R、V、四端 NMOS／PMOS DC；阻尼 Newton、端點共用及反向導通。LEVEL 49、54 共用簡化 BSIM3 通道方程|PASS · [原生測試](agent/tests/compact.cc) 含偏壓、極性、KCL/KVL、奇異及矛盾源。**完整 BSIM 數值等效未達成**。合成 LEVEL 49，VDS=1 V、W/L=10/1 μm、VGS=0…1.5 V、步進 0.1 V，共 16 點。ngspice 峰值 1.089915 mA，原生 1.391551 mA，最大絕對差 0.301636 mA，約為參考峰值 27.7%|0.32 mA 測試上限只監測此案例的回歸。缺完整 BSIM3/4、接面、電荷、寄生、溫度及製程校準|
+|P1 · 廠商模型輸入|`pdk` 解析有界 .lib/.endl、全域與局部 .param、續行、多卡、參數運算及覆寫。保留未知參數並阻止不支援的原生求解|PASS · [PDK](agent/tests/pdk.cc) 拒絕循環、錯字、外部包含及未支援指令。相同合成模型 TT→SS→TT，在 1 V 閘極、1 kΩ 負載時電流依序為 0.98623、0.45096、0.98623 mA|未以授權晶圓廠 PDK 做認證。加密模型、分箱、統計模型及任意廠商語法 NOT_RUN|
+|P2/P4 · Gerber 多邊形銅區|`zones` 以向量交點切片、異網避讓、四向熱焊盤、共邊連通與面積條件移除孤島，輸出單層 G36/G37|PASS · [幾何回歸](agent/tests/zones.cc) 驗證 10×10 mm 正方形開 0.2 mm 貫穿槽後 98 mm²、只保留一側 49 mm²、2×2 mm 內孔後 96 mm²。獨立回讀範例區域面積 319.374246 mm²|錨點限同網焊盤或過孔中心，單靠遠端走線的連接可能被移除。未持久化至專案或自動整合整套製造檔。多區優先級與板廠 CAM 驗證 NOT_RUN|
+|P3 · OCCT23 外殼及材料層疊|`stackup` 由下至上指定 1–64 層，重用銅箔走線、環形焊盤、孔與選配銅面。STEP 實體可旋轉平移，以共同體積檢查干涉|PASS · [OCCT 測試](agent/tests/stackup.cc) 六層合計 1.69 mm、兩個銅層體積小於整板薄片。回讀裝配 STEP，原位重疊報錯、移開通過。無後端時 checksPerformed=false|材料以 JSON 表達。介質、膠、阻焊與絲印為名義全板層，沒有實際阻焊開窗、字形、zones 熱焊盤同步或 STEP 材料屬性。外殼須可讀且包含有效實體，工作區輸入上限 1 MiB|
+|P0 · 雙向控制及一致性|Qt Engineering、CLI、MCP、說明、doctor 及 Skills 共用七個工具。live 用於專案修訂，scope 另有版本，支援正反向 DC 電壓掃描與暫態時間軸|PASS · [CLI/MCP](agent/tests/studio-transport.cjs) 59 工具、56 組請求結果比對、12 次工作階段通知。[即時同步](agent/tests/live-sync.cjs) 檢查閒置接收、取消訂閱與競爭拒絕。[Waves](agent/tests/qt_waves.cc) 和 [工作台](agent/tests/qt_workbench.cc) 檢查鍵盤、匯出防覆寫、更新與游標回寫|原生工具以結構化輸入及結果圖操作。同步資源包含電路專案及波形選取，未同步每個面板的草稿或焦點|
+
+### 1.9 驗收環境與實測時間
+
+Windows 11、Ryzen 9 3900X、32 GB、WinLibs GCC 16.2 UCRT、Qt 6.12.1、OCCT23、ngspice 47。主程式維持 C++17，獨立 agent 使用 C++23。基準為 fork `71d0d66`，修改前同機重跑 75/75。更新後 Qt + OCCT23 Release 83/83，停用這兩個後端的 C++ gate 77/77，JavaScript check、30 個變更編譯單元的 clang-tidy 及格式檢查 PASS。兩組測試有重疊，不能相加。安裝版嚴格 doctor、七個範例、Studio 與走線瀏覽器測試通過。以既有主程式靜態庫連結隔離測試入口，實際載入更新後的面板 DLL，在 OpenSCAD 的 3D 視窗切換阻抗與 MOS 曲線。根目錄完整回歸、其他 OS 與獨立 Forma3D 整合 NOT_RUN。
+
+[CLI 單次測試](agent/tests/cli-benchmark.cjs) 及 [批次測試](agent/tests/stream-benchmark.cjs) 使用同一個 2.5 V 分壓器工作區。各排除一次暖身，20 組，含 JSON 及程序通訊，逐次核對輸出。以下單位為 ms，欄位依序為 p50 / p95。
+
+|請求|1.8.0|1.9.0|
+|---|---:|---:|
+|新程序一次求解|22.32 / 22.73|22.27 / 22.90|
+|新程序 batch，每批 10 次相同求解|30.85 / 31.43|23.16 / 23.65|
+|常駐 stream，每幀 10 次相同求解|9.32 / 9.72|2.07 / 2.30|
+
+每次仍開檔並比較完整位元組。僅在單一批次內重用最近一個相同輸入及動作的純 EDA 結果。跨幀等長換檔、錯誤復原及拒絕寫入都有回歸案例。不同檔案、大板或不同分析的加速幅度不可由此推論。
+
+### Qt 介面與獨立驗收
+
+開啟 Window → EDA Studio → Engineering，選工具後可直接試算範例，或用 Load input 載入資料。先前 DC 分析需在工作台外核對輸出。現在 compact 可直接發佈到 Waves，移動游標會更新 scope。HDI 結果列出逃線、走線及過孔數，用 live 套用時再次比對專案與版本。
+
+獨立審查員比較 640×420 及 1024×680 前後畫面，重跑工作台與波形測試。修正工具列重疊、銅區切片假線、薄層文字重疊及 BGA 缺少焊盤參照後，六項加權 94/100，無重大缺陷。可將截圖目錄作為 agent-test-qt-workbench 的第一個參數重現各狀態。
+
+|檢查|評分|觀察與證據|
+|---|---:|---|
+|構圖與層級|5/5|workbench-small 顯示左右輸入、結果與主要操作，標題完整|
+|文字可讀性|4/5|workbench-pdk 依參數列出值，長卡片會換行，窄視窗仍需捲動|
+|色彩與對比|5/5|workbench-escape 實心焊盤與空心孔、workbench-maxwell 曲線和圖例可辨|
+|間距與一致性|4/5|工作台測試確認窄版控制項無重疊，密集 JSON 保留捲動區|
+|互動與回饋|5/5|鍵盤焦點、空白鍵執行、匯出防覆寫、舊版本衝突、無效輸入及 DC 游標回寫通過|
+|用途適配|5/5|workbench-compact 標示方程範圍，workbench-hdi 顯示走線與孔跨距類別，層疊與 Gerber 各有專用結果圖|
+
 ## 1.8.0 盲埋孔、場解、時延與整板檢查
 
 [操作、單位和限制](agent/FRONTIER.md) · [Agent 工作流程](agent/skills/openscad-frontier/SKILL.md) · [跨模組實測](agent/tests/frontier.cjs)。PASS 限表內測試與欄位，完整產品對齊仍有缺口。

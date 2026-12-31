@@ -20,6 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
+  "maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup",
   "dense", "field", "delay", "bsim", "copper",
   "pairroute", "meander", "impedance", "subckt", "assembly", "reroute", "batch",
   "scope",
@@ -201,6 +202,16 @@ for (const root of [cli,mcp]) fs.writeFileSync(path.join(root,"device.mod"),exam
 cases.push(["bsim",{action:"inspect",path:"device.mod"}]);
 cases.push(["copper", example("copper"), exact ? 0 : 3]);
 if(exact)cases.push(["copper",{...example("copper"),action:"step",output:"copper.step"}]);
+for(const name of ["compact","maxwell","zones","pdk","hdi","escape"]){
+  assert.equal(diagnostic.electronics[name].ok,true);
+  cases.push([name,example(name)]);
+}
+cases.push(["zones",{...example("zones"),output:"plane.gbr"}]);
+cases.push(["stackup",example("stackup"),exact?0:3]);
+if(exact)cases.push(["stackup",{...example("stackup"),action:"step",output:"stack.step"}]);
+const dc = invoke("compact",example("compact"));
+cases.push(["scope",{action:"publish",expectedRevision:2,signal:"I(m1)",result:dc}]);
+cases.push(["scope",{action:"select",expectedRevision:3,index:10,signal:"I(m1)"}]);
 const expected = cases.map(([name, args, rc], i) => {
   add(i + 20, "tools/call", { name, arguments: args });
   return invoke(name, args, rc);
@@ -214,12 +225,14 @@ const messages = call(mcp, "mcp", requests.map((r) => JSON.stringify(r)).join("\
 assert.ok(messages.some((m) => m.method === "roots/list"));
 const answer = (id) => messages.find((m) => m.id === id).result;
 assert.deepEqual(answer(12).tools, help.tools);
-assert.deepEqual(JSON.parse(answer(161).contents[0].text), expected[2]);
+assert.deepEqual(JSON.parse(answer(161).contents[0].text), expected.at(-1));
+assert.equal(expected.at(-1).cursor.sweep,1);
+assert.equal(expected.at(-1).cursor.value,dc.samples[10].currents.m1);
 assert.equal(expected[2].cursor.value, wave.samples[10].currents.rc);
 assert.equal(expected[3].valid, true);
 assert.ok(expected[3].vias.length >= 4);
 assert.equal(expected[4].changes.length, 2);
-const publications = exact ? 10 : 6;
+const publications = exact ? 12 : 7;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -234,6 +247,8 @@ for (const [i, result] of expected.entries()) {
 }
 for (const root of [cli, mcp]) {
   assert.ok(!fs.existsSync(path.join(root, "stale.json")));
+  assert.match(fs.readFileSync(path.join(root,"plane.gbr"),"utf8"),/G36\*[\s\S]+G37\*/);
+  if(exact)assert.ok(fs.readFileSync(path.join(root,"stack.step"),"utf8").startsWith("ISO-10303-21;"));
   if (exact)
     assert.ok(fs.readFileSync(path.join(root,"copper.step"),"utf8").startsWith("ISO-10303-21;"));
   if (exact)

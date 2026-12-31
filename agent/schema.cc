@@ -328,6 +328,99 @@ Json Session::tools() const
     "dense",
     "Route dense multilayer boards with spatial indexing and bounded search. Inspect DRC before apply.",
     object(dense, {"action", "expectedRevision"}));
+  auto hdi = dense;
+  hdi["escape"] = object({{"traces", list(record)}, {"vias", list(record)}}, {"traces", "vias"});
+  add("hdi",
+      "Preview multilayer routing with depth-limited vias and optional BGA fanout. Review DRC before "
+      "apply.",
+      object(hdi, {"action", "expectedRevision"}));
+  add("escape",
+      "Generate dogbones and blind fanout vias for a BGA net map. Check the returned board and DRC.",
+      object({{"board", record},
+              {"bga", object({{"name", text},
+                              {"origin", point},
+                              {"rows", revision},
+                              {"cols", revision},
+                              {"pitch", number},
+                              {"padDiameter", number},
+                              {"nets", list(record)}},
+                             {"name", "origin", "rows", "cols", "pitch", "padDiameter", "nets"})},
+              {"via", object({{"diameter", number}, {"drill", number}, {"layer", layer}},
+                             {"diameter", "drill", "layer"})},
+              {"traceWidth", number},
+              {"escapeLength", number},
+              {"output", text}},
+             {"board", "bga", "via", "traceWidth", "escapeLength"}));
+  add("maxwell",
+      "Sweep a Debye dielectric transmission section in TEM parallel-plate or TE10 waveguide mode. "
+      "Dimensions in mm, sweep in Hz.",
+      object({{"mode", {{"type", "string"}, {"enum", {"tem", "te10"}}}},
+              {"aMm", number},
+              {"bMm", number},
+              {"lengthMm", number},
+              {"erInf", number},
+              {"deltaEr", number},
+              {"tauPs", number},
+              {"conductivitySm", number},
+              {"frequenciesHz", list(number)},
+              {"output", text}},
+             {"mode", "aMm", "bMm", "lengthMm", "erInf", "deltaEr", "tauPs", "conductivitySm",
+              "frequenciesHz"}));
+  add("compact",
+      "Native Newton MNA DC sweep for resistor, voltage source and supported BSIM channel parameters. "
+      "Check residuals and model limits.",
+      object({{"components", list(record)},
+              {"sweep", object({{"source", text}, {"start", number}, {"stop", number}, {"step", number}},
+                               {"source", "start", "stop", "step"})},
+              {"output", text}},
+             {"components", "sweep"}));
+  add(
+    "pdk",
+    "Select a named .lib MOS corner and resolve parameters. Supply either card or workspace .lib path.",
+    object({{"action", {{"type", "string"}, {"enum", {"select"}}}},
+            {"card", text},
+            {"path", text},
+            {"model", text},
+            {"corner", text},
+            {"overrides", record},
+            {"output", text}}));
+  add("zones",
+      "Fill a polygon, isolate foreign conductors, connect thermal spokes and discard islands. Supply a "
+      "multilayer board or project. Output .gbr.",
+      object({{"board", record},
+              {"project", record},
+              {"path", text},
+              {"layer", layer},
+              {"net", text},
+              {"points", list(point)},
+              {"keepouts", list(list(point))},
+              {"thermalGap", number},
+              {"spokeWidth", number},
+              {"clearance", number},
+              {"minAreaMm2", number},
+              {"removeIslands", {{"type", "boolean"}}},
+              {"output", text}},
+             {"layer", "net", "points"}));
+  add("stackup",
+      "Check physical material layers and optional housing STEP against the PCB assembly. Use "
+      "housingPath or housingStep.",
+      object({{"action", {{"type", "string"}, {"enum", {"inspect", "step"}}}},
+              {"project", record},
+              {"path", text},
+              {"layers",
+               list(object({{"name", text}, {"kind", text}, {"material", text}, {"thicknessMm", number}},
+                           {"name", "kind", "thicknessMm"}))},
+              {"pours", list(record)},
+              {"housingStep", text},
+              {"housingPath", text},
+              {"housingTransform", object({{"x", number},
+                                           {"y", number},
+                                           {"z", number},
+                                           {"rotationX", number},
+                                           {"rotationY", number},
+                                           {"rotationZ", number}})},
+              {"output", text}},
+             {"layers"}));
   const auto member = object({{"id", text}, {"net", text}, {"packageDelayPs", number}}, {"id", "net"});
   add("delay",
       "Tune one branch of an existing routed pair. Use base IDs. viaDelayPs is per traversed layer "
@@ -517,7 +610,8 @@ Json Session::tools() const
               {"output", text}},
              {"action"}));
   add("scope",
-      "Publish a tran result or select a zero-based index and V(node) or I(part) signal. Use "
+      "Publish a tran result or a DC sweep (sweepUnit V), or select a zero-based index and V(node) or "
+      "I(part) signal. Use "
       "expectedRevision 0 for first publish. Subscribe to openscad://scope.",
       object({{"action", {{"type", "string"}, {"enum", {"read", "publish", "select"}}}},
               {"result", record},

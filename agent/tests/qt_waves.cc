@@ -138,6 +138,25 @@ int main(int argc, char **argv)
     require(scopeReloaded, "scope file changes should auto-reload into the waveform panel");
     require(cursor->text().contains("V(out)"), "file changes should reload selected signal and cursor");
 
+    reloaded["analysis"] = "dc";
+    reloaded["sweepUnit"] = "V";
+    for (auto& sample : reloaded["samples"]) {
+      sample["sweep"] = 3.0 - 1e6 * sample.at("time").get<double>();
+      sample.erase("time");
+    }
+    (void)scadagent::live::scope(root, {{"action", "publish"},
+                                        {"expectedRevision", latest.at("revision")},
+                                        {"index", 1},
+                                        {"signal", "V(out)"},
+                                        {"result", reloaded}});
+    for (int i = 0; i < 60 && !cursor->text().contains("2 V"); ++i) QTest::qWait(25);
+    require(cursor->text().contains("2 V"), "descending DC cursor must display volts");
+    QTest::keyClick(plot, Qt::Key_Home);
+    QTest::qWait(80);
+    require(scadagent::live::scope(root, {{"action", "read"}}).at("cursor").at("sweep") == 3,
+            "DC cursor update");
+    if (argc == 2)
+      require(waveView->grab().save(QString::fromLocal8Bit(argv[1]) + ".dc.png"), "DC capture");
     // Load a user-saved transient JSON through the file picker and leave live-follow mode.
     writeJson(customPath, waveform(0.75));
     QTimer::singleShot(0, [&] {
