@@ -16,6 +16,7 @@ class QGraphicsView;
 class QLabel;
 class QPushButton;
 class QEvent;
+class QTimer;
 
 namespace scadagent::qt {
 
@@ -38,6 +39,9 @@ private:
   void cancelRoute();
   void acceptBoardClick(const QPointF& scenePoint);
   void finishRoute(const Json& destination);
+  void scheduleShove(const QPointF& scenePoint);
+  void updateShoveCandidate();
+  void allocateTraceId();
   void previewRoute();
   void applyRoute();
   void drawDraft(std::optional<QPointF> hover = std::nullopt);
@@ -51,6 +55,7 @@ private:
   Json points_ = Json::array();
   Json changes_ = Json::array();
   Json preview_;
+  Json shoveCandidate_;
   std::string sourcePad_;
   std::string net_;
   std::string traceId_;
@@ -60,10 +65,14 @@ private:
   bool conflict_ = false;
   bool stateReady_ = false;
   bool statusError_ = false;
+  QPointF pendingCursor_;
   QDoubleSpinBox *width_ = nullptr;
   QComboBox *layer_ = nullptr;
   QComboBox *viaLayer_ = nullptr;
   QCheckBox *viaEnabled_ = nullptr;
+  QCheckBox *shoveEnabled_ = nullptr;
+  QDoubleSpinBox *maxPush_ = nullptr;
+  QTimer *shoveTimer_ = nullptr;
   QPushButton *routeButton_ = nullptr;
   QPushButton *previewButton_ = nullptr;
   QPushButton *applyButton_ = nullptr;

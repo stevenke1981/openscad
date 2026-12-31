@@ -1,0 +1,210 @@
+{
+  "action": "preview",
+  "project": {
+    "events": [],
+    "format": "openscad.eda/1",
+    "id": "divider",
+    "origin": {
+      "board": {
+        "clearance": 0.4,
+        "height": 36,
+        "placements": [
+          {
+            "footprint": "HEADER_2",
+            "id": "p0",
+            "part": "source",
+            "rotation": 0,
+            "x": 5,
+            "y": 15
+          },
+          {
+            "footprint": "AXIAL_10",
+            "id": "p1",
+            "part": "upper",
+            "rotation": 0,
+            "x": 17,
+            "y": 15
+          },
+          {
+            "footprint": "AXIAL_10",
+            "id": "p2",
+            "part": "lower",
+            "rotation": 0,
+            "x": 32,
+            "y": 15
+          }
+        ],
+        "thickness": 1.6,
+        "traces": [
+          {
+            "id": "t1",
+            "net": "vin",
+            "points": [
+              [
+                3.73,
+                15
+              ],
+              [
+                3.73,
+                10
+              ],
+              [
+                12,
+                10
+              ],
+              [
+                12,
+                15
+              ]
+            ],
+            "width": 0.6
+          },
+          {
+            "id": "t2",
+            "net": "mid",
+            "points": [
+              [
+                22,
+                15
+              ],
+              [
+                27,
+                15
+              ]
+            ],
+            "width": 0.6
+          },
+          {
+            "id": "t3",
+            "net": "0",
+            "points": [
+              [
+                37,
+                15
+              ],
+              [
+                37,
+                29
+              ],
+              [
+                6.27,
+                29
+              ],
+              [
+                6.27,
+                15
+              ]
+            ],
+            "width": 0.6
+          }
+        ],
+        "width": 48
+      },
+      "junctions": [
+        {
+          "id": "input",
+          "name": "vin",
+          "sheet": "main"
+        },
+        {
+          "id": "tap",
+          "name": "mid",
+          "sheet": "main"
+        },
+        {
+          "id": "gnd",
+          "name": "0",
+          "sheet": "main"
+        }
+      ],
+      "netClasses": [
+        {
+          "id": "signal",
+          "minWidth": 0.3,
+          "nets": [
+            "mid"
+          ]
+        }
+      ],
+      "parts": [
+        {
+          "id": "source",
+          "name": "V1",
+          "sheet": "main",
+          "type": "V",
+          "value": 5
+        },
+        {
+          "id": "upper",
+          "name": "R1",
+          "sheet": "main",
+          "type": "R",
+          "value": 1000
+        },
+        {
+          "id": "lower",
+          "name": "R2",
+          "sheet": "main",
+          "type": "R",
+          "value": 1000
+        }
+      ],
+      "sheets": [
+        {
+          "id": "main"
+        }
+      ],
+      "wires": [
+        {
+          "from": "pin:source.1",
+          "id": "w1",
+          "sheet": "main",
+          "to": "junction:input"
+        },
+        {
+          "from": "pin:source.2",
+          "id": "w2",
+          "sheet": "main",
+          "to": "junction:gnd"
+        },
+        {
+          "from": "pin:upper.1",
+          "id": "w3",
+          "sheet": "main",
+          "to": "junction:input"
+        },
+        {
+          "from": "pin:upper.2",
+          "id": "w4",
+          "sheet": "main",
+          "to": "junction:tap"
+        },
+        {
+          "from": "pin:lower.1",
+          "id": "w5",
+          "sheet": "main",
+          "to": "junction:tap"
+        },
+        {
+          "from": "pin:lower.2",
+          "id": "w6",
+          "sheet": "main",
+          "to": "junction:gnd"
+        }
+      ]
+    },
+    "revision": 0,
+    "units": {
+      "angle": "deg",
+      "electrical": "SI",
+      "length": "mm"
+    }
+  },
+  "expectedRevision": 0,
+  "traceId": "t2",
+  "targetLength": 8.0,
+  "pitch": 3.0,
+  "side": 1,
+  "maxAmplitude": 10.0,
+  "tolerance": 1E-06
+}

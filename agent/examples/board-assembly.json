@@ -1,0 +1,39 @@
+{
+  "action": "inspect",
+  "project": {
+    "format": "openscad.eda/1",
+    "id": "board-assembly-demo",
+    "revision": 0,
+    "units": { "length": "mm", "angle": "deg", "electrical": "SI" },
+    "events": [],
+    "origin": {
+      "sheets": [{ "id": "main" }],
+      "parts": [
+        { "id": "r1", "sheet": "main", "name": "R1", "type": "R", "value": 1000 },
+        { "id": "r2", "sheet": "main", "name": "R2", "type": "R", "value": 1000 }
+      ],
+      "junctions": [
+        { "id": "n1", "sheet": "main", "name": "sense" },
+        { "id": "gnd", "sheet": "main", "name": "0" }
+      ],
+      "wires": [
+        { "id": "w1", "sheet": "main", "from": "pin:r1.1", "to": "junction:n1" },
+        { "id": "w2", "sheet": "main", "from": "pin:r1.2", "to": "junction:gnd" },
+        { "id": "w3", "sheet": "main", "from": "pin:r2.1", "to": "junction:n1" },
+        { "id": "w4", "sheet": "main", "from": "pin:r2.2", "to": "junction:gnd" }
+      ],
+      "board": {
+        "width": 40,
+        "height": 30,
+        "thickness": 1.6,
+        "placements": [
+          { "id": "p1", "part": "r1", "footprint": "CHIP_0805", "x": 10, "y": 10, "rotation": 0 },
+          { "id": "p2", "part": "r2", "footprint": "CHIP_0805", "x": 25, "y": 10, "rotation": 90 }
+        ],
+        "vias": [
+          { "id": "v1", "x": 20, "y": 20, "diameter": 0.8, "drill": 0.35 }
+        ]
+      }
+    }
+  }
+}

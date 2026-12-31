@@ -1,4 +1,5 @@
 #include "agent.h"
+#include <array>
 #include <string>
 #include <system_error>
 #include <exception>
@@ -14,10 +15,12 @@ namespace {
 Json parseInput(std::istream& input, bool deck = false)
 {
   std::string bytes;
-  char ch;
-  while (input.get(ch)) {
-    if (bytes.size() >= 1024uz * 1024) throw std::invalid_argument("Input exceeds 1 MiB");
-    bytes.push_back(ch);
+  std::array<char, 16384> block;
+  while (input) {
+    input.read(block.data(), block.size());
+    const auto n = static_cast<std::size_t>(input.gcount());
+    if (bytes.size() + n > 1024uz * 1024) throw std::invalid_argument("Input exceeds 1 MiB");
+    bytes.append(block.data(), n);
   }
   if (input.bad()) throw std::runtime_error("Failed to read input");
   if (deck) return {{"netlist", bytes}};
@@ -92,7 +95,8 @@ int run(int argc, fs::path::value_type **argv)
         std::ifstream data(file, std::ios::binary);
         if (!data) throw std::invalid_argument("Cannot open --input file");
         const auto ext = file.extension();
-        args = parseInput(data, ext == ".cir" || ext == ".sp" || ext == ".spice");
+        args = parseInput(
+          data, ext == ".cir" || ext == ".sp" || ext == ".spice" || ext == ".lib" || ext == ".sub");
       }
     } else if (command.empty()) {
       command = arg == "--help" || arg == "-h" ? "help" : arg;
@@ -103,6 +107,8 @@ int run(int argc, fs::path::value_type **argv)
     } else throw std::invalid_argument("Unexpected argument. Run openscad-agent help");
   }
   if (command.empty()) command = "help";
+  if (command == "subckt" && args.size() == 1 && args.contains("netlist"))
+    args = {{"action", "inspect"}, {"text", args.at("netlist")}};
   // Avoid probing every directory on PATH for local, in-memory operations.
   const bool full = command == "doctor" || command == "mcp";
   if (renderer.empty() &&
@@ -128,7 +134,8 @@ int run(int argc, fs::path::value_type **argv)
   if ((command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
        command == "studio" || command == "live" || command == "shove" || command == "layerchange" ||
        command == "autoroute" || command == "boardroute" || command == "diffpair" ||
-       command == "precision") &&
+       command == "precision" || command == "assembly" || command == "pairroute" ||
+       command == "meander" || command == "reroute" || command == "impedance" || command == "batch") &&
       !result.value("valid", true))
     return 3;
   if ((command == "pcb" || command == "drc" || command == "erc") && !result.at("valid").get<bool>())

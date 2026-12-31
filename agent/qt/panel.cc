@@ -14,6 +14,7 @@
 #include "qt/route_controls.h"
 #include "routing/routing.h"
 #include "waves.h"
+#include "workbench.h"
 
 #include <QBrush>
 #include <QComboBox>
@@ -317,6 +318,7 @@ void Panel::buildUi()
   tabs->addTab(schematicView_, "Schematic");
   tabs->addTab(boardTab, "Board layout");
   tabs->addTab(makeWaves(root_, tabs), "Waves");
+  tabs->addTab(makeWorkbench(root_, tabs), "Engineering");
   viewLayout->addWidget(tabs);
   body->addWidget(inspector);
   body->addWidget(viewFrame);

@@ -11,6 +11,7 @@
 
 #include <exception>
 #include <string>
+#include <string_view>
 
 namespace scadagent {
 Json diagnoseElectronics()
@@ -44,6 +45,28 @@ Json diagnoseElectronics()
   const auto probe = [](const std::string& name, const Json& args) {
     return studio::dispatch({{"tool", name}, {"arguments", args}});
   };
+  for (const auto *name : {"pairroute", "meander", "reroute", "impedance", "subckt"}) {
+    check(name, [&] {
+      const auto response = probe(name, studio::engineeringExample(name));
+      if (std::string_view(name) == "subckt")
+        return response.at("analysis") == "tran" && !response.at("samples").empty();
+      if (std::string_view(name) == "impedance")
+        return response.at("valid") == true && response.at("ohms") > 0;
+      return response.at("valid") == true && !response.at("changes").empty();
+    });
+  }
+  bool exactAssembly = false;
+  check("assembly", [&] {
+    const auto response = probe("assembly", studio::engineeringExample("assembly"));
+    exactAssembly = response.at("backendAvailable").get<bool>();
+    return response.at("placements").size() >= 2 &&
+           (exactAssembly
+              ? response.at("valid") == true && response.at("conflicts").empty()
+              : response.at("mappingValid") == true && response.at("checksPerformed") == false);
+  });
+  report["assembly"]["backendAvailable"] = exactAssembly;
+  report["assembly"]["probe"] =
+    exactAssembly ? "OCCT assembly and interference" : "package mapping only";
   check("studio",
         [&] { return studio::demo().at("valid") == true && studio::page().contains("EDA Studio"); });
   check("editor", [&] {

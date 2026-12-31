@@ -460,7 +460,7 @@ Json boardroute(const Json& args)
   need(args.is_object(), "boardroute request must be an object");
   const std::set<std::string> allowed{"action",  "project", "expectedRevision", "grid",
                                       "width",   "layers",  "diameter",         "drill",
-                                      "viaCost", "nets"};
+                                      "viaCost", "nets",    "searchBudget"};
   for (const auto& [k, v] : args.items()) {
     (void)v;
     need(allowed.contains(k), "unexpected boardroute field: " + k);
@@ -485,6 +485,13 @@ Json boardroute(const Json& args)
   const double diameter = args.contains("diameter") ? num(args.at("diameter"), "diameter", 1000) : 1.2;
   const double drill = args.contains("drill") ? num(args.at("drill"), "drill", 1000) : 0.6;
   const double viaCost = args.contains("viaCost") ? num(args.at("viaCost"), "viaCost", 10000) : 5.0;
+  std::size_t budgetLimit = 1'000'000;
+  if (args.contains("searchBudget")) {
+    need(args.at("searchBudget").is_number_integer() && args.at("searchBudget") > 0 &&
+           args.at("searchBudget") <= 1'000'000,
+         "searchBudget must be an integer from 1 to 1000000");
+    budgetLimit = args.at("searchBudget").get<std::size_t>();
+  }
   need(grid >= 0.1 && width > 0 && diameter > 0 && drill > 0 && drill < diameter && viaCost >= 0,
        "grid/width/via dimensions must be positive and viaCost cannot be negative");
   std::vector<int> layers;
@@ -571,16 +578,23 @@ Json boardroute(const Json& args)
                       .layer = layerOf(p),
                       .inset = field(p, "clearance", clearance)});
 
-  std::set<std::string> wanted;
+  std::vector<std::string> wanted;
+  std::set<std::string> wantedSet;
   if (args.contains("nets")) {
-    need(args.at("nets").is_array(), "nets must be an array");
-    for (const auto& n : args.at("nets"))
-      need(wanted.insert(str(n, "nets item")).second, "repeat net in boardroute request");
-  } else
-    for (const auto& p : pads) wanted.insert(p.net);
+    need(args.at("nets").is_array() && !args.at("nets").empty() && args.at("nets").size() <= 512,
+         "nets must be a non-empty array with at most 512 entries");
+    for (const auto& n : args.at("nets")) {
+      auto name = str(n, "nets item");
+      need(wantedSet.insert(name).second, "repeat net in boardroute request");
+      wanted.push_back(std::move(name));
+    }
+  } else {
+    for (const auto& p : pads) wantedSet.insert(p.net);
+    wanted.assign(wantedSet.begin(), wantedSet.end());
+  }
   std::map<std::string, std::vector<std::size_t>> netPads;
   for (std::size_t i = 0; i < pads.size(); ++i)
-    if (wanted.contains(pads[i].net)) netPads[pads[i].net].push_back(i);
+    if (wantedSet.contains(pads[i].net)) netPads[pads[i].net].push_back(i);
   for (const auto& n : wanted) need(netPads.contains(n), "selected net has no pads: " + n);
   const std::set<std::string> existingTraceIds = [&] {
     std::set<std::string> s;
@@ -595,7 +609,7 @@ Json boardroute(const Json& args)
   std::set<std::string> usedT = existingTraceIds, usedV = existingViaIds;
   Json changes = Json::array(), newTraces = Json::array(), newVias = Json::array(),
        metadata = Json::array();
-  std::size_t generated = 0, searchBudget = 1'000'000;
+  std::size_t generated = 0, searchBudget = budgetLimit;
   double totalCost = 0;
   for (const auto& net : wanted) {
     std::map<std::string, std::vector<std::size_t>> localPadShapes;
@@ -709,8 +723,8 @@ Json boardroute(const Json& args)
     result["metadata"] = {{"nets", metadata},
                           {"traceCount", 0},
                           {"viaCount", 0},
-                          {"expanded", 1'000'000 - searchBudget},
-                          {"searchBudget", 1'000'000},
+                          {"expanded", budgetLimit - searchBudget},
+                          {"searchBudget", budgetLimit},
                           {"cost", 0},
                           {"grid", grid},
                           {"width", width},
@@ -734,8 +748,8 @@ Json boardroute(const Json& args)
   result["metadata"] = {{"nets", metadata},
                         {"traceCount", newTraces.size()},
                         {"viaCount", newVias.size()},
-                        {"expanded", 1'000'000 - searchBudget},
-                        {"searchBudget", 1'000'000},
+                        {"expanded", budgetLimit - searchBudget},
+                        {"searchBudget", budgetLimit},
                         {"cost", totalCost},
                         {"grid", grid},
                         {"width", width},

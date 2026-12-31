@@ -189,6 +189,39 @@ double pointTraceDistance(scadagent::Point point, const Trace& trace)
   return best;
 }
 
+// Each original segment expanded by the allowed displacement is convex.
+// A chord is safe if both ends are in the same capsule. Subdivide at bends
+// and conservatively reject any span we cannot certify within the budget.
+bool covered(Point a, Point b, const Trace& reference, double limit, std::size_t& work, int depth)
+{
+  bool containsA = false;
+  bool containsB = false;
+  for (std::size_t i = 1; i < reference.points.size(); ++i) {
+    require(work > 0, "Shove search limit exceeded. Shorten the route");
+    --work;
+    const auto inside = [&](Point p) {
+      const auto delta = sub(p, closestOnSegment(p, reference.points[i - 1], reference.points[i]));
+      return dot(delta, delta) <= limit * limit;
+    };
+    const bool first = inside(a);
+    const bool second = inside(b);
+    if (first && second) return true;
+    containsA |= first;
+    containsB |= second;
+  }
+  if (!containsA || !containsB || depth == 0) return false;
+  const auto middle = scale(add(a, b), 0.5);
+  return covered(a, middle, reference, limit, work, depth - 1) &&
+         covered(middle, b, reference, limit, work, depth - 1);
+}
+
+bool withinPush(const Trace& path, const Trace& reference, double limit, std::size_t& work)
+{
+  for (std::size_t i = 1; i < path.points.size(); ++i)
+    if (!covered(path.points[i - 1], path.points[i], reference, limit + epsilon, work, 24)) return false;
+  return true;
+}
+
 double traceLength(const Trace& trace)
 {
   double result = 0;
@@ -202,7 +235,7 @@ double traceLength(const Trace& trace)
 std::optional<Trace> endpointPreservingDetour(const Trace& stationary, const Trace& movable,
                                               const Trace& original, const Json& pads, double required,
                                               double boardWidth, double boardHeight, double clearance,
-                                              double maxPush)
+                                              double maxPush, std::size_t& work)
 {
   double minX = std::numeric_limits<double>::infinity();
   double maxX = -minX;
@@ -277,6 +310,9 @@ std::optional<Trace> endpointPreservingDetour(const Trace& stationary, const Tra
       for (const auto& p : proposed.points)
         deviation = std::max(deviation, pointTraceDistance(p, original));
       if (deviation > maxPush + epsilon) continue;
+      if (!withinPush(proposed, original, maxPush, work) ||
+          !withinPush(original, proposed, maxPush, work))
+        continue;
       const double cost = traceLength(proposed) + 2 * deviation;
       if (cost < bestCost) {
         proposed.json["points"] = Json::array();
@@ -398,7 +434,7 @@ Json shove(const Json& args)
         workRemaining -= estimate;
         const auto detour =
           endpointPreservingDetour(stationary, movable, originals.at(moving), pads, required, boardWidth,
-                                   boardHeight, clearance, maxPush);
+                                   boardHeight, clearance, maxPush, workRemaining);
         if (!detour)
           throw std::invalid_argument("no endpoint-preserving detour fits for trace: " + moving);
         movable = *detour;

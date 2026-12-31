@@ -2,6 +2,34 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.7.0 跨層佈線、模型匯入與裝配驗證
+
+基準為 [1.6.0 dd3c16b](https://github.com/stevenke1981/openscad/commit/dd3c16be9b3668f27b98f3c2787750e21464df83)，修改前重跑 58/58。操作見 [Engineering 工作台](agent/ENGINEERING.md) 和 [Skill](agent/skills/openscad-engineering/SKILL.md)。下表 PASS 只涵蓋列出的案例。各工具使用 C++23，沿用既有 OpenSCAD 主視窗外掛邊界。
+
+|優先與參考能力|目前實作|驗收證據與結果|待補項目|
+|---|---|---|---|
+|P1 · KiCad / Altium 跨層差分對|[pairroute](agent/pairroute/pairroute.cc) 在中心線直段插入成對通孔，檢查焊盤、間距、孔環、長度偏差與最終 DRC|PASS · [四層範例](agent/examples/pairroute.json) L1 → L3，2 孔，兩線各 28.137734 mm，偏差 0，線隙 2.04 mm，孔環邊距 1.94 mm。[測試](agent/tests/pairroute.cc) 涵蓋失敗及 ID 碰撞|直段指定換層，層深均分。尚無盲埋孔、殘樁延遲及電氣時延配平|
+|P1 · 長度調校|[meander](agent/meander/meander.cc) 指定目標或參照線，依線段、週期上限與振幅產生交替折線|PASS · [測試](agent/tests/meander.cc) 和 [範例](agent/examples/meander.json) 5 → 8 mm，兩週期，誤差低於 1 μm，保留端點並驗證間距|單一走線幾何調長。待補多網群組與耦合約束|
+|P1 · 阻抗控制|[impedance](agent/impedance/impedance.cc) 依 [TI SLLA311 式 4–7](https://www.ti.com/lit/an/slla311/slla311.pdf) 估算微帶與對稱帶狀線，可反推線寬並量化，差分路徑逐層檢核|PASS · [計算測試](agent/tests/impedance.cc) 含反解、超限及拒絕不完整層規則。100 Ω 範例量化至 0.225 mm，估計 100.1305 Ω。跨層案例分別為 100.3049 / 99.6191 Ω|均勻截面近似。未驗證實板、阻焊、損耗、過孔不連續或場求解|
+|P1 · 進階自動佈線|[reroute](agent/reroute/reroute.cc) 按明確可移動清單逐步拆線、試排網路順序，最後一次提交整批變更|PASS · [測試](agent/tests/reroute.cc) 和 [範例](agent/examples/reroute.json) 第一次失敗，第二次搜尋展開 146 個狀態得到三條線，保留固定線|有搜尋預算，最多指定 24 個物件。未涵蓋全域最優與大型密集板成功率|
+|P1 · 即時推擠|[Qt](agent/qt/route_controls.cc) 以 85 ms 計時器合併游標變更，顯示新舊走線，預覽與套用分開。推擠上限雙向檢查整段|PASS · [U 形捷徑回歸](agent/tests/shove.cc) 修正前超限仍成功，修後拒絕。[QTest](agent/tests/qt_route.cc) 在同一案例驗證 5 mm 拒絕、20 mm 推動兩條、Esc、DRC、單次版本更新|單層，Via 與 Shove 互斥。無法證明整段符合上限時保守拒絕。85 ms 是排程間隔，沒有最壞延遲保證|
+|P1 · SPICE 模型匯入|[subckt](agent/subckt/subckt.cc) 解析 .SUBCKT、續行、參數、指定模型和巢狀 X，依宣告順序展開並由自研暫態求解器求解|PASS · [解析回歸](agent/tests/subckt.cc) 含 pF、未知參數、遞迴和模型拒絕。[合成 RC 參照](agent/tests/subckt-reference.cjs) 2 kΩ、500 pF，400 步取 6 點比對 ngspice 47，最大差 4.361 mV，門檻 20 mV，另核對斜坡解析解|支援的語法與元件子集見工作台文件。MOS Level 1、BJT 簡化模型，未全面驗收第三方原廠庫、行為源及加密模型|
+|P1 · OCCT23 整板裝配|[assembly](agent/assembly/assembly.cc) 將每個 placement 映射至共用精密封裝，對鑽孔板件及元件執行交集體積檢查，通過才輸出 STEP|PASS · [測試](agent/tests/assembly.cc) 覆蓋旋轉、重疊、孔越界、名稱歧義、未支援封裝、無後端與 STEP 回讀。CLI 和 MCP 均匯出兩顆元件與一個過孔的範例|目前支援四種封裝、矩形板與機械實體，未納入銅層、平面與任意外殼。無後端只做映射檢查|
+|P0 · GUI、CLI、MCP、Skills|[Qt 工作台](agent/qt/workbench.cc) 六項工具、非同步運算、路徑及剖面預覽、版本保護套用、波形發布、STEP 匯出，重用 live / scope|PASS · [Qt 測試](agent/tests/qt_workbench.cc)、[傳輸比對](agent/tests/studio-transport.cjs)、[即時同步](agent/tests/live-sync.cjs)。安裝版 help 列 47 工具，doctor 通過，37 組 CLI/MCP 比對與 9 次通知通過|工作台以可編輯 JSON 設定參數，需手動選擇使用目前專案。範例預覽獨立於旁邊的 3D 場景|
+|P0 · CLI 效能|[batch](agent/batch/batch.cc) 一個行程內依序處理 1–64 個唯讀工作，另將 CLI 輸入改成分塊讀取|PASS · [批次測試](agent/tests/batch.cc) 及 [CLI 負例](agent/tests/cli.cmake) 驗證拒絕寫入、遞迴、輸入上限及無效參數，效能見下|輸出預算 4 MiB。逐項重讀檔案，沒有跨工作快照|
+
+### 1.7 驗收環境與測量
+
+- Windows 11、Ryzen 9 3900X、32 GB，WinLibs GCC 16.2、Qt 6.12.1、OCCT23、ngspice 47。Qt / OCCT 啟用 CTest **67/67 PASS**，無 Qt / OCCT 的 C++ deterministic gate **61/61 PASS**，JavaScript 9 項檢查 PASS。安裝版 Studio 與路由瀏覽器流程 PASS。受影響的 30 個 C++ 翻譯單元 clang-tidy 無專案警告，beautify.sh --check 使用本機 clang-format 23.1.7。其他編譯器、跨平台及根專案全套測試 NOT_RUN。
+- 實機驗證沿用已建置的 OpenSCAD 主程式靜態庫，以隔離設定的測試入口載入新版 DLL，檢查 Window 選單、F5、浮動、停駐、板件、波形、差分對及阻抗圖。獨立審查確認初版窄面板右側截斷，工具列拆兩排後同步狀態、圖、載入及匯出按鈕均完整。另驗證 640×420 與 1024×680、鍵盤焦點、錯誤和過期版本。
+- 獨立視覺複核依序為構圖 5/5（3D 與雙欄工作台）、可讀性 5/5（長度與間距摘要）、色彩 5/5（分層線色及剖面）、間距 5/5（無右側裁切）、互動 5/5（預覽、拒絕與套用狀態）、用途 5/5（板件及孔位對照）。按 20/15/20/15/15/15 加權得 100/100，無重大缺陷。畫面證據為本機測試輸出 integrated-pair、integrated-impedance、integrated-board、workbench-compact 及 route-shove-drc，未提交建置產物。
+- 同機比較基準與安裝版，使用相同 divider.eda.json，先暖機，每組交錯測 20 次，時間含啟動與輸出，單位 ms。[單次求解](agent/tests/cli-benchmark.cjs) 驗證 2.5 V，[十次求解](agent/tests/batch-benchmark.cjs) 再逐筆比對完整 JSON。使用 batch 後相對基準逐次啟動的中位數加速 7.49 倍，單次請求無明顯提升。單板小型測量無法代表所有負載。
+
+|量測|1.6.0 逐次 p50 / p95|1.7.0 逐次 p50 / p95|1.7.0 批次 p50 / p95|
+|---|---|---|---|
+|單次求解|28.33 / 29.49|28.23 / 29.88|N/A|
+|十次求解|276.10 / 304.26|281.60 / 296.43|36.86 / 42.07|
+
 ## 1.6.0 原生工作區、整板走線與元件模型
 
 以 [1.5.0 a953513](https://github.com/stevenke1981/openscad/commit/a95351325d5e62949d8431b73c5453e59170fb5a) 為基準，修改前重跑 49/49。以下 PASS 限於所列輸入及觀察，歷史章節保留各版當時的限制。操作見 [Native EDA tools](agent/NATIVE.md) 和 [Skill](agent/skills/openscad-native/SKILL.md)。

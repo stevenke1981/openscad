@@ -1,4 +1,5 @@
 #include "live/live.h"
+#include "batch/batch.h"
 #include "agent.h"
 #include "studio/studio.h"
 #include "eda/project.h"
@@ -134,6 +135,7 @@ Json Session::call(const std::string& name, const Json& args)
     if (!args.contains(key.get<std::string>()))
       throw std::invalid_argument("Required field: " + key.get<std::string>());
   }
+  if (name == "batch") return evaluateBatch(*this, args.at("requests"));
   if (name == "help")
     return {{"usage",
              "openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [JSON | --input "
@@ -147,6 +149,13 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent shove --input push.json",
               "openscad-agent layerchange --input via.json",
               "openscad-agent boardroute --input board.json",
+              "openscad-agent pairroute --input pairroute.json",
+              "openscad-agent meander --input meander.json",
+              "openscad-agent impedance --input impedance.json",
+              "openscad-agent reroute --input reroute.json",
+              "openscad-agent subckt --input vendor.lib",
+              "openscad-agent assembly --input board-assembly.json",
+              "openscad-agent batch --input batch.json",
               "openscad-agent diffpair --input pair.json",
               R"(openscad-agent device '{"action":"list"}')",
               R"(openscad-agent precision '{"action":"list"}')",
@@ -230,6 +239,16 @@ Json Session::call(const std::string& name, const Json& args)
     const auto packageCount = footprints(Json::object()).at("footprints").size();
     auto modules = diagnoseElectronics();
     try {
+      const Json job{{"name", "impedance"}, {"arguments", studio::engineeringExample("impedance")}};
+      const auto batch = evaluateBatch(*this, Json::array({job, job}));
+      if (batch.at("valid") != true || batch.at("results")[0] != batch.at("results")[1])
+        throw std::runtime_error("Inconsistent batch evaluation");
+      modules["batch"] = {{"ok", true}};
+    } catch (const std::exception& e) {
+      modules["batch"] = {{"ok", false}, {"error", e.what()}};
+      modules["ok"] = false;
+    }
+    try {
       const Staging scratch(root);
       const auto demo = live::execute(scratch.dir, {{"action", "read"}});
       if (live::snapshot(scratch.dir) != demo.at("project"))
@@ -254,7 +273,7 @@ Json Session::call(const std::string& name, const Json& args)
     modules["qt"] = {{"built", true},
                      {"hostOption", "ENABLE_EDA_STUDIO"},
                      {"plugin", "openscad-eda-panel"},
-                     {"views", {"Schematic", "Board", "Waves"}},
+                     {"views", {"Schematic", "Board", "Waves", "Engineering"}},
                      {"probe", "openscad-eda-qt --root DIR --screenshot preview.png"}};
 #else
     modules["qt"] = {{"built", false}, {"option", "OPENSCAD_AGENT_QT"}};
@@ -345,12 +364,22 @@ Json Session::call(const std::string& name, const Json& args)
     return channel;
   }
   if (name == "live") return live::execute(root, args);
-  if (name == "boardroute" || name == "diffpair" || name == "precision" || name == "device" ||
-      name == "transient" || name == "shove" || name == "layerchange" || name == "autoroute" ||
-      name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
-      name == "mechanical" || name == "nonlinear") {
+  if (name == "pairroute" || name == "meander" || name == "impedance" || name == "reroute" ||
+      name == "subckt" || name == "assembly" || name == "boardroute" || name == "diffpair" ||
+      name == "precision" || name == "device" || name == "transient" || name == "shove" ||
+      name == "layerchange" || name == "autoroute" || name == "eda" || name == "studio" ||
+      name == "editor" || name == "routing" || name == "catalog" || name == "mechanical" ||
+      name == "nonlinear") {
     auto request = args;
     request.erase("output");
+    if (name == "subckt" && request.contains("path")) {
+      if (request.contains("text")) throw std::invalid_argument("Choose path or inline SPICE text");
+      const auto ext = fs::path(request.at("path").get<std::string>()).extension().string();
+      if (ext != ".lib" && ext != ".sub" && ext != ".cir" && ext != ".spice" && ext != ".sp")
+        throw std::invalid_argument("Use a flat .lib, .sub, .cir, .sp or .spice filename");
+      request["text"] = readSource(root / filename(request.at("path"), ext));
+      request.erase("path");
+    }
     if (request.contains("path")) {
       if (request.contains("project")) throw std::invalid_argument("Choose path or inline project");
       const auto bytes = readSource(root / filename(request.at("path"), ".json"));
@@ -373,12 +402,13 @@ Json Session::call(const std::string& name, const Json& args)
       }
       auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
       if (!args.contains("output")) return result;
-      if (name == "mechanical" || name == "precision") {
+      if (name == "mechanical" || name == "precision" || name == "assembly") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "nonlinear" || name == "transient" || name == "device") {
+      if (name == "nonlinear" || name == "transient" || name == "device" || name == "subckt" ||
+          name == "impedance") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }
@@ -391,6 +421,8 @@ Json Session::call(const std::string& name, const Json& args)
       }
       if (name != "studio" && request.at("action") != "apply")
         throw std::invalid_argument("Only apply can publish an edit");
+      if (!result.value("valid", true))
+        throw std::invalid_argument("Resolve routing conflicts before publishing");
       result["output"] = save(".json", result.at("project").dump() + "\n");
       result.erase("project");
       return result;

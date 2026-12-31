@@ -1,4 +1,5 @@
 #include "precision.h"
+#include "detail.h"
 #include "mechanical/step.h"
 #include "agent.h"
 #include <utility>
@@ -323,6 +324,30 @@ TopoDS_Shape transformed(const TopoDS_Shape& shape, double x, double y, double z
 #endif
 
 }  // namespace
+
+#ifdef SCADAGENT_OCCT_AVAILABLE
+precision_detail::PackageShape precision_detail::buildPackage(const std::string& packageId,
+                                                              const std::string& variant)
+{
+  const Geometry geometry = build(packageById(packageId), variant);
+  return {.shape = geometry.shape,
+          .pins = geometry.pins,
+          .holeDiameter = geometry.holeDiameter,
+          .envelopeX = geometry.envelopeX,
+          .envelopeY = geometry.envelopeY};
+}
+
+TopoDS_Shape precision_detail::place(const TopoDS_Shape& shape, double x, double y, double z,
+                                     double rotation)
+{
+  return transformed(shape, x, y, z, rotation);
+}
+
+Json precision_detail::exportStep(const TopoDS_Shape& shape)
+{
+  return exportAndRead(shape);
+}
+#endif
 
 Json precision(const Json& args)
 {

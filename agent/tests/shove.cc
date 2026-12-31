@@ -96,6 +96,13 @@ int main()
   auto limited = request("preview");
   limited["maxPush"] = 1;
   assert(rejects(limited));
+  // A shortcut across a U has corners close to the original legs but its
+  // middle is far outside either leg's allowed displacement.
+  current["design"]["board"]["traces"][0]["points"] = {{2, 3}, {2, 12}, {18, 12}, {18, 3}};
+  limited["points"] = {{10, 5}, {10, 15}};
+  if (!rejects(limited)) throw std::runtime_error("maxPush missed segment interior");
+  limited["maxPush"] = 9;
+  if (rejects(limited)) throw std::runtime_error("valid detour rejected");
   auto stale = request("preview");
   stale["expectedRevision"] = 6;
   assert(rejects(stale));

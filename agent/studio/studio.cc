@@ -1,3 +1,9 @@
+#include "pairroute/pairroute.h"
+#include "meander/meander.h"
+#include "impedance/impedance.h"
+#include "reroute/reroute.h"
+#include "subckt/subckt.h"
+#include "assembly/assembly.h"
 #include "boardroute/boardroute.h"
 #include "diffpair/diffpair.h"
 #include "device/device.h"
@@ -27,6 +33,17 @@ std::string page()
   return result;
 }
 
+Json engineeringExample(const std::string& name)
+{
+  if (name == "pairroute") return Json::parse(pairrouteSample);
+  if (name == "meander") return Json::parse(meanderSample);
+  if (name == "impedance") return Json::parse(impedanceSample);
+  if (name == "reroute") return Json::parse(rerouteSample);
+  if (name == "subckt") return Json::parse(subcktSample);
+  if (name == "assembly") return Json::parse(assemblySample);
+  throw std::invalid_argument("Unknown engineering example");
+}
+
 Json pairDemo()
 {
   return Json::parse(pairExample);
@@ -50,6 +67,12 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "pairroute") return eda::pairroute(args);
+  if (name == "meander") return eda::meander(args);
+  if (name == "impedance") return eda::impedance(args);
+  if (name == "reroute") return eda::reroute(args);
+  if (name == "subckt") return eda::subckt(args);
+  if (name == "assembly") return eda::assembly(args);
   if (name == "boardroute") return eda::boardroute(args);
   if (name == "diffpair") return eda::diffpair(args);
   if (name == "device") return eda::device(args);

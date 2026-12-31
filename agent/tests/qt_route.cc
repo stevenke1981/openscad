@@ -17,11 +17,13 @@
 #include <QComboBox>
 #include <QGraphicsView>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTest>
 #include <QTemporaryDir>
 
+#include <cstddef>
 #include <exception>
 #include <filesystem>
 #include <functional>
@@ -229,8 +231,88 @@ int main(int argc, char **argv)
     require(viaState.at("design").at("board").at("traces").size() == 5,
             "through-via apply did not publish both layer segments");
 
-    std::cout
-      << "PASS Qt route pad/bend/pad, DRC failure, preview/apply/undo and revision-zero conflict\n";
+    // Live shove candidate follows the mouse, then the final preview and atomic apply preserve DRC.
+    const auto shoveRoot = root / "shove-workspace";
+    std::filesystem::create_directory(shoveRoot);
+    scadagent::live::execute(shoveRoot, Json{{"action", "init"}, {"project", viaProject}});
+    scadagent::qt::Panel shovePanel(shoveRoot);
+    shovePanel.resize(1280, 780);
+    shovePanel.show();
+    QTest::qWait(100);
+    auto *shoveTabs = shovePanel.findChild<QTabWidget *>("designTabs");
+    auto const *shoveView = shovePanel.findChild<QGraphicsView *>("boardView");
+    auto const *shoveRoute =
+      dynamic_cast<scadagent::qt::RouteControls *>(shovePanel.findChild<QWidget *>("routeControls"));
+    auto *shoveToggle = shovePanel.findChild<QCheckBox *>("routeShove");
+    auto *shoveStart = shovePanel.findChild<QPushButton *>("routeStart");
+    auto *shovePreview = shovePanel.findChild<QPushButton *>("routePreview");
+    auto *shoveApply = shovePanel.findChild<QPushButton *>("routeApply");
+    auto const *shoveStatus = shovePanel.findChild<QLabel *>("routeStatus");
+    require(shoveTabs && shoveView && shoveRoute && shoveToggle && shoveStart && shovePreview &&
+              shoveApply && shoveStatus,
+            "interactive shove controls are missing");
+    shoveTabs->setCurrentIndex(1);
+    QTest::qWait(80);
+    const Json shoveBefore = scadagent::live::execute(shoveRoot, Json{{"action", "read"}});
+    shoveToggle->setChecked(true);
+    QTest::mouseClick(shoveStart, Qt::LeftButton);
+    clickPad(shoveRoute, shoveView, "V1.1");
+    QTest::mouseMove(shoveView->viewport(),
+                     shoveView->mapFromScene(shoveRoute->scenePointForPhysical(8, 19)));
+    QTest::keyClick(const_cast<QGraphicsView *>(shoveView), Qt::Key_Escape);
+    QTest::qWait(110);
+    require(!shoveApply->isEnabled() && shoveStatus->text().contains("cancelled"),
+            "Esc did not cancel a pending shove candidate");
+    QTest::mouseClick(shoveStart, Qt::LeftButton);
+    clickPad(shoveRoute, shoveView, "V1.1");
+    clickBend(shoveView, shoveRoute->scenePointForPhysical(8, 19));
+    const auto targetPoint = shoveRoute->padScenePoint("R1.1");
+    if (!targetPoint) throw std::runtime_error("shove target pad missing");
+    const QPoint targetViewport = shoveView->mapFromScene(targetPoint.value());
+    QTest::mouseMove(shoveView->viewport(), targetViewport);
+    QTest::mouseMove(const_cast<QGraphicsView *>(shoveView),
+                     shoveView->viewport()->mapTo(shoveView, targetViewport));
+    QMouseEvent moveEvent(QEvent::MouseMove, QPointF(targetViewport),
+                          QPointF(shoveView->viewport()->mapToGlobal(targetViewport)), Qt::NoButton,
+                          Qt::NoButton, Qt::NoModifier);
+    QApplication::sendEvent(shoveView->viewport(), &moveEvent);
+    // t3 runs up to y=29. A shortcut below the pads would silently
+    // exceed the default 5 mm displacement even with both ends preserved.
+    waitUntil([&] { return shoveStatus->text().contains("Shove blocked"); },
+              "Default push limit must reject the shortcut");
+    require(!shoveApply->isEnabled(), "Blocked shove must not be applicable");
+    saveShot(shots, "route-shove-limit.png", shovePanel);
+    auto *limit = shovePanel.findChild<QDoubleSpinBox *>("routeMaxPush");
+    require(limit && limit->isEnabled(), "Shove displacement control missing");
+    limit->setValue(20);
+    QApplication::sendEvent(shoveView->viewport(), &moveEvent);
+    bool shoveDisplaced = false;
+    for (int attempt = 0; attempt < 150 && !shoveDisplaced; ++attempt) {
+      shoveDisplaced = shoveStatus->text().contains("track(s) displaced");
+      if (!shoveDisplaced) QTest::qWait(20);
+    }
+    require(shoveDisplaced, "debounced cursor preview did not displace a conflicting trace: " +
+                              shoveStatus->text().toStdString());
+    saveShot(shots, "route-shove-preview.png", shovePanel);
+    clickPad(shoveRoute, shoveView, "R1.1");
+    QTest::mouseClick(shovePreview, Qt::LeftButton);
+    require(shoveApply->isEnabled(),
+            "atomic shove DRC preview did not pass: " + shoveStatus->text().toStdString());
+    saveShot(shots, "route-shove-drc.png", shovePanel);
+    QTest::mouseClick(shoveApply, Qt::LeftButton);
+    waitUntil(
+      [&] { return shovePanel.currentRevision() == shoveBefore.at("revision").get<std::size_t>() + 1; },
+      "atomic shove apply did not publish one revision");
+    const Json shoveAfter = scadagent::live::execute(shoveRoot, Json{{"action", "read"}});
+    bool movedExisting = false;
+    for (const auto& beforeTrace : shoveBefore.at("design").at("board").at("traces"))
+      for (const auto& afterTrace : shoveAfter.at("design").at("board").at("traces"))
+        if (beforeTrace.at("id") == afterTrace.at("id") &&
+            beforeTrace.at("points") != afterTrace.at("points"))
+          movedExisting = true;
+    require(movedExisting, "shove apply did not publish displaced trace geometry");
+
+    std::cout << "PASS Qt route, DRC, via, revision conflict, and interactive shove preview/apply\n";
   } catch (const std::exception& error) {
     std::cerr << "FAIL Qt route interaction: " << error.what() << '\n';
     return 1;

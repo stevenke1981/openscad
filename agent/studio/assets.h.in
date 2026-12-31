@@ -4,5 +4,11 @@ inline constexpr auto html = R"studio(@STUDIO_HTML@)studio";
 inline constexpr auto css = R"studio(@STUDIO_CSS@)studio";
 inline constexpr auto script = R"studio(@STUDIO_JS@)studio";
 inline constexpr auto pairExample = R"studio(@PAIR_EXAMPLE@)studio";
+inline constexpr auto pairrouteSample = R"sample(@EXAMPLE_pairroute@)sample";
+inline constexpr auto meanderSample = R"sample(@EXAMPLE_meander@)sample";
+inline constexpr auto impedanceSample = R"sample(@EXAMPLE_impedance@)sample";
+inline constexpr auto rerouteSample = R"sample(@EXAMPLE_reroute@)sample";
+inline constexpr auto subcktSample = R"sample(@EXAMPLE_subckt@)sample";
+inline constexpr auto assemblySample = R"sample(@EXAMPLE_assembly@)sample";
 inline constexpr auto example = R"studio(@STUDIO_EXAMPLE@)studio";
 }

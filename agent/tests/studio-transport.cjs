@@ -20,6 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
+  "pairroute", "meander", "impedance", "subckt", "assembly", "reroute", "batch",
   "scope",
   "boardroute",
   "diffpair",
@@ -180,6 +181,16 @@ if (exact)
       output: "model.step",
     },
   ]);
+const example = (name) =>
+  JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/" + name + ".json"), "utf8"));
+for (const name of ["pairroute", "meander", "impedance", "reroute", "subckt", "batch"])
+  cases.push([name, example(name)]);
+const library = example("subckt").text;
+for (const root of [cli, mcp]) fs.writeFileSync(path.join(root, "filter.lib"), library);
+cases.push(["subckt", { action: "inspect", path: "filter.lib" }]);
+cases.push(["assembly", example("board-assembly"), exact ? 0 : 3]);
+if (exact)
+  cases.push(["assembly", { ...example("board-assembly"), action: "step", output: "board.step" }]);
 const expected = cases.map(([name, args, rc], i) => {
   add(i + 20, "tools/call", { name, arguments: args });
   return invoke(name, args, rc);
@@ -198,7 +209,7 @@ assert.equal(expected[2].cursor.value, wave.samples[10].currents.rc);
 assert.equal(expected[3].valid, true);
 assert.ok(expected[3].vias.length >= 4);
 assert.equal(expected[4].changes.length, 2);
-const publications = exact ? 8 : 6;
+const publications = exact ? 9 : 6;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -213,6 +224,8 @@ for (const [i, result] of expected.entries()) {
 }
 for (const root of [cli, mcp]) {
   assert.ok(!fs.existsSync(path.join(root, "stale.json")));
+  if (exact)
+    assert.ok(fs.readFileSync(path.join(root, "board.step"), "utf8").startsWith("ISO-10303-21;"));
   if (exact)
     assert.ok(fs.readFileSync(path.join(root, "sot23.step"), "utf8").startsWith("ISO-10303-21;"));
   if (exact)

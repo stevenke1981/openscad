@@ -1,0 +1,22 @@
+{
+  "requests": [
+    {
+      "name": "impedance",
+      "arguments": {
+        "action": "synthesize",
+        "er": 4.2,
+        "height": 0.18,
+        "thickness": 0.035,
+        "target": 50,
+        "tolerance": 2
+      }
+    },
+    {
+      "name": "subckt",
+      "arguments": {
+        "action": "inspect",
+        "text": ".subckt DIV a b c\nR1 a b 1k\nR2 b c 1k\n.ends DIV\n"
+      }
+    }
+  ]
+}

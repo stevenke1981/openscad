@@ -1,0 +1,33 @@
+{
+  "action": "simulate",
+  "text": "* A small reusable RC low-pass cell\n.SUBCKT LOWPASS IN OUT PARAMS: R=1k C=1u\nR1 IN OUT {R}\nC1 OUT 0 {C}\n.ENDS LOWPASS\n",
+  "step": 0.0001,
+  "steps": 100,
+  "uic": true,
+  "components": [
+    {
+      "name": "VIN",
+      "type": "V",
+      "a": "vin",
+      "b": "0",
+      "value": 0,
+      "waveform": {
+        "type": "pulse",
+        "low": 0,
+        "high": 5,
+        "delay": 0,
+        "rise": 0.00001,
+        "fall": 0.00001,
+        "width": 0.02,
+        "period": 0.04
+      }
+    },
+    {
+      "name": "U1",
+      "type": "X",
+      "subckt": "LOWPASS",
+      "pins": ["vin", "out"],
+      "params": {"R": 1000, "C": 0.000001}
+    }
+  ]
+}

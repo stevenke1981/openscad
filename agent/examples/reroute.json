@@ -1,0 +1,57 @@
+{
+  "action": "preview",
+  "expectedRevision": 0,
+  "project": {
+    "format": "openscad.eda/1",
+    "units": {"length": "mm", "angle": "deg", "electrical": "SI"},
+    "id": "reroute-demo",
+    "revision": 0,
+    "events": [],
+    "origin": {
+    "sheets": [{"id": "main"}],
+    "parts": [
+      {"id": "ra", "name": "R1", "sheet": "main", "type": "R", "value": 1000},
+      {"id": "rb", "name": "R2", "sheet": "main", "type": "R", "value": 1000},
+      {"id": "rc", "name": "R3", "sheet": "main", "type": "R", "value": 1000}
+    ],
+    "junctions": [
+      {"id": "route", "name": "route", "sheet": "main"},
+      {"id": "barrier", "name": "barrier", "sheet": "main"},
+      {"id": "ground", "name": "0", "sheet": "main"}
+    ],
+    "wires": [
+      {"id": "w1", "sheet": "main", "from": "pin:ra.1", "to": "junction:route"},
+      {"id": "w2", "sheet": "main", "from": "pin:rb.1", "to": "junction:route"},
+      {"id": "w3", "sheet": "main", "from": "pin:ra.2", "to": "junction:barrier"},
+      {"id": "w4", "sheet": "main", "from": "pin:rc.1", "to": "junction:barrier"},
+      {"id": "w5", "sheet": "main", "from": "pin:rb.2", "to": "junction:ground"},
+      {"id": "w6", "sheet": "main", "from": "pin:rc.2", "to": "junction:ground"}
+    ],
+    "board": {
+      "width": 30,
+      "height": 25,
+      "thickness": 1.6,
+      "clearance": 0.4,
+      "layers": 4,
+      "placements": [
+        {"id": "p1", "part": "ra", "footprint": "CHIP_0805", "x": 6, "y": 12},
+        {"id": "p2", "part": "rb", "footprint": "CHIP_0805", "x": 24, "y": 12},
+        {"id": "p3", "part": "rc", "footprint": "CHIP_0805", "x": 24, "y": 22}
+      ],
+      "traces": [
+        {"id": "wall", "net": "barrier", "width": 0.6, "layer": 1,
+         "points": [[7,12],[15,12],[15,1],[15,24],[23,22]]},
+        {"id": "keep", "net": "0", "width": 0.6, "layer": 1,
+         "points": [[25,12],[25,22]]},
+        {"id": "fixed", "net": "0", "width": 0.6, "layer": 1,
+         "points": [[25,12],[28,12]]}
+      ]
+    }
+    }
+  },
+  "movable": {"traces": ["keep", "wall"], "vias": []},
+  "layers": [1],
+  "grid": 1,
+  "width": 0.6,
+  "viaCost": 5
+}

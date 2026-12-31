@@ -223,6 +223,7 @@ Json Session::tools() const
                          {"drill", number},
                          {"viaCost", {{"type", "number"}, {"minimum", 0}}},
                          {"nets", list(text)}});
+  boardRoute["searchBudget"] = {{"type", "integer"}, {"minimum", 1}, {"maximum", 1000000}};
   add("boardroute",
       "Connect disconnected board nets with bounded multilayer search and through vias. Inspect valid "
       "and changes before committing.",
@@ -239,6 +240,93 @@ Json Session::tools() const
   add("diffpair", "Offset a pair along a centerline in mm. Check skew, gap, pad endpoints and DRC.",
       object(pairRoute, {"action", "expectedRevision", "positive", "negative", "centerline", "width",
                          "gap", "layer", "maxSkew"}));
+  const Json profile{{"geometry", {{"type", "string"}, {"enum", {"microstrip", "stripline"}}}},
+                     {"er", number},
+                     {"height", number},
+                     {"thickness", number},
+                     {"target", number},
+                     {"tolerance", number}};
+  auto perLayer = profile;
+  perLayer["layer"] = layer;
+  auto calculation = profile;
+  calculation.update(Json{{"action", {{"type", "string"}, {"enum", {"analyze", "synthesize"}}}},
+                          {"width", number},
+                          {"gap", number},
+                          {"widthStep", number},
+                          {"output", text}});
+  add("impedance",
+      "Estimate nominal ohms or synthesize width in mm. Add gap for differential. Height is dielectric "
+      "to one plane. Tolerance in percent.",
+      object(calculation, {"action", "er", "height", "thickness"}));
+  pairRoute.update(
+    Json{{"diameter", number},
+         {"drill", number},
+         {"transitions", list(object({{"index", revision}, {"layer", layer}}, {"index", "layer"}))},
+         {"impedance", list(object(perLayer, {"layer", "er", "height", "thickness", "target"}))}});
+  add("pairroute",
+      "Route a pair with matched through vias at straight centerline vertices. Optionally check a "
+      "nominal impedance rule per used layer.",
+      object(pairRoute, {"action", "expectedRevision", "positive", "negative", "centerline", "width",
+                         "gap", "layer", "maxSkew", "transitions"}));
+  add("meander",
+      "Lengthen a trace with a serpentine. Set pitch and either targetLength in mm or matchTraceId.",
+      object({{"action", routeBase.at("action")},
+              {"expectedRevision", revision},
+              {"project", record},
+              {"path", text},
+              {"traceId", text},
+              {"pitch", number},
+              {"targetLength", number},
+              {"matchTraceId", text},
+              {"segment", revision},
+              {"side", {{"type", "integer"}, {"enum", {-1, 1}}}},
+              {"maxAmplitude", number},
+              {"tolerance", number},
+              {"output", text}},
+             {"action", "expectedRevision", "traceId", "pitch"}));
+  boardRoute.erase("searchBudget");
+  boardRoute.erase("nets");
+  boardRoute["movable"] = object({{"traces", list(text)}, {"vias", list(text)}});
+  add("reroute",
+      "Search alternate net orders. Only explicitly movable trace and via IDs may be removed. Review "
+      "changes before apply.",
+      object(boardRoute, {"action", "expectedRevision", "movable"}));
+  add("subckt",
+      "Inspect, expand or simulate a bounded SPICE .SUBCKT library. Supply text or a workspace file. "
+      "Bind X pins in declared order.",
+      object({{"action", {{"type", "string"}, {"enum", {"inspect", "expand", "simulate"}}}},
+              {"text", text},
+              {"path", text},
+              {"name", text},
+              {"instance", text},
+              {"pins", list(text)},
+              {"params", record},
+              {"components", list(record)},
+              {"step", number},
+              {"steps", revision},
+              {"uic", {{"type", "boolean"}}},
+              {"reltol", number},
+              {"abstol", number},
+              {"vntol", number},
+              {"maxSubsteps", revision},
+              {"output", text}},
+             {"action"}));
+  add("assembly",
+      "Resolve all board packages and check OCCT solid interference. STEP requires an available backend "
+      "and a clean assembly.",
+      object({{"action", {{"type", "string"}, {"enum", {"inspect", "step"}}}},
+              {"project", record},
+              {"path", text},
+              {"packages", record},
+              {"variant", {{"type", "string"}, {"enum", {"minimum", "nominal", "maximum"}}}},
+              {"output", text}},
+             {"action"}));
+  add(
+    "batch",
+    "Run 1 to 64 ordered read-only analyses or route previews in one session. No publication or nested "
+    "batches.",
+    object({{"requests", list(object({{"name", text}, {"arguments", record}}, {"name", "arguments"}))}},
+           {"requests"}));
   add("precision",
       "List or inspect packages and tolerance variants. STEP requires OCCT23. Optional board placement "
       "uses matching footprint.",
