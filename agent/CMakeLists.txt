@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSCADAgent VERSION 1.10.0 LANGUAGES CXX)
+project(OpenSCADAgent VERSION 1.11.0 LANGUAGES CXX)
 
 if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
@@ -75,12 +75,17 @@ add_library(OpenSCAD::EDA ALIAS openscad-agent-eda)
 target_link_libraries(openscad-agent-eda PUBLIC openscad-agent-spice openscad-agent-footprints
                       openscad-agent-multilayer openscad-agent-schematic openscad-agent-rules
                       openscad-agent-waveform)
-foreach(module IN ITEMS catalog editor routing nonlinear mechanical transient layerchange shove autoroute boardroute diffpair device pairroute meander impedance reroute subckt field delay dense bsim maxwell compact pdk hdi escape zones fdtd fem boardem mos fanout planes)
+foreach(module IN ITEMS catalog editor routing nonlinear mechanical transient layerchange shove autoroute boardroute diffpair device pairroute meander impedance reroute subckt field delay dense bsim maxwell compact pdk hdi escape zones fdtd fem boardem mos fanout planes globalroute x2 dfm foundry)
   agent_library(openscad-agent-${module} ${module}/${module}.cc)
   target_link_libraries(openscad-agent-${module} PUBLIC OpenSCAD::EDA)
 endforeach()
 agent_library(openscad-agent-corners process/process.cc)
 target_link_libraries(openscad-agent-corners PRIVATE OpenSCAD::EDA openscad-agent-pdk openscad-agent-bsim openscad-agent-spiceexpr)
+target_sources(openscad-agent-mos PRIVATE bsimdc/bsimdc.cc)
+target_sources(openscad-agent-fem PRIVATE sparsefem/sparsefem.cc)
+target_sources(openscad-agent-fdtd PRIVATE gpufdtd/gpufdtd.cc)
+target_link_libraries(openscad-agent-foundry PRIVATE openscad-agent-corners openscad-agent-mos openscad-agent-spiceexpr openscad-agent-pdk openscad-agent-bsim)
+target_link_libraries(openscad-agent-x2 PRIVATE openscad-agent-planes openscad-agent-dfm)
 target_link_libraries(openscad-agent-planes PRIVATE openscad-agent-zones)
 target_link_libraries(openscad-agent-mechanical PRIVATE openscad-agent-planes)
 target_link_libraries(openscad-agent-compact PRIVATE openscad-agent-mos)
@@ -96,7 +101,7 @@ target_link_libraries(openscad-agent-device PUBLIC openscad-agent-transient open
 target_link_libraries(openscad-agent-pairroute PUBLIC openscad-agent-diffpair openscad-agent-impedance)
 target_link_libraries(openscad-agent-reroute PUBLIC openscad-agent-boardroute)
 target_link_libraries(openscad-agent-subckt PUBLIC openscad-agent-transient)
-target_sources(openscad-agent-mechanical PRIVATE mechanical/detail.cc precision/precision.cc assembly/assembly.cc copper/copper.cc stackup/stackup.cc finish/finish.cc)
+target_sources(openscad-agent-mechanical PRIVATE mechanical/detail.cc precision/precision.cc assembly/assembly.cc copper/copper.cc stackup/stackup.cc finish/finish.cc ecadfit/ecadfit.cc)
 include(mechanical/backend.cmake)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   studio/index.html studio/studio.css studio/studio.js examples/eda-create.json examples/diffpair.json)
@@ -107,7 +112,7 @@ file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/eda-create.json" STUDIO_EXAMPLE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/diffpair.json" PAIR_EXAMPLE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS examples/board-assembly.json)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/board-assembly.json" EXAMPLE_assembly)
-foreach(tool IN ITEMS fdtd fem boardem mos process fanout planes finish maxwell compact pdk hdi escape zones stackup field delay dense vias bsim copper pairroute meander impedance reroute subckt)
+foreach(tool IN ITEMS gpufdtd sparsefem bsimdc foundry globalroute x2 dfm ecadfit fdtd fem boardem mos process fanout planes finish maxwell compact pdk hdi escape zones stackup field delay dense vias bsim copper pairroute meander impedance reroute subckt)
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS examples/${tool}.json)
   file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/${tool}.json" EXAMPLE_${tool})
 endforeach()
@@ -122,6 +127,7 @@ target_link_libraries(openscad-agent-studio PUBLIC openscad-agent-catalog opensc
   openscad-agent-pairroute openscad-agent-meander openscad-agent-impedance openscad-agent-reroute openscad-agent-subckt
   openscad-agent-delay openscad-agent-dense openscad-agent-field
   openscad-agent-fdtd openscad-agent-fem openscad-agent-boardem openscad-agent-mos
+  openscad-agent-globalroute openscad-agent-x2 openscad-agent-dfm openscad-agent-foundry
   openscad-agent-corners openscad-agent-fanout openscad-agent-planes
   openscad-agent-maxwell openscad-agent-compact openscad-agent-pdk openscad-agent-hdi openscad-agent-escape openscad-agent-zones)
 add_executable(openscad-eda-studio studio/server.cc)
@@ -187,7 +193,7 @@ if(MINGW)
 endif()
 target_link_libraries(openscad-agent PRIVATE openscad-agent-core)
 install(TARGETS openscad-agent openscad-eda-studio RUNTIME DESTINATION bin)
-install(FILES README.md P0.md P1.md EDA.md STUDIO.md LIVE.md NATIVE.md ENGINEERING.md FRONTIER.md ADVANCED.md PHYSICS.md DESTINATION share/openscad-agent)
+install(FILES README.md P0.md P1.md EDA.md STUDIO.md LIVE.md NATIVE.md ENGINEERING.md FRONTIER.md ADVANCED.md PHYSICS.md FABRICATION.md DESTINATION share/openscad-agent)
 install(FILES vendor/SOURCES.md DESTINATION share/openscad-agent/vendor)
 install(DIRECTORY skills examples
         DESTINATION share/openscad-agent)
@@ -197,6 +203,9 @@ if(BUILD_TESTING)
   find_program(NGSPICE_TEST_EXECUTABLE NAMES ngspice_con.exe ngspice)
   find_program(NODE_TEST_EXECUTABLE NAMES node)
   if(NODE_TEST_EXECUTABLE)
+    add_test(NAME agent-production COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/production.cjs" "$<TARGET_FILE:openscad-agent>"
+      "${CMAKE_CURRENT_BINARY_DIR}/production-check")
     add_test(NAME agent-physics COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/physics.cjs" "$<TARGET_FILE:openscad-agent>"
       "${CMAKE_CURRENT_BINARY_DIR}/physics-check")
@@ -212,7 +221,7 @@ if(BUILD_TESTING)
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/subckt-reference.cjs" "$<TARGET_FILE:openscad-agent>"
       "${NGSPICE_TEST_EXECUTABLE}" "${CMAKE_CURRENT_BINARY_DIR}/subckt-reference")
   endif()
-  foreach(test IN ITEMS fdtd fem boardem mos process fanout planes finish maxwell compact pdk hdi escape zones stackup stream field delay dense vias bsim copper batch pairroute meander impedance reroute subckt assembly scope boardroute diffpair device device_crosscheck precision live shove shove_integration autoroute layerchange transient transient_crosscheck studio editor catalog routing nonlinear nonlinear_crosscheck mechanical project connectivity layout enclosure mna samples readback crosscheck drawing erc drc schematic solver vendor analysis multilayer factory waveform p1 models footprints netlist import electronics geometry pcb simulate fabricate session mcp render)
+  foreach(test IN ITEMS gpufdtd sparsefem bsimdc foundry globalroute x2 dfm ecadfit fdtd fem boardem mos process fanout planes finish maxwell compact pdk hdi escape zones stackup stream field delay dense vias bsim copper batch pairroute meander impedance reroute subckt assembly scope boardroute diffpair device device_crosscheck precision live shove shove_integration autoroute layerchange transient transient_crosscheck studio editor catalog routing nonlinear nonlinear_crosscheck mechanical project connectivity layout enclosure mna samples readback crosscheck drawing erc drc schematic solver vendor analysis multilayer factory waveform p1 models footprints netlist import electronics geometry pcb simulate fabricate session mcp render)
     if(test MATCHES "^(bsim|solver|crosscheck|nonlinear_crosscheck|transient_crosscheck|device_crosscheck)$" AND NOT NGSPICE_TEST_EXECUTABLE)
       message(STATUS "Set NGSPICE_TEST_EXECUTABLE to run real sweep tests")
       continue()
@@ -236,7 +245,7 @@ if(BUILD_TESTING)
       target_link_libraries(agent-test-${test} PRIVATE openscad-agent-core)
     endif()
     target_compile_options(agent-test-${test} PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-    if(test MATCHES "^(electronics|mos|bsim|solver|p1|crosscheck|nonlinear_crosscheck|transient_crosscheck|device_crosscheck)$" AND NGSPICE_TEST_EXECUTABLE)
+    if(test MATCHES "^(electronics|bsimdc|mos|bsim|solver|p1|crosscheck|nonlinear_crosscheck|transient_crosscheck|device_crosscheck)$" AND NGSPICE_TEST_EXECUTABLE)
       add_test(NAME agent-${test} COMMAND agent-test-${test} "${NGSPICE_TEST_EXECUTABLE}")
     elseif(test STREQUAL "render")
       add_test(NAME agent-${test} COMMAND agent-test-${test} "${OPENSCAD_TEST_EXECUTABLE}")

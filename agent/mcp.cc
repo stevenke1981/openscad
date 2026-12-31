@@ -188,7 +188,7 @@ private:
                       {"capabilities",
                        {{"tools", {{"listChanged", false}}},
                         {"resources", {{"subscribe", true}, {"listChanged", false}}}}},
-                      {"serverInfo", {{"name", server_name}, {"version", "1.10.0"}}}});
+                      {"serverInfo", {{"name", server_name}, {"version", "1.11.0"}}}});
       return;
     }
     if (!initialized_) {

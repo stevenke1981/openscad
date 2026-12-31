@@ -197,10 +197,9 @@ Core core(const Model& m, double w, double l, double tc, double vd, double vg, d
     const double expArg = std::clamp(-(over - 2 * p(m, "voff")) / smooth, -700.0, 700.0);
     subthresholdDenom += factor * std::exp(expArg);
   }
-  double vgst = soft / subthresholdDenom;
-  if (m.level == 54)
-    vgst += (p(m, "pdiblc1") + p(m, "pdiblc2") * std::max(0.0, vbs)) * std::abs(terminalVds) * smooth /
-            (1 + std::abs(over));
+  // DIBL output conductance scales channel current below. Adding a second
+  // gate-independent overdrive here would force a conducting channel in cutoff.
+  const double vgst = soft / subthresholdDenom;
   const double field = (vgst + 2 * std::max(0.0, vth)) / m.tox;
   const double mobDenom = 1 + (p(m, "ua") + p(m, "uc") * vbs) * field + p(m, "ub") * field * field;
   if (mobDenom <= 0 || !std::isfinite(mobDenom))
@@ -224,7 +223,10 @@ Core core(const Model& m, double w, double l, double tc, double vd, double vg, d
   if (rds > 0 && vdseff > 1e-15) ids /= 1 + rds * ids / vdseff;
   const double excess = std::max(0.0, vdsabs - vdseff);
   if (m.level == 49) ids *= 1 + p(m, "lambda") * excess;
-  else ids *= (1 + p(m, "pclm") * excess) * (1 + p(m, "pdiblc1") * excess);
+  else {
+    const double dibl = p(m, "pdiblc1") + p(m, "pdiblc2") * std::max(0.0, vbs);
+    ids *= (1 + p(m, "pclm") * excess) * (1 + dibl * excess);
+  }
   return {.id = pol * (terminalVds < 0 ? -1 : 1) * ids,
           .vdseff = vdseff,
           .vgst = vgst,

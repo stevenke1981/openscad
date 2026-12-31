@@ -1,0 +1,31 @@
+{
+  "board": {
+    "width": 12,
+    "height": 12,
+    "thickness": 1.6,
+    "clearance": 0.2,
+    "layers": 4,
+    "pads": [
+      {"name": "A1", "net": "SIG", "x": 1, "y": 6, "diameter": 1, "layer": 1},
+      {"name": "A2", "net": "SIG", "x": 11, "y": 6, "diameter": 1, "drill": 0.3},
+      {"name": "B1", "net": "CLK", "x": 6, "y": 1, "diameter": 1, "layer": 1},
+      {"name": "B2", "net": "CLK", "x": 6, "y": 11, "diameter": 1, "layer": 1},
+      {"name": "C1", "net": "LAYERED", "x": 1, "y": 11, "diameter": 1, "layer": 1},
+      {"name": "C2", "net": "LAYERED", "x": 11, "y": 11, "diameter": 1, "drill": 0.3}
+    ],
+    "traces": [],
+    "vias": []
+  },
+  "connections": [
+    {"id": "sig_link", "net": "SIG", "from": "A1", "to": "A2", "fromLayer": 1, "toLayer": 4},
+    {"id": "clk_link", "net": "CLK", "from": "B1", "to": "B2", "fromLayer": 1, "toLayer": 1},
+    {"id": "layer_link", "net": "LAYERED", "from": "C1", "to": "C2", "fromLayer": 1, "toLayer": 4}
+  ],
+  "grid": 0.5,
+  "width": 0.3,
+  "diameter": 0.6,
+  "drill": 0.3,
+  "viaCost": 4,
+  "maxRipupPasses": 3,
+  "searchBudget": 200000
+}

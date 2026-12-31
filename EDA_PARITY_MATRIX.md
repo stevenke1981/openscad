@@ -2,6 +2,45 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.11.0 三維場解、四端電流、HDI、Gerber X2 與機電裝配
+
+基準為 fork 的 `d1b817790314a549596cabe6329bfab6a0762e15`，改版前重跑 92/92。C++23 模組置於 agent，保留 OpenSCAD 主程式的 C++17 設定。操作與輸入限制見 [使用說明](agent/FABRICATION.md) 和 [Skill](agent/skills/openscad-production/SKILL.md)。表中 PASS 指下列具體案例。完整商用等效性仍待驗證。
+
+| 參考能力 | 實作與證據 | 驗證狀態、缺口及優先順序 |
+|---|---|---|
+| BSIM3 / BSIM4 原生數值 | `bsimdc` 增加短窄通道修正、溫度相關接面電流、電荷、電容矩陣與選用閘極漏電。compact 組裝四端 KCL 和 Jacobian。agent-bsimdc、agent-compact 與 agent-production 驗證 KCL、電荷、正負極性、側壁參數和模型串接。 | PASS 指定案例。ngspice 47 的合成 N/P 通道掃描最大絕對差為 329.813 / 243.883 µA，接面掃描為 1.39223 / 1.66002 pA。完整方程、噪聲、NQS、GIDL 及全偏壓精度 NOT_RUN，P0。 |
+| 廠商 PDK | `foundry` 解析虛擬目錄、.include、.lib、.param、幾何分箱與固定 seed 參數變動。agent-foundry 驗證缺檔、循環、越界、未知參數和重跑。agent-production 將選取結果送入原生 DC 與 MNA。 | PASS 合成模型庫。未提供授權廠商套件及其 golden data，實際 PDK 驗收 BLOCKED。專有指令、加密模型及統計相關性尚缺，P0。 |
+| 3D FEM | `sparsefem` 以複數稀疏邊元素、Jacobi 預條件 BiCGSTAB、顯式殘差檢查求解。agent-sparsefem 比對小網格、零激勵、PEC、迭代失敗與恢復。範例改 mesh 為 [12,10,7]、conductivity 1 S/m、空 boxes、5.9 GHz、tolerance 1e-7、maxIterations 1450。 | PASS 5,040 四面體、6,731 邊，1,092 次、殘差 9.95e-8。另 [10,10,8] 在相同預算為 1,262 次、殘差 8.53e-8。僅 CPU、矩形 PEC 腔體。更大網格與 GPU FEM NOT_RUN，P1。 |
+| 3D FDTD / GPU | `gpufdtd` 在 Windows 由 OpenCL 執行 H、E 與探針核心。agent-gpufdtd 逐點比對 CPU 波形、DFT 及場切片。boardem 可自 PCB 建立兩種新求解器的材料網格。 | PASS RTX 3060，範例改 160×128×96、200 步、opencl，共 393,216,000 格步。上限 200 萬格、10 億格步。吸收邊界、多 GPU 及跨平台 OpenCL NOT_RUN，P1。 |
+| HDI 全域規劃 | `globalroute` 使用分層 A*、重排與有限次拆線重算，對完整候選走線做多層 DRC。agent-globalroute 驗證三個連線、端點層、不同候選、盲埋孔、預算耗盡和錯誤復原。 | PASS 小型板。需顯式指定接腳配對。大批量實板、任意疊孔規格與全域最優性 NOT_RUN，P1。 |
+| Gerber X2 與製造可行性 | `x2` 輸出銅、阻焊、錫膏、絲印或外框，標註檔案、光圈及物件屬性。`dfm` 檢查線寬、間距、板邊、孔、環寬、深徑比、阻焊橋與絲印。agent-x2、agent-dfm、agent-production 與 studio-transport.cjs 回讀座標及驗證拒絕寫檔。 | PASS 子集。圓形焊盤、矩形板框，孔深採等距銅層估算。獨立 CAM 驗證及實際板廠能力簽核 NOT_RUN，P0。 |
+| OCCT23 精確裝配 | `ecadfit` 以製程後板件 STEP 及位姿轉換後的 STEP / 方塊零件做實體交集。agent-ecadfit 驗證板件對零件、零件間干涉、匯入、STEP 回讀及無後端拒絕。 | PASS 指定幾何。方塊僅為包絡近似。配合公差、運動干涉與實體零件尺寸校驗 NOT_RUN，P1。 |
+| Agent 介面 | CLI、雙向 MCP、Qt、help、doctor 與安裝後 Skill 共用工具。stream 僅重用連續、完全相同、無外部狀態且成功的白名單分析，逐幀保留序號。agent-stream 驗證大輸入、錯誤及恢復。 | 同一 live scope 發佈 BSIM 掃描、讀回游標。全域路由為候選輸出，需審閱後另行套用，P1。未驗證全平台部署。 |
+
+### 1.11 驗證紀錄
+
+Windows 11、Ryzen 9 3900X、32 GB、WinLibs GCC 16.2 UCRT、Qt 6.12.1、OCCT23、ngspice 47、GeForce RTX 3060。自訂原生裝置模型和合成模型庫的驗證範圍限於上述案例。
+
+| 檢查 | 觀測與判定 |
+|---|---|
+| 基準與建置 | PASS。Qt + OCCT23 CTest 101/101，關閉 Qt 和 OCCT 的 C++ deterministic gate 95/95。JavaScript check、beautify --check 及異動來源 clang-tidy 通過。兩套測試有重疊，分別計算。 |
+| CLI / MCP / Qt | PASS。studio-transport.cjs 比對 75 個工具、79 個請求、16 次 session 通知。無 OCCT 時 72 個請求與 9 次通知。scope 獨立到 revision 6，涵蓋 BSIM 發佈及游標值。安裝後 help、doctor、八個範例與 production.cjs 通過。 |
+| 主程式 | PASS。原 OpenSCAD C++17 主視窗載入面板，檢查 3D、同步、走線、波形、稀疏場解及 BSIM。Qt 工作台以 Home/End 選擇、Space 執行、滑鼠發佈，驗證錯誤復原、過期版本拒絕、Gerber 匯出與 STEP 重讀。鍵盤單獨觸發發佈 NOT_RUN。 |
+| 獨立審查 | PASS 修正後複核。補零激勵、PEC 內激勵、源極側壁與接面電容測例。修正平台標頭範圍、場圖標題裁切與 BSIM 重複摘要。其他作業系統建置 NOT_RUN。 |
+
+### 1.11 效能紀錄
+
+以下時間為本機測量，包含 CLI 程序或通訊成本。執行 `agent/tests/stream-benchmark.cjs`，舊版和新版各先暖機再測 20 組，每組 10 個請求，每次深度比對舊版輸出。單位為 ms / 組。
+
+| 工作負載 | 1.10 p50 / p95 | 1.11 p50 / p95 | 結果 |
+|---|---|---|---|
+| stream，完全相同的內嵌 compact | 1.42 / 1.66 | 0.51 / 0.62 | 中位耗時降低 64%，僅適用可重用的相同輸入 |
+| stream，按路徑重新讀 divider | 2.15 / 2.53 | 2.21 / 2.62 | 中位耗時增加約 3%，保留每次重新讀檔 |
+| 新程序 batch，內嵌 compact | 26.50 / 27.55 | 26.42 / 27.14 | 未證實顯著改善 |
+| 新程序 batch，讀取 divider | 23.94 / 24.59 | 23.90 / 25.08 | 未證實顯著改善 |
+
+將 gpufdtd 範例改為 128×64×64、80 步，每次啟動 CLI，CPU 與 OpenCL 交錯執行。各暖機一次後取五次中位數，CPU 1,067.32 ms、OpenCL 321.39 ms，約 3.32 倍。探針、DFT 和切片逐項比對，最大絕對數值差 6.94e-17。這是後端間的一致性檢查，物理精度仍需實測資料驗證。
+
 ## 1.10.0 三維板級場解、BGA 疊孔與表面製程
 
 [使用方式與限制](agent/PHYSICS.md) · [Agent 操作流程](agent/skills/openscad-physics/SKILL.md) · [可執行範例](agent/examples)

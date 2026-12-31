@@ -1,6 +1,7 @@
 #include "compact.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -12,6 +13,7 @@
 #include <vector>
 #include "agent.h"
 #include "../mos/mos.h"
+#include "../bsimdc/bsimdc.h"
 
 namespace scadagent::eda {
 namespace {
@@ -145,6 +147,7 @@ struct Element {
   double w = 0, l = 0;
   Model model;
   bool nativeMos = false;
+  bool useBsimDc = false;
   Json mosModel;
   double tempC = 27.0;
   std::size_t branch = 0;
@@ -231,15 +234,19 @@ Circuit parseCircuit(const Json& args)
       if (!component.contains("model"))
         throw std::invalid_argument("MOS component requires an inline model object");
       if (component.contains("modelEngine")) {
-        if (!component["modelEngine"].is_string() || component["modelEngine"] != "mos")
-          throw std::invalid_argument("modelEngine must be 'mos'");
+        if (!component["modelEngine"].is_string() ||
+            (component["modelEngine"] != "mos" && component["modelEngine"] != "bsimdc"))
+          throw std::invalid_argument("modelEngine must be mos or bsimdc");
         e.nativeMos = true;
+        e.useBsimDc = component["modelEngine"] == "bsimdc";
         e.mosModel = component["model"];
         e.tempC = component.contains("tempC") ? finiteNumber(component, "tempC", -100, 300) : 27.0;
         // Validate the opt-in model before Newton iterations begin.
-        (void)scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, 0, 0, 0, 0);
+        if (e.useBsimDc) (void)scadagent::eda::evaluateBsimDc(e.mosModel, e.w, e.l, e.tempC, 0, 0, 0, 0);
+        else (void)scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, 0, 0, 0, 0);
       } else {
-        if (component.contains("tempC")) throw std::invalid_argument("tempC requires modelEngine:'mos'");
+        if (component.contains("tempC"))
+          throw std::invalid_argument("tempC requires modelEngine mos or bsimdc");
         e.model = parseModel(component["model"]);
       }
     } else throw std::invalid_argument("compact supports only R, V, and M components");
@@ -259,11 +266,19 @@ double nodeValue(const Circuit& c, const std::vector<double>& x, int node)
   return node < 0 ? 0.0 : x[static_cast<std::size_t>(node)];
 }
 
-double mosCurrent(const Element& e, const Circuit& c, const std::vector<double>& x)
+std::array<double, 4> mosCurrents(const Element& e, const Circuit& c, const std::vector<double>& x)
 {
   const double vd = nodeValue(c, x, e.a), vg = nodeValue(c, x, e.b);
   const double vs = nodeValue(c, x, e.c), vb = nodeValue(c, x, e.d);
-  if (e.nativeMos) return scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, vd, vg, vs, vb).id;
+  if (e.useBsimDc) {
+    const auto current =
+      scadagent::eda::evaluateBsimDcTerminals(e.mosModel, e.w, e.l, e.tempC, vd, vg, vs, vb);
+    return {current.drain, current.gate, current.source, current.bulk};
+  }
+  if (e.nativeMos) {
+    const double id = scadagent::eda::evaluateMos(e.mosModel, e.w, e.l, e.tempC, vd, vg, vs, vb).id;
+    return {id, 0, -id, 0};
+  }
   const auto s = static_cast<double>(e.model.polarity);
   const double vds = s * (vd - vs);
   // Exchange the intrinsic source and drain for reverse channel conduction.
@@ -300,7 +315,8 @@ double mosCurrent(const Element& e, const Circuit& c, const std::vector<double>&
   current *= 1.0 + e.model.lambda * std::max(0.0, forward - effectiveVds);
   if (!std::isfinite(current)) throw std::invalid_argument("BSIM intrinsic current is non-finite");
   const double direction = vds < 0 ? -1.0 : 1.0;
-  return s * direction * current;
+  const double id = s * direction * current;
+  return {id, 0, -id, 0};
 }
 
 struct Residual {
@@ -353,9 +369,10 @@ Residual assemble(const Circuit& c, const std::vector<double>& x, std::size_t sw
         addJacobian(r, static_cast<int>(e.branch), e.b, -1);
       }
     } else {
-      const double current = mosCurrent(e, c, x);
-      addNode(r, c, e.a, current);
-      addNode(r, c, e.c, -current);
+      const auto currents = mosCurrents(e, c, x);
+      const std::array<int, 4> rows{e.a, e.b, e.c, e.d};
+      for (std::size_t terminal = 0; terminal < rows.size(); ++terminal)
+        addNode(r, c, rows[terminal], currents[terminal]);
       if (withJacobian) {
         const std::set<int> terminals{e.a, e.b, e.c, e.d};
         for (int const column : terminals) {
@@ -365,9 +382,12 @@ Residual assemble(const Circuit& c, const std::vector<double>& x, std::size_t sw
           auto plus = x, minus = x;
           plus[index] += h;
           minus[index] -= h;
-          const double derivative = (mosCurrent(e, c, plus) - mosCurrent(e, c, minus)) / (2.0 * h);
-          addJacobian(r, e.a, column, derivative);
-          addJacobian(r, e.c, column, -derivative);
+          const auto plusCurrent = mosCurrents(e, c, plus);
+          const auto minusCurrent = mosCurrents(e, c, minus);
+          for (std::size_t terminal = 0; terminal < rows.size(); ++terminal) {
+            const double derivative = (plusCurrent[terminal] - minusCurrent[terminal]) / (2.0 * h);
+            addJacobian(r, rows[terminal], column, derivative);
+          }
         }
       }
     }
@@ -500,18 +520,25 @@ Json compact(const Json& args)
     Json voltages = Json::object();
     voltages["0"] = 0.0;
     for (std::size_t ni = 0; ni < circuit.nodes.size(); ++ni) voltages[circuit.nodes[ni]] = x[ni];
-    Json currents = Json::object();
+    Json currents = Json::object(), terminalCurrents = Json::object();
     for (const Element& e : circuit.elements) {
       double current = 0;
       if (e.type == 'R') current = (nodeValue(circuit, x, e.a) - nodeValue(circuit, x, e.b)) / e.value;
       else if (e.type == 'V') current = x[e.branch];
-      else current = mosCurrent(e, circuit, x);
+      else {
+        const auto terminals = mosCurrents(e, circuit, x);
+        current = terminals[0];
+        if (e.useBsimDc)
+          terminalCurrents[e.name] = {
+            {"d", terminals[0]}, {"g", terminals[1]}, {"s", terminals[2]}, {"bulk", terminals[3]}};
+      }
       if (!std::isfinite(current))
         throw std::invalid_argument("compact produced non-finite component current");
       currents[e.name] = current;
     }
     samples.push_back(
       {{"sweep", value}, {"voltages", std::move(voltages)}, {"currents", std::move(currents)}});
+    if (!terminalCurrents.empty()) samples.back()["terminalCurrents"] = std::move(terminalCurrents);
   }
   const double avgIterations = static_cast<double>(totalIterations) / static_cast<double>(samplesCount);
   Json models = Json::array();
@@ -524,7 +551,7 @@ Json compact(const Json& args)
                         {"type", e.mosModel.value("type", std::string())},
                         {"level", e.mosModel.value("level", 0)},
                         {"version", e.mosModel.value("version", std::string())},
-                        {"modelEngine", "mos"},
+                        {"modelEngine", e.useBsimDc ? "bsimdc" : "mos"},
                         {"tempC", e.tempC},
                         {"parameters", e.mosModel.value("parameters", Json::object())}});
     } else {
@@ -554,7 +581,8 @@ Json compact(const Json& args)
     {"sweepUnit", "V"},
     {"modelScope",
      usedNativeMos
-       ? "MOS-engine devices use the reduced intrinsic BSIM3/BSIM4 subset documented by the mos tool; "
+       ? "MOS-engine devices use the reduced intrinsic BSIM3/BSIM4 subset documented by each selected "
+         "engine; "
          "legacy devices use the compact BSIM3 subset. No foundry accuracy claim."
        : "Reduced intrinsic BSIM3 DC model for both level tags. No BSIM4 or foundry accuracy claim."},
     {"sweep", sweep},

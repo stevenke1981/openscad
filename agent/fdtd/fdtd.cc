@@ -20,7 +20,7 @@ constexpr double c0 = 299792458.0;
 constexpr double mu0 = 1.25663706212e-6;
 constexpr double eps0 = 1.0 / (mu0 * c0 * c0);
 constexpr double pi = std::numbers::pi;
-constexpr std::size_t max_cells = 100000, max_steps = 20000, max_work = 16000000;
+constexpr std::size_t max_cells = 1000000, max_steps = 50000, max_work = 50000000;
 using C = std::complex<double>;
 void fields(const Json& object, std::initializer_list<std::string_view> keys)
 {
@@ -89,8 +89,8 @@ Json fdtd(const Json& args)
                 "materials", "source", "probe", "frequenciesHz", "slice"});
   const Grid g{.x = uint_field(args, "nx"), .y = uint_field(args, "ny"), .z = uint_field(args, "nz")};
   const std::size_t n = g.x * g.y * g.z;
-  if (g.x < 3 || g.y < 3 || g.z < 3 || g.x > 128 || g.y > 128 || g.z > 128 || n > max_cells)
-    throw std::invalid_argument("grid dimensions must be 3..128 with at most 100000 cells");
+  if (g.x < 3 || g.y < 3 || g.z < 3 || g.x > 256 || g.y > 256 || g.z > 256 || n > max_cells)
+    throw std::invalid_argument("grid dimensions must be 3..256 with at most 1000000 cells");
   const double dx = num(args, "dxMm", 1.0) * 1e-3, dy = num(args, "dyMm", 1.0) * 1e-3,
                dz = num(args, "dzMm", 1.0) * 1e-3;
   if (dx > 1.0 || dy > 1.0 || dz > 1.0) throw std::invalid_argument("cell dimensions may not exceed 1m");

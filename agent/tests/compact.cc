@@ -55,6 +55,23 @@ Json nmosCircuit()
     {"sweep", {{"source", "VG"}, {"start", 0.0}, {"stop", 1.5}, {"step", 0.1}}}};
 }
 
+Json bsimDcCircuit()
+{
+  Json circuit = nmosCircuit();
+  circuit["components"].push_back(
+    {{"name", "VBULK"}, {"type", "V"}, {"a", "body"}, {"b", "0"}, {"value", 0.2}});
+  circuit["components"][3]["bulk"] = "body";
+  circuit["components"][3]["modelEngine"] = "bsimdc";
+  auto& parameters = circuit["components"][3]["model"]["parameters"];
+  parameters["jsd"] = 1e4;
+  parameters["jss"] = 1e4;
+  parameters["igbmod"] = 1;
+  parameters["aigbinv"] = 1e-12;
+  parameters["bigbinv"] = 0;
+  circuit["sweep"] = {{"source", "VG"}, {"start", 0.9}, {"stop", 1.1}, {"step", 0.1}};
+  return circuit;
+}
+
 double get(const Json& object, const char *key)
 {
   const double result = object.at(key).get<double>();
@@ -104,6 +121,21 @@ int main()
   require(engineResult.at("residuals").at("maxKcl").get<double>() < 1e-8,
           "MOS engine loaded circuit KCL residual");
   require(engineResult.at("models")[0].at("modelEngine") == "mos", "MOS engine provenance is reported");
+
+  const Json bsimDc = compact(bsimDcCircuit());
+  const auto& bsimSample = bsimDc.at("samples").back();
+  const auto& terminal = bsimSample.at("terminalCurrents").at("m1");
+  const double terminalSum =
+    get(terminal, "d") + get(terminal, "g") + get(terminal, "s") + get(terminal, "bulk");
+  require(std::abs(terminalSum) < 1e-12, "BSIMDC terminal currents conserve charge");
+  require(std::abs(get(terminal, "g")) > 1e-10, "BSIMDC gate-body leakage is stamped");
+  require(std::abs(get(terminal, "bulk")) > 1e-10, "BSIMDC junction current is stamped into bulk");
+  require(std::abs(get(bsimSample.at("currents"), "vg") + get(terminal, "g")) < 1e-8,
+          "BSIMDC gate terminal KCL balances its source branch");
+  require(std::abs(get(bsimSample.at("currents"), "vbulk") + get(terminal, "bulk")) < 1e-8,
+          "BSIMDC bulk terminal KCL balances its source branch");
+  require(bsimDc.at("residuals").at("maxKcl").get<double>() < 1e-8,
+          "BSIMDC all-terminal MNA KCL residual");
 
   const Json fixedBias = compact(
     {{"components",

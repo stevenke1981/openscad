@@ -93,9 +93,11 @@ int main(int argc, char **argv)
       return !status->text().startsWith("Error");
     };
     for (const auto *name :
-         {"impedance", "meander", "reroute", "assembly", "vias",   "delay",  "field",   "dense", "bsim",
-          "copper",    "maxwell", "compact", "pdk",      "escape", "zones",  "stackup", "hdi",   "fdtd",
-          "fem",       "mos",     "process", "fanout",   "planes", "finish", "boardem"}) {
+         {"impedance", "meander",     "reroute", "assembly", "vias",    "delay",     "field",
+          "dense",     "bsim",        "copper",  "maxwell",  "compact", "pdk",       "escape",
+          "zones",     "stackup",     "hdi",     "fdtd",     "fem",     "mos",       "process",
+          "fanout",    "planes",      "finish",  "boardem",  "gpufdtd", "sparsefem", "bsimdc",
+          "foundry",   "globalroute", "x2",      "dfm",      "ecadfit"}) {
       const int index = tool->findData(name);
       require(index >= 0, name);
       tool->setCurrentIndex(index);
@@ -114,7 +116,7 @@ int main(int argc, char **argv)
       require(success, std::string(name) + " failed: " + status->text().toStdString());
       bool backendAvailable = true;
       if (tool->currentData() == "copper" || tool->currentData() == "stackup" ||
-          tool->currentData() == "finish") {
+          tool->currentData() == "finish" || tool->currentData() == "ecadfit") {
         const auto current = scadagent::Json::parse(
           widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
         backendAvailable =
@@ -128,12 +130,60 @@ int main(int argc, char **argv)
                 std::string("Missing plot for ") + name);
       if (tool->currentData() == "mos")
         require(publish->isEnabled(), "MOS sweep should be publishable to the waveform panel");
+      if (tool->currentData() == "bsimdc")
+        require(publish->isEnabled(), "BSIM DC sweep should be publishable to the waveform panel");
       if (tool->currentData() == "planes") {
         const auto current = scadagent::Json::parse(
           widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
         require(current.value("valid", false) && current.contains("gerber") &&
                   current.at("gerber").is_string(),
                 "plane result should include validated Gerber content");
+      }
+      if (tool->currentData() == "x2") {
+        const auto current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        auto *artifact = widget->findChild<QPushButton *>("exportEngineeringStep");
+        require(current.value("valid", false) && current.contains("gerber") &&
+                  current.at("gerber").is_string() && current.contains("attributeCount") &&
+                  current.contains("objectCount") && artifact && artifact->isEnabled() &&
+                  artifact->text().contains("Gerber"),
+                "X2 result should include validated attributed Gerber content");
+        const auto x2Path = root / "workbench-x2.gbr";
+        QTimer::singleShot(0, [x2Path] {
+          for (QWidget *top : QApplication::topLevelWidgets()) {
+            auto *dialog = qobject_cast<QFileDialog *>(top);
+            if (!dialog || dialog->objectName() != "workbenchStepDialog") continue;
+            dialog->selectFile(QString::fromStdWString(x2Path.wstring()));
+            if (auto const *buttons = dialog->findChild<QDialogButtonBox *>())
+              if (auto *save = buttons->button(QDialogButtonBox::Save)) save->click();
+            return;
+          }
+        });
+        QTest::mouseClick(artifact, Qt::LeftButton);
+        require(std::filesystem::is_regular_file(x2Path) && std::filesystem::file_size(x2Path) > 100,
+                "X2 artwork should export as Gerber");
+      }
+      if (tool->currentData() == "dfm") {
+        const auto current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        require(current.contains("issues") && current.contains("checks") && current.contains("board"),
+                "DFM result should expose checked board issues");
+      }
+      if (tool->currentData() == "ecadfit") {
+        auto current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        require(current.contains("parts") && current.contains("interferences"),
+                "ECAD fit result should expose fitted parts and interferences");
+        auto stepArgs = scadagent::Json::parse(input->toPlainText().toStdString());
+        stepArgs["action"] = "step";
+        input->setPlainText(QString::fromStdString(stepArgs.dump(2)));
+        require(execute(), "ECAD fit STEP check should complete");
+        current = scadagent::Json::parse(
+          widget->findChild<QPlainTextEdit *>("engineeringOutput")->toPlainText().toStdString());
+        if (current.value("backendAvailable", false) && current.value("valid", false))
+          require(current.contains("step") &&
+                    widget->findChild<QPushButton *>("exportEngineeringStep")->isEnabled(),
+                  "valid ECAD fit should expose STEP export");
       }
       require(!apply->isEnabled(), "Example must never overwrite a live project");
       capture("workbench-" + QString::fromLatin1(name));
@@ -320,6 +370,14 @@ int main(int argc, char **argv)
     require(native.at("signal") == "I(d)" && native.at("cursor").at("unit") == "A" &&
               native.at("revision") > dc.at("revision"),
             "MOS publication must carry drain current");
+    tool->setCurrentIndex(tool->findData("bsimdc"));
+    require(execute() && publish->isEnabled() && !summary->text().contains("measured"),
+            "Native DC must be labelled as a simulated sweep");
+    QTest::mouseClick(publish, Qt::LeftButton);
+    const auto terminal = scadagent::live::scope(root, {{"action", "read"}});
+    require(terminal.at("signal") == "I(d)" && terminal.at("revision") > native.at("revision") &&
+              terminal.at("cursor").at("unit") == "A",
+            "BSIM DC publication must carry drain current");
     widget->close();
     delete widget;
     std::cout << "Qt engineering workbench tests passed\n";

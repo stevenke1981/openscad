@@ -353,20 +353,23 @@ void fieldSlicePlot(QGraphicsScene& scene, const Json& result)
                     width / cols + 0.8, height / rows + 0.8, Qt::NoPen, color);
     }
   scene.addRect(left, top, width, height, QPen(QColor("#c6d9e6"), 1), Qt::NoBrush);
-  const auto method = result.value("method", result.value("solver", std::string("Field slice")));
+  const auto solver = result.value("solver", Json("Field slice"));
+  const auto method =
+    result.value("method", solver.is_object() ? std::string("Sparse FEM") : solver.get<std::string>());
   QString sliceLabel;
   if (result.contains("slice") && result.at("slice").is_object()) {
     const auto& slice = result.at("slice");
-    if (slice.contains("axis"))
+    if (slice.contains("z") && slice.at("z").is_number())
+      sliceLabel = " · z=" + number(slice.at("z").get<double>()) + " mm";
+    else if (slice.contains("axis")) {
       sliceLabel = " · " + QString::fromStdString(slice.at("axis").get<std::string>()) + " slice";
-    if (slice.contains("index") && slice.at("index").is_number_integer())
-      sliceLabel += " " + QString::number(slice.at("index").get<int>());
-    else if (slice.contains("z") && slice.at("z").is_number())
-      sliceLabel += " z=" + number(slice.at("z").get<double>()) + " mm";
+      if (slice.contains("index") && slice.at("index").is_number_integer())
+        sliceLabel += " " + QString::number(slice.at("index").get<int>());
+    }
   }
   label(scene,
         QString::fromStdString(method) + " · " + QString::number(cols) + " × " + QString::number(rows) +
-          " · slice peak " + number(maxAbs) + " " + units + sliceLabel,
+          sliceLabel,
         14, 8);
   if (!xs) {
     for (int i = 0; i < 174; ++i) {
@@ -374,6 +377,7 @@ void fieldSlicePlot(QGraphicsScene& scene, const Json& result)
       scene.addRect(400, top + 173 - i, 9, 1.3, Qt::NoPen,
                     QColor::fromHsvF(0.60 * (1 - f), 0.75, 0.16 + 0.84 * f));
     }
+    label(scene, "Peak " + number(maxAbs) + " " + units, 42, 214);
     label(scene, "log magnitude", 276, 214);
   }
   if (xs && xs->is_array() && !xs->empty())
@@ -382,13 +386,6 @@ void fieldSlicePlot(QGraphicsScene& scene, const Json& result)
   if (ys && ys->is_array() && !ys->empty())
     label(scene, "y " + number(ys->front().get<double>()) + " → " + number(ys->back().get<double>()),
           220, 214);
-  if (!xs && result.contains("grid") && result.at("grid").is_object()) {
-    const auto& grid = result.at("grid");
-    label(scene,
-          QString("Δx %1 mm · Δy %2 mm")
-            .arg(number(grid.value("dxMm", 0.0)), number(grid.value("dyMm", 0.0))),
-          42, 214);
-  }
 }
 
 void delayPlot(QGraphicsScene& scene, const Json& result)
@@ -446,6 +443,41 @@ void copperPlot(QGraphicsScene& scene, const Json& result)
         17, 222);
 }
 
+void assemblyBounds(QGraphicsScene& scene, const Json& result)
+{
+  const auto& board = result.at("boardBoundsMm");
+  const auto& parts = result.at("parts");
+  const auto& conflicts = result.at("interferences");
+  label(scene, "Assembly bounds   /   Top view", 16, 8);
+  double xmin = board.at("min")[0], ymin = board.at("min")[1], xmax = board.at("max")[0],
+         ymax = board.at("max")[1];
+  for (const auto& part : parts) {
+    const auto& b = part.at("boundsMm");
+    xmin = std::min(xmin, b.at("min")[0].get<double>());
+    ymin = std::min(ymin, b.at("min")[1].get<double>());
+    xmax = std::max(xmax, b.at("max")[0].get<double>());
+    ymax = std::max(ymax, b.at("max")[1].get<double>());
+  }
+  const double k = std::min(390 / (xmax - xmin), 166 / (ymax - ymin));
+  const auto box = [&](const Json& b, const QColor& color) {
+    const double left = 215 + k * (b.at("min")[0].get<double>() - (xmin + xmax) / 2);
+    const double top = 120 - k * (b.at("max")[1].get<double>() - (ymin + ymax) / 2);
+    scene.addRect(left, top, k * b.at("size")[0].get<double>(), k * b.at("size")[1].get<double>(),
+                  QPen(color.lighter(150), 1.2), color);
+  };
+  box(board, QColor("#146665"));
+  for (const auto& part : parts) {
+    const bool clash = std::ranges::any_of(conflicts, [&](const Json& row) {
+      return row.at("first") == part.at("id") || row.at("second") == part.at("id");
+    });
+    box(part.at("boundsMm"), QColor(clash ? "#e85b52" : "#ce8944"));
+  }
+  label(scene, "Board", 16, 217, "#63d5cf");
+  label(scene, QString("%1 parts").arg(parts.size()), 132, 217, "#ffbc73");
+  label(scene, QString("%1 overlaps").arg(conflicts.size()), 280, 217,
+        conflicts.empty() ? "#c8e2ed" : "#ff8277");
+}
+
 void zoneMap(QGraphicsScene& scene, const Json& result)
 {
   int thermal = result.value("thermalCount", 0);
@@ -463,7 +495,8 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
           fill.at("regions").is_array())
         for (const auto& region : fill.at("regions")) polygons.push_back(region);
   }
-  if (!polygons.is_array() || polygons.empty()) return;
+  const bool artwork = result.contains("artwork");
+  if (!polygons.is_array() || (polygons.empty() && !artwork)) return;
   double xmin = std::numeric_limits<double>::infinity(), ymin = xmin;
   double xmax = -xmin, ymax = -xmin;
   for (const auto& polygon : polygons)
@@ -473,6 +506,12 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
       ymin = std::min(ymin, point.at(1).get<double>());
       ymax = std::max(ymax, point.at(1).get<double>());
     }
+  if (artwork) {
+    xmin = 0;
+    ymin = 0;
+    xmax = result.at("artwork").at("width");
+    ymax = result.at("artwork").at("height");
+  }
   if (!(xmax > xmin) || !(ymax > ymin)) return;
   const double scale = std::min(360 / (xmax - xmin), 178 / (ymax - ymin));
   const double left = 215 - (xmax - xmin) * scale / 2;
@@ -492,6 +531,33 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
     path.closeSubpath();
   }
   scene.addPath(path, Qt::NoPen, QColor("#b8763b"));
+  if (artwork) {
+    const auto& art = result.at("artwork");
+    const QColor color("#ffc67d");
+    for (const auto& stroke : art.at("strokes")) {
+      QPainterPath line;
+      for (const auto& point : stroke.at("points")) {
+        const QPointF p(left + point[0].get<double>() * scale, bottom - point[1].get<double>() * scale);
+        if (line.elementCount() == 0) line.moveTo(p);
+        else line.lineTo(p);
+      }
+      scene.addPath(line, QPen(color, stroke.at("width").get<double>() * scale, Qt::SolidLine,
+                               Qt::RoundCap, Qt::RoundJoin));
+    }
+    for (const auto& flash : art.at("flashes")) {
+      const double d = scale * flash.at("diameter").get<double>();
+      scene.addEllipse(left + scale * flash.at("x").get<double>() - d / 2,
+                       bottom - scale * flash.at("y").get<double>() - d / 2, d, d, Qt::NoPen, color);
+    }
+    if (result.at("kind") == "profile")
+      scene.addRect(left, bottom - ymax * scale, xmax * scale, ymax * scale, QPen(color, 1.5));
+    label(scene,
+          QString("%1 · %2 objects")
+            .arg(QString::fromStdString(result.at("fileFunction").get<std::string>()))
+            .arg(result.at("objectCount").get<int>()),
+          16, 10);
+    return;
+  }
   label(scene,
         QString("%1 · %2 regions · %3 thermal")
           .arg(result.contains("fills")
@@ -657,7 +723,8 @@ void EngineeringPlot::resizeEvent(QResizeEvent *event)
 bool EngineeringPlot::showResult(const Json& result)
 {
   scene()->clear();
-  if (result.contains("fieldSlice")) fieldSlicePlot(*scene(), result);
+  if (result.contains("boardBoundsMm")) assemblyBounds(*scene(), result);
+  else if (result.contains("fieldSlice")) fieldSlicePlot(*scene(), result);
   else if (result.contains("potential") && result.at("potential").is_object())
     fieldMap(*scene(), result);
   else if (result.contains("delay") && result.at("delay").is_object()) delayPlot(*scene(), result);

@@ -28,6 +28,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include <algorithm>
 #include <exception>
 #include <cstddef>
 #include <chrono>
@@ -69,6 +70,14 @@ QString toolTitle(const QString& tool)
   if (tool == "planes") return "Copper planes / Gerber";
   if (tool == "finish") return "Finished stackup / STEP";
   if (tool == "boardem") return "Board EM preview";
+  if (tool == "gpufdtd") return "GPU FDTD preview";
+  if (tool == "sparsefem") return "Sparse FEM solver";
+  if (tool == "bsimdc") return "BSIM DC sweep";
+  if (tool == "foundry") return "Foundry model selection";
+  if (tool == "globalroute") return "Global board route";
+  if (tool == "x2") return "Gerber X2 export";
+  if (tool == "dfm") return "Design for manufacturing";
+  if (tool == "ecadfit") return "ECAD mechanical fit / STEP";
   if (tool == "pairroute") return "Differential pair route";
   if (tool == "meander") return "Length tune";
   if (tool == "impedance") return "Controlled impedance";
@@ -83,7 +92,7 @@ bool usesProject(const QString& tool)
   return tool == "pairroute" || tool == "vias" || tool == "delay" || tool == "dense" ||
          tool == "copper" || tool == "meander" || tool == "reroute" || tool == "assembly" ||
          tool == "hdi" || tool == "stackup" || tool == "zones" || tool == "planes" || tool == "finish" ||
-         tool == "boardem";
+         tool == "boardem" || tool == "x2" || tool == "dfm" || tool == "ecadfit";
 }
 
 std::filesystem::path localPath(const QString& value);
@@ -113,13 +122,13 @@ QString summarize(const Json& result)
     return object.is_object() && object.contains(key) ? value(object.at(key)) : QStringLiteral("—");
   };
   QStringList lines;
-  for (const auto *key :
-       {"violations", "conflicts", "clearanceConflicts", "housingConflicts", "interferences"}) {
+  for (const auto *key : {"violations", "issues", "conflicts", "clearanceConflicts", "housingConflicts",
+                          "interferences"}) {
     if (!result.contains(key) || result.at(key).empty()) continue;
     const auto& list = result.at(key);
     const auto& issue = list.front();
     QStringList parts;
-    for (const auto *field : {"type", "placement", "first", "second", "message"})
+    for (const auto *field : {"type", "code", "id", "placement", "first", "second", "message"})
       if (issue.contains(field) && issue.at(field).is_string())
         parts << QString::fromStdString(issue.at(field).get<std::string>());
     lines << QString("%1 findings · %2").arg(list.size()).arg(parts.join(" · "));
@@ -196,8 +205,9 @@ QString summarize(const Json& result)
                       metric(convergence, "residual"), metric(convergence, "tolerance"));
     }
   }
-  if (!result.contains("corner") && result.value("backend", std::string{}) != "native-bsim34-subset" &&
-      result.contains("model") && result.at("model").is_object()) {
+  if (!result.contains("corner") && result.value("backend", std::string{}) != "native-bsimdc-subset" &&
+      result.value("backend", std::string{}) != "native-bsim34-subset" && result.contains("model") &&
+      result.at("model").is_object()) {
     const auto& model = result.at("model");
     lines << QString("BSIM %1 · level %2 · %3")
                .arg(QString::fromStdString(model.value("type", std::string("model"))),
@@ -264,12 +274,26 @@ QString summarize(const Json& result)
     lines << QString("FEM peak %1 Hz · %2 tetrahedra")
                .arg(metric(result.at("validation"), "peakFrequencyHz"),
                     metric(result.at("mesh"), "tetrahedra"));
-  if (result.value("backend", std::string{}) == "native-bsim34-subset" && result.contains("samples") &&
-      result.at("samples").is_array() && !result.at("samples").empty())
+  if ((result.value("backend", std::string{}) == "native-bsim34-subset" ||
+       result.value("backend", std::string{}) == "native-bsimdc-subset") &&
+      result.contains("samples") && result.at("samples").is_array() && !result.at("samples").empty())
     lines << QString("Native MOS subset · %1 · %2 samples · drain current %3 A")
                .arg(QString::fromStdString(result.at("sweep").value("type", std::string("VGS"))))
                .arg(static_cast<qulonglong>(result.at("samples").size()))
                .arg(metric(result.at("samples").back(), "id"));
+
+  if (result.contains("backend") && result.at("backend").is_string() && result.contains("device"))
+    lines << QString("Backend %1 · %2")
+               .arg(QString::fromStdString(result.at("backend").get<std::string>()),
+                    QString::fromStdString(result.value("device", std::string("device"))));
+  if (result.contains("samples") && result.at("samples").is_array() && !result.at("samples").empty() &&
+      result.at("samples").front().contains("residual")) {
+    double worst = 0;
+    for (const auto& sample : result.at("samples"))
+      if (sample.contains("residual") && sample.at("residual").is_number())
+        worst = std::max(worst, sample.at("residual").get<double>());
+    lines << QString("Maximum FEM residual %1").arg(QString::number(worst, 'g', 6));
+  }
   if (result.contains("frequencyResponse") && result.at("frequencyResponse").is_array())
     lines << QString("%1 frequency samples · Δt %2 ps · probe peak %3 V/m")
                .arg(static_cast<qulonglong>(result.at("frequencyResponse").size()))
@@ -283,6 +307,18 @@ QString summarize(const Json& result)
                .arg(metric(result.at("summary"), "mappedPads"),
                     metric(result.at("summary"), "dogboneTraces"),
                     metric(result.at("summary"), "microvias"));
+  if (result.contains("attributeCount") && result.contains("objectCount"))
+    lines << QString("Gerber X2 · layer %1 · %2 attributes · %3 objects")
+               .arg(metric(result, "layer"), metric(result, "attributeCount"),
+                    metric(result, "objectCount"));
+  if (result.contains("issues") && result.at("issues").is_array())
+    lines << QString("DFM %1 issues · %2 checks")
+               .arg(static_cast<qulonglong>(result.at("issues").size()))
+               .arg(metric(result, "checks"));
+  if (result.contains("parts") && result.at("parts").is_array())
+    lines << QString("%1 fitted parts · %2 intersections")
+               .arg(static_cast<qulonglong>(result.at("parts").size()))
+               .arg(result.value("interferences", Json::array()).size());
   if (result.contains("fills") && result.at("fills").is_array())
     lines << QString("%1 copper fills · %2 regions · %3 thermal reliefs")
                .arg(static_cast<qulonglong>(result.at("fills").size()))
@@ -308,7 +344,8 @@ QString summarize(const Json& result)
     if (result.value("analysis", std::string{}) == "tran")
       lines
         << QString("%1 transient samples · publish to view in Waves").arg(result.at("samples").size());
-    else if (result.value("analysis", std::string{}) == "dc")
+    else if (result.value("analysis", std::string{}) == "dc" &&
+             result.value("backend", std::string{}) != "native-bsimdc-subset")
       lines << QString("%1 DC samples").arg(result.at("samples").size());
   } else if (result.contains("subcircuits"))
     lines << QString("%1 subcircuits · review ordered pins").arg(result.at("subcircuits").size());
@@ -367,10 +404,11 @@ private:
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
     for (const auto *name :
-         {"pairroute", "vias",    "delay",     "field",   "dense",  "bsim",    "copper",
-          "maxwell",   "compact", "pdk",       "hdi",     "escape", "zones",   "stackup",
-          "fdtd",      "fem",     "mos",       "process", "fanout", "planes",  "finish",
-          "boardem",   "meander", "impedance", "reroute", "subckt", "assembly"})
+         {"pairroute", "vias",    "delay",     "field",     "dense",   "bsim",        "copper",
+          "maxwell",   "compact", "pdk",       "hdi",       "escape",  "zones",       "stackup",
+          "fdtd",      "fem",     "mos",       "process",   "fanout",  "planes",      "finish",
+          "boardem",   "gpufdtd", "sparsefem", "bsimdc",    "foundry", "globalroute", "x2",
+          "dfm",       "ecadfit", "meander",   "impedance", "reroute", "subckt",      "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use live project", this);
@@ -502,12 +540,14 @@ private:
     colors.setColor(QPalette::WindowText, palette().color(QPalette::WindowText));
     status_->setPalette(colors);
     const auto name = tool();
-    const bool artifact = name == "zones" || name == "planes" || name == "stackup" || name == "finish" ||
-                          name == "assembly" || name == "copper";
-    const bool waveform = name == "compact" || name == "mos" || name == "subckt";
+    const bool artifact = name == "zones" || name == "planes" || name == "x2" || name == "stackup" ||
+                          name == "finish" || name == "ecadfit" || name == "assembly" ||
+                          name == "copper";
+    const bool waveform = name == "compact" || name == "mos" || name == "bsimdc" || name == "subckt";
     liveProject_->setVisible(usesProject(name));
     applyButton_->setVisible(usesProject(name) && !artifact);
-    exportButton_->setText((name == "zones" || name == "planes") ? "Export Gerber…" : "Export STEP…");
+    exportButton_->setText((name == "zones" || name == "planes" || name == "x2") ? "Export Gerber…"
+                                                                                 : "Export STEP…");
     exportButton_->setVisible(artifact);
     publishButton_->setVisible(waveform);
     result_.reset();
@@ -592,7 +632,7 @@ private:
       Json request{{"tool", dispatchName.toStdString()}, {"arguments", args}};
       bool fromLive = false;
       liveRevision_ = 0;
-      if (name == "compact" || name == "mos" ||
+      if (name == "compact" || name == "mos" || name == "bsimdc" ||
           (name == "subckt" && args.value("action", "") == "simulate")) {
         const auto prior = live::scope(root_, {{"action", "read"}});
         scopeRevision_ = prior.is_null() ? 0 : prior.at("revision").get<std::size_t>();
@@ -602,18 +642,22 @@ private:
         if (!liveState.contains("project") || !liveState.contains("revision"))
           throw std::invalid_argument("No live project is available");
         args["project"] = liveState.at("project");
-        if (name == "zones" || name == "planes" || name == "boardem") args.erase("board");
+        if (name == "zones" || name == "planes" || name == "boardem" || name == "x2" || name == "dfm" ||
+            name == "ecadfit")
+          args.erase("board");
         if (name == "boardem" || name == "zones" || name == "planes" || name == "stackup" ||
-            name == "finish" || name == "hdi")
+            name == "finish" || name == "hdi" || name == "x2" || name == "dfm" || name == "ecadfit")
           args.erase("path");
         if (name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
-            name != "planes" && name != "finish" && name != "boardem")
+            name != "planes" && name != "finish" && name != "boardem" && name != "x2" && name != "dfm" &&
+            name != "ecadfit")
           args["expectedRevision"] = liveState.at("revision");
         request["arguments"] = args;
         liveRevision_ = liveState.at("revision").get<std::size_t>();
         liveProjectId_ = liveState.at("project").at("id").get<std::string>();
         fromLive = name != "assembly" && name != "copper" && name != "stackup" && name != "zones" &&
-                   name != "planes" && name != "finish" && name != "boardem";
+                   name != "planes" && name != "finish" && name != "boardem" && name != "x2" &&
+                   name != "dfm" && name != "ecadfit";
       }
       clearResult();
       resultFromLive_ = fromLive;
@@ -636,7 +680,9 @@ private:
         if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
             name == "hdi" || name == "maxwell" || name == "escape" || name == "fdtd" || name == "fem" ||
             name == "mos" || name == "process" || name == "fanout" || name == "planes" ||
-            name == "finish" || name == "boardem") {
+            name == "finish" || name == "boardem" || name == "gpufdtd" || name == "sparsefem" ||
+            name == "bsimdc" || name == "foundry" || name == "globalroute" || name == "x2" ||
+            name == "dfm" || name == "ecadfit") {
           if (request.at("arguments").contains("output"))
             throw std::invalid_argument("Use the export button for file output");
           Session session(root, {}, {});
@@ -672,14 +718,20 @@ private:
       input_->setEnabled(true);
       if (!result_->is_object()) throw std::invalid_argument("Tool returned a non-object result");
       summary_->setText(summarize(*result_));
-      views_->setTabText(0, (tool() == "pdk" || tool() == "process")                       ? "Parameters"
-                            : (tool() == "stackup" || tool() == "finish")                  ? "Layers"
-                            : (tool() == "fdtd" || tool() == "fem" || tool() == "boardem") ? "Field"
-                            : tool() == "mos"                                              ? "Sweep"
-                            : tool() == "fanout"                                           ? "Fanout"
-                            : tool() == "planes"                                           ? "Copper"
-                            : result_->contains("samples")                                 ? "Plot"
-                                                                                           : "Layout");
+      views_->setTabText(0, (tool() == "pdk" || tool() == "process" || tool() == "foundry")
+                              ? "Parameters"
+                            : (tool() == "stackup" || tool() == "finish") ? "Layers"
+                            : (tool() == "ecadfit")                       ? "Mechanical"
+                            : (tool() == "fdtd" || tool() == "fem" || tool() == "boardem" ||
+                               tool() == "gpufdtd" || tool() == "sparsefem")
+                              ? "Field"
+                            : (tool() == "mos" || tool() == "bsimdc") ? "Sweep"
+                            : tool() == "fanout"                      ? "Fanout"
+                            : (tool() == "planes" || tool() == "x2")  ? "Copper"
+                            : tool() == "dfm"                         ? "DFM"
+                            : tool() == "globalroute"                 ? "Routes"
+                            : result_->contains("samples")            ? "Plot"
+                                                                      : "Layout");
       const bool plotted = plot_->showResult(*result_);
       views_->setTabVisible(0, plotted);
       views_->setCurrentIndex(plotted ? 0 : 1);
@@ -702,8 +754,8 @@ private:
       const bool hasStep = valid && ((result_->contains("step") && result_->at("step").is_string()) ||
                                      (result_->contains("text") && result_->at("text").is_string()));
       const bool hasGerber = valid && result_->contains("gerber") && result_->at("gerber").is_string();
-      exportButton_->setText((tool() == "zones" || tool() == "planes") ? "Export Gerber…"
-                                                                       : "Export STEP…");
+      exportButton_->setText(
+        (tool() == "zones" || tool() == "planes" || tool() == "x2") ? "Export Gerber…" : "Export STEP…");
       exportButton_->setEnabled(hasStep || hasGerber);
       const bool hasValidity = result_->contains("valid") && result_->at("valid").is_boolean();
       status_->setText(applyButton_->isEnabled()
@@ -754,7 +806,7 @@ private:
     try {
       QString signal;
       const auto& first = result_->at("samples").at(0);
-      if (tool() == "mos") signal = "I(d)";
+      if (tool() == "mos" || tool() == "bsimdc") signal = "I(d)";
       else if (first.contains("voltages") && first.at("voltages").is_object() &&
                !first.at("voltages").empty()) {
         auto node = first.at("voltages").begin().key();

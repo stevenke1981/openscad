@@ -1,0 +1,21 @@
+{
+  "action": "select",
+  "entry": "root.lib",
+  "corner": "tt",
+  "model": "ncore",
+  "w": 1E-06,
+  "l": 3.5E-07,
+  "variation": {
+    "seed": 41,
+    "percent": 0.05,
+    "parameters": [
+      "vth0",
+      "u0"
+    ]
+  },
+  "files": {
+    "root.lib": ".include common/params.lib\n.lib models/core.lib tt\n.lib models/core.lib ss\n",
+    "models/core.lib": ".model ncore nmos level=54 version=4.8.2 toxe={oxide} vtho={vth} u0={mobility} lmin=0.2u lmax=0.5u wmin=0.5u wmax=4u\n+ k1=0.5 phi=0.7\n.model ncore nmos level=54 version=4.8.2 toxe=3n vtho=0.52 u0=400 lmin=0.5u lmax=1u wmin=0.5u wmax=4u\n",
+    "common/params.lib": ".param vth=0.42 oxide=2.5n mobility=500"
+  }
+}

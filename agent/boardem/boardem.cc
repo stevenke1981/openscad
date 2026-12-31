@@ -2,6 +2,8 @@
 
 #include "../eda/project.h"
 #include "../fdtd/fdtd.h"
+#include "../gpufdtd/gpufdtd.h"
+#include "../sparsefem/sparsefem.h"
 #include "../fem/fem.h"
 #include "../agent.h"
 
@@ -122,9 +124,12 @@ Json boardem(const Json& args)
            key == "sigmaSm" || key == "airCells",
          "boardem request contains unsupported field: " + key);
   }
-  need(args.contains("method") && args.at("method").is_string(), "method must be fdtd or fem");
+  need(args.contains("method") && args.at("method").is_string(),
+       "method must be fdtd, gpufdtd, fem or sparsefem");
   const std::string method = args.at("method").get<std::string>();
-  need(method == "fdtd" || method == "fem", "method must be fdtd or fem");
+  const bool timeDomain = method == "gpufdtd" || method == "fdtd";
+  const bool sparse = method == "sparsefem";
+  need(timeDomain || sparse || method == "fem", "method must be fdtd, gpufdtd, fem or sparsefem");
   need(args.contains("simulation") && args.at("simulation").is_object(),
        "simulation must contain raw solver arguments without materials");
   Json board;
@@ -152,26 +157,32 @@ Json boardem(const Json& args)
        "board dimensions or dielectric properties are out of range");
 
   const Json& raw = args.at("simulation");
+  need(!raw.contains("action"), "simulation must not specify action");
+  const int axisMax = method == "gpufdtd" ? 512 : 256;
   std::size_t nx = 0, ny = 0, nz = 0;
-  if (method == "fdtd") {
-    nx = integer(raw, "nx", 3, 128);
-    ny = integer(raw, "ny", 3, 128);
-    nz = integer(raw, "nz", 3, 128);
+  if (timeDomain) {
+    nx = integer(raw, "nx", 3, axisMax);
+    ny = integer(raw, "ny", 3, axisMax);
+    nz = integer(raw, "nz", 3, axisMax);
   } else {
     need(raw.contains("mesh") && raw.at("mesh").is_array() && raw.at("mesh").size() == 3,
          "FEM simulation requires mesh:[nx,ny,nz]");
-    nx = integer(Json{{"mesh", raw.at("mesh")[0]}}, "mesh", 2, 8);
-    ny = integer(Json{{"mesh", raw.at("mesh")[1]}}, "mesh", 2, 8);
-    nz = integer(Json{{"mesh", raw.at("mesh")[2]}}, "mesh", 2, 8);
+    nx = integer(Json{{"mesh", raw.at("mesh")[0]}}, "mesh", 2, sparse ? 32 : 8);
+    ny = integer(Json{{"mesh", raw.at("mesh")[1]}}, "mesh", 2, sparse ? 32 : 8);
+    nz = integer(Json{{"mesh", raw.at("mesh")[2]}}, "mesh", 2, sparse ? 32 : 8);
   }
   const std::size_t airCells =
-    args.contains("airCells") ? integer(args, "airCells", 0, 16) : (method == "fdtd" ? 1 : 0);
+    args.contains("airCells") ? integer(args, "airCells", 0, 16) : (timeDomain ? 1 : 0);
   need(nz > 2 * airCells, "airCells must leave at least one physical board cell in z");
   const std::size_t slabCells = nz - 2 * airCells;
   const double dx = width / static_cast<double>(nx), dy = height / static_cast<double>(ny),
                dz = thickness / static_cast<double>(slabCells);
   const std::size_t cellCount = nx * ny * nz;
-  need(cellCount <= (method == "fdtd" ? 100'000u : 512u), "boardem grid exceeds solver cell limits");
+  need(cellCount <= (method == "gpufdtd" ? 2'000'000u
+                     : timeDomain        ? 250'000u
+                     : sparse            ? 2304u
+                                         : 512u),
+       "boardem grid exceeds solver cell limits");
 
   const Json& pads = board.value("pads", empty);
   const Json& traces = board.value("traces", empty);
@@ -256,7 +267,7 @@ Json boardem(const Json& args)
     static_cast<std::size_t>(std::ranges::count(metal, static_cast<unsigned char>(1)));
   const auto metalBoxes =
     boxesFromMask(metal, static_cast<int>(nx), static_cast<int>(ny), static_cast<int>(nz));
-  const std::size_t maxBoxes = method == "fdtd" ? 64 : 128;
+  const std::size_t maxBoxes = timeDomain ? 64 : 128;
   need(geometryCount == 0 || metalCells > 0, "Grid missed all copper. Refine the mesh before solving.");
   // Split dielectric around copper so the same material assignment is valid
   // for both solvers, including FEM's non-overlap constraint.
@@ -275,7 +286,7 @@ Json boardem(const Json& args)
 
   Json simulation = raw;
   simulation["materials"] = {{"backgroundEr", 1.0}, {"backgroundSigmaSm", 0.0}, {"boxes", boxes}};
-  if (method == "fdtd") {
+  if (timeDomain) {
     simulation["dxMm"] = dx;
     simulation["dyMm"] = dy;
     simulation["dzMm"] = dz;
@@ -287,7 +298,10 @@ Json boardem(const Json& args)
     simulation["epsr"] = 1.0;
     simulation["conductivity"] = 0.0;
   }
-  Json result = method == "fdtd" ? fdtd(simulation) : fem(simulation);
+  Json result = method == "gpufdtd" ? gpufdtd(simulation)
+                : sparse            ? sparsefem(simulation)
+                : timeDomain        ? fdtd(simulation)
+                                    : fem(simulation);
   result["method"] = method;
   result["voxelization"] = {
     {"method", method},

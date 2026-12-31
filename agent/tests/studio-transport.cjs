@@ -20,6 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
+  "gpufdtd", "sparsefem", "bsimdc", "foundry", "globalroute", "x2", "dfm", "ecadfit",
   "fdtd", "fem", "boardem", "mos", "process", "fanout", "planes", "finish",
   "maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup",
   "dense", "field", "delay", "bsim", "copper",
@@ -203,7 +204,7 @@ for (const root of [cli,mcp]) fs.writeFileSync(path.join(root,"device.mod"),exam
 cases.push(["bsim",{action:"inspect",path:"device.mod"}]);
 cases.push(["copper", example("copper"), exact ? 0 : 3]);
 if(exact)cases.push(["copper",{...example("copper"),action:"step",output:"copper.step"}]);
-for(const name of ["fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
+for(const name of ["gpufdtd","sparsefem","bsimdc","foundry","globalroute","x2","dfm","fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
   assert.equal(diagnostic.electronics[name].ok,true);
   cases.push([name,example(name)]);
 }
@@ -213,9 +214,16 @@ if(exact)cases.push(["stackup",{...example("stackup"),action:"step",output:"stac
 cases.push(["planes",{...example("planes"),output:"planes.gbr"}]);
 cases.push(["finish",example("finish"),exact?0:3]);
 if(exact)cases.push(["finish",{...example("finish"),action:"step",output:"finished.step"}]);
+cases.push(["x2",{...example("x2"),output:"board-x2.gbr"}]);
+cases.push(["x2",{...example("x2"),rules:{minTrackMm:1},output:"blocked.gbr"},1]);
+cases.push(["ecadfit",example("ecadfit"),exact?0:3]);
+if(exact)cases.push(["ecadfit",{...example("ecadfit"),action:"step",output:"fit.step"}]);
+const terminal=invoke("bsimdc",example("bsimdc"));
+cases.push(["scope",{action:"publish",expectedRevision:2,signal:"I(d)",result:terminal}]);
+cases.push(["scope",{action:"select",expectedRevision:3,index:10,signal:"I(d)"}]);
 const dc = invoke("compact",example("compact"));
-cases.push(["scope",{action:"publish",expectedRevision:2,signal:"I(m1)",result:dc}]);
-cases.push(["scope",{action:"select",expectedRevision:3,index:10,signal:"I(m1)"}]);
+cases.push(["scope",{action:"publish",expectedRevision:4,signal:"I(m1)",result:dc}]);
+cases.push(["scope",{action:"select",expectedRevision:5,index:10,signal:"I(m1)"}]);
 const expected = cases.map(([name, args, rc], i) => {
   add(i + 20, "tools/call", { name, arguments: args });
   return invoke(name, args, rc);
@@ -236,7 +244,10 @@ assert.equal(expected[2].cursor.value, wave.samples[10].currents.rc);
 assert.equal(expected[3].valid, true);
 assert.ok(expected[3].vias.length >= 4);
 assert.equal(expected[4].changes.length, 2);
-const publications = exact ? 14 : 8;
+assert.equal(expected.at(-3).cursor.value,terminal.samples[10].id);
+assert.equal(expected.at(-1).revision,6);
+// The subscription tracks workspace documents. Scope has its own revision.
+const publications = exact ? 16 : 9;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -246,11 +257,14 @@ for (const [i, result] of expected.entries()) {
   const reply = answer(20 + i);
   if (cases[i][2] === 1) {
     assert.equal(reply.isError, true);
-    assert.match(reply.content[0].text, /Stale/);
+    assert.match(reply.content[0].text,cases[i][0]==="x2"?/No valid/:/Stale/);
   } else assert.deepEqual(reply.structuredContent, result);
 }
 for (const root of [cli, mcp]) {
   assert.ok(!fs.existsSync(path.join(root, "stale.json")));
+  assert.ok(!fs.existsSync(path.join(root, "blocked.gbr")));
+  assert.match(fs.readFileSync(path.join(root,"board-x2.gbr"),"utf8"),/%TF\.FileFunction,Copper,L1,Top\*%/);
+  if(exact)assert.ok(fs.readFileSync(path.join(root,"fit.step"),"utf8").startsWith("ISO-10303-21;"));
   assert.match(fs.readFileSync(path.join(root,"plane.gbr"),"utf8"),/G36\*[\s\S]+G37\*/);
   assert.match(fs.readFileSync(path.join(root,"planes.gbr"),"utf8"),/G36\*[\s\S]+G37\*/);
   if(exact)assert.ok(fs.readFileSync(path.join(root,"finished.step"),"utf8").startsWith("ISO-10303-21;"));

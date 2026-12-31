@@ -9,6 +9,20 @@
 #include "agent.h"
 
 namespace scadagent {
+// Hardware probes, files, revisioned commands, and external processes must run again.
+bool repeatableAnalysis(const Json& item)
+{
+  const auto& args = item.at("arguments");
+  if (args.contains("path") || args.contains("output") || args.contains("libraryPath") ||
+      args.contains("housingPath"))
+    return false;
+  const auto& name = item.at("name").get_ref<const std::string&>();
+  return name == "bsimdc" || name == "foundry" || name == "dfm" || name == "x2" ||
+         name == "globalroute" || name == "sparsefem" || name == "compact" || name == "maxwell" ||
+         name == "mos" || name == "fdtd" || name == "fem" || name == "planes" || name == "process" ||
+         name == "fanout" || name == "zones" || name == "field" || name == "impedance" ||
+         (name == "boardem" && args.value("method", "") != "gpufdtd");
+}
 // One process and one schema validation cache. Reopen each requested input to
 // preserve normal file and revision semantics. Never run publication tools.
 Json evaluateBatch(Session& session, const Json& requests)
@@ -31,12 +45,14 @@ Json evaluateBatch(Session& session, const Json& requests)
         throw std::invalid_argument("Use name and arguments without output");
       const auto action = args.value("action", "");
       const bool read =
-        name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
-        name == "fanout" || name == "planes" || name == "zones" || name == "maxwell" ||
-        name == "escape" || name == "compact" || name == "pdk" ||
-        ((name == "stackup" || name == "finish") && action == "inspect") || name == "field" ||
-        (name == "bsim" && action == "inspect") || name == "impedance" || name == "device" ||
-        name == "subckt" ||
+        name == "bsimdc" || name == "foundry" || name == "dfm" || name == "x2" ||
+        name == "globalroute" || name == "gpufdtd" || name == "sparsefem" || name == "fdtd" ||
+        name == "fem" || name == "boardem" || name == "mos" || name == "process" || name == "fanout" ||
+        name == "planes" || name == "zones" || name == "maxwell" || name == "escape" ||
+        name == "compact" || name == "pdk" ||
+        ((name == "ecadfit" || name == "stackup" || name == "finish") && action == "inspect") ||
+        name == "field" || (name == "bsim" && action == "inspect") || name == "impedance" ||
+        name == "device" || name == "subckt" ||
         (name == "eda" && (action == "inspect" || action == "solve" || action == "netlist")) ||
         ((name == "copper" || name == "assembly" || name == "precision") &&
          (action == "inspect" || action == "list")) ||
@@ -62,12 +78,7 @@ Json evaluateBatch(Session& session, const Json& requests)
       } else {
         // Cache one pure inline analysis within a frame. A serialized key
         // distinguishes floating-point and integer inputs for schema validation.
-        const bool pure =
-          requests.size() > 1 && !args.contains("path") && !args.contains("libraryPath") &&
-          !args.contains("housingPath") &&
-          (name == "compact" || name == "maxwell" || name == "mos" || name == "fdtd" || name == "fem" ||
-           name == "boardem" || name == "planes" || name == "process" || name == "fanout" ||
-           name == "zones" || name == "field" || name == "impedance");
+        const bool pure = requests.size() > 1 && repeatableAnalysis(item);
         auto key = pure ? item.dump() : std::string{};
         if (pure && key == inlineKey) {
           result = results.at(inlineIndex);

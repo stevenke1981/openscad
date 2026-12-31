@@ -1,0 +1,90 @@
+{
+  "board": {
+    "width": 24,
+    "height": 16,
+    "layers": 4,
+    "thickness": 1.6,
+    "clearance": 0.18,
+    "pads": [
+      {
+        "name": "J1.1",
+        "x": 4,
+        "y": 8,
+        "net": "GND",
+        "diameter": 1.6,
+        "drill": 0.8
+      },
+      {
+        "name": "R1.1",
+        "x": 18,
+        "y": 8,
+        "net": "GND",
+        "diameter": 1.2,
+        "layer": 1
+      },
+      {
+        "name": "R1.2",
+        "x": 20,
+        "y": 8,
+        "net": "DATA",
+        "diameter": 1.2,
+        "layer": 1
+      }
+    ],
+    "traces": [
+      {
+        "id": "t1",
+        "layer": 1,
+        "net": "GND",
+        "points": [
+          [
+            4,
+            8
+          ],
+          [
+            18,
+            8
+          ]
+        ],
+        "width": 0.25
+      }
+    ],
+    "vias": []
+  },
+  "rules": {
+    "minTrackMm": 0.15,
+    "minRingMm": 0.1,
+    "minMaskWebMm": 0.08,
+    "maskClearanceMm": 0.05
+  },
+  "silk": {
+    "strokes": [
+      {
+        "layer": "top",
+        "points": [
+          [
+            16,
+            7
+          ],
+          [
+            16,
+            6
+          ],
+          [
+            22,
+            6
+          ],
+          [
+            22,
+            10
+          ],
+          [
+            16,
+            10
+          ]
+        ],
+        "widthMm": 0.15
+      }
+    ]
+  }
+}

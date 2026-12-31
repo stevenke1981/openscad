@@ -1,0 +1,39 @@
+{
+  "model": {
+    "name": "SYNTHETIC_NMOS",
+    "type": "nmos",
+    "level": 49,
+    "version": "3.3.0",
+    "nativeCompatible": true,
+    "parameters": {
+      "vth0": 0.5,
+      "u0": 600,
+      "tox": 3.5e-9,
+      "k1": 0.5,
+      "phi": 0.7,
+      "ua": 1e-9,
+      "ub": 1e-18,
+      "vsat": 1e5,
+      "dvt0": 2.2,
+      "dvt1": 0.53,
+      "dvt2": -0.032,
+      "xj": 1.5e-7,
+      "js": 1e-8,
+      "jsw": 1e-10,
+      "cj": 1e-3,
+      "cjsw": 3e-10,
+      "mj": 0.5,
+      "mjsw": 0.33,
+      "pb": 0.8,
+      "fc": 0.5,
+      "xti": 3,
+      "tt": 1e-9
+    }
+  },
+  "w": 1e-5,
+  "l": 1e-6,
+  "tempC": 27,
+  "junction": {"ad": 1e-11, "as": 1e-11, "pd": 2e-5, "ps": 2e-5},
+  "bias": {"vds": 1.0, "vbs": 0.0},
+  "sweep": {"type": "vgs", "start": 0.0, "stop": 1.5, "step": 0.1}
+}

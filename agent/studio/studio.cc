@@ -1,3 +1,11 @@
+#include "gpufdtd/gpufdtd.h"
+#include "sparsefem/sparsefem.h"
+#include "bsimdc/bsimdc.h"
+#include "foundry/foundry.h"
+#include "globalroute/globalroute.h"
+#include "x2/x2.h"
+#include "dfm/dfm.h"
+#include "ecadfit/ecadfit.h"
 #include "fdtd/fdtd.h"
 #include "fem/fem.h"
 #include "boardem/boardem.h"
@@ -54,6 +62,14 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "gpufdtd") return Json::parse(gpufdtdSample);
+  if (name == "sparsefem") return Json::parse(sparsefemSample);
+  if (name == "bsimdc") return Json::parse(bsimdcSample);
+  if (name == "foundry") return Json::parse(foundrySample);
+  if (name == "globalroute") return Json::parse(globalrouteSample);
+  if (name == "x2") return Json::parse(x2Sample);
+  if (name == "dfm") return Json::parse(dfmSample);
+  if (name == "ecadfit") return Json::parse(ecadfitSample);
   if (name == "fdtd") return Json::parse(fdtdSample);
   if (name == "fem") return Json::parse(femSample);
   if (name == "boardem") return Json::parse(boardemSample);
@@ -107,6 +123,14 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "gpufdtd") return eda::gpufdtd(args);
+  if (name == "sparsefem") return eda::sparsefem(args);
+  if (name == "bsimdc") return eda::bsimdc(args);
+  if (name == "foundry") return eda::foundry(args);
+  if (name == "globalroute") return eda::globalroute(args);
+  if (name == "x2") return eda::x2(args);
+  if (name == "dfm") return eda::dfm(args);
+  if (name == "ecadfit") return eda::ecadfit(args);
   if (name == "fdtd") return eda::fdtd(args);
   if (name == "fem") return eda::fem(args);
   if (name == "boardem") return eda::boardem(args);
