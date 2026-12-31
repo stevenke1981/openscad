@@ -351,6 +351,16 @@ Json Session::tools() const
               {"escapeLength", number},
               {"output", text}},
              {"board", "bga", "via", "traceWidth", "escapeLength"}));
+  add("powerboard",
+      "Route a four-layer USB-C 5 V to 3.3 V board. DC equivalent, thermal planes and OCCT enclosure "
+      "check. Set fabrication for X2 and separate drill files.",
+      object({{"inputV", number},
+              {"loadMa", number},
+              {"ledOhm", number},
+              {"lidHeightMm", number},
+              {"fabrication", {{"type", "boolean"}}},
+              {"requireOcct", {{"type", "boolean"}}},
+              {"output", text}}));
   add("filterboard",
       "Generate a two-layer RC filter PCB with MNA, CAM readback, X2, PTH drills and assembly files.",
       object({{"resistanceOhm", number},

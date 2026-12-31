@@ -1,0 +1,8 @@
+{
+  "inputV": 5,
+  "loadMa": 50,
+  "ledOhm": 1000,
+  "lidHeightMm": 14,
+  "fabrication": false,
+  "requireOcct": false
+}

@@ -20,7 +20,7 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
-  "filterboard","partition","wholeboard","cam","bga","multigpu","motion","gpufdtd", "sparsefem", "bsimdc", "foundry", "globalroute", "x2", "dfm", "ecadfit",
+  "powerboard","filterboard","partition","wholeboard","cam","bga","multigpu","motion","gpufdtd", "sparsefem", "bsimdc", "foundry", "globalroute", "x2", "dfm", "ecadfit",
   "fdtd", "fem", "boardem", "mos", "process", "fanout", "planes", "finish",
   "maxwell", "compact", "pdk", "hdi", "escape", "zones", "stackup",
   "dense", "field", "delay", "bsim", "copper",
@@ -204,10 +204,12 @@ for (const root of [cli,mcp]) fs.writeFileSync(path.join(root,"device.mod"),exam
 cases.push(["bsim",{action:"inspect",path:"device.mod"}]);
 cases.push(["copper", example("copper"), exact ? 0 : 3]);
 if(exact)cases.push(["copper",{...example("copper"),action:"step",output:"copper.step"}]);
-for(const name of ["filterboard","partition","wholeboard","cam","bga","multigpu","gpufdtd","sparsefem","bsimdc","foundry","globalroute","x2","dfm","fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
+for(const name of ["powerboard","filterboard","partition","wholeboard","cam","bga","multigpu","gpufdtd","sparsefem","bsimdc","foundry","globalroute","x2","dfm","fdtd","fem","boardem","mos","process","fanout","planes","compact","maxwell","zones","pdk","hdi","escape"]){
   assert.equal(diagnostic.electronics[name].ok,true);
   cases.push([name,example(name)]);
 }
+cases.push(["powerboard",{...example("powerboard"),output:"rail.json"}]);
+cases.push(["powerboard",{lidHeightMm:6,requireOcct:true},3]);
 cases.push(["zones",{...example("zones"),output:"plane.gbr"}]);
 cases.push(["stackup",example("stackup"),exact?0:3]);
 if(exact)cases.push(["stackup",{...example("stackup"),action:"step",output:"stack.step"}]);
@@ -249,7 +251,8 @@ assert.equal(expected[4].changes.length, 2);
 assert.equal(expected.at(-3).cursor.value,terminal.samples[10].id);
 assert.equal(expected.at(-1).revision,6);
 // The subscription tracks workspace documents. Scope has its own revision.
-const publications = exact ? 16 : 9;
+// The powerboard bundle adds one workspace publication on both backends.
+const publications = exact ? 17 : 10;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -280,7 +283,7 @@ for (const root of [cli, mcp]) {
   if (exact)
     assert.ok(fs.readFileSync(path.join(root, "model.step"), "utf8").startsWith("ISO-10303-21;"));
 }
-for (const file of [project, "batch.json", "pair.json", "catalog.json", "next.json", "routed.json"])
+for (const file of ["rail.json", project, "batch.json", "pair.json", "catalog.json", "next.json", "routed.json"])
   assert.equal(
     fs.readFileSync(path.join(cli, file), "utf8"),
     fs.readFileSync(path.join(mcp, file), "utf8"),

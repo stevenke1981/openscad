@@ -1,6 +1,6 @@
 ---
 name: openscad-validation
-description: Validate OpenSCAD EDA model bins and four-terminal DC, run OpenCL field sweeps, check BGA escape and HDI routing, compare Gerber X2 layers or inspect sampled mechanical clearance.
+description: Build and check the four-layer powerboard USB-C carrier, validate OpenSCAD EDA model bins and four-terminal DC, run OpenCL field sweeps, check BGA escape and HDI routing, compare Gerber X2 layers or inspect sampled mechanical clearance.
 ---
 
 # Check a design revision
@@ -11,7 +11,8 @@ description: Validate OpenSCAD EDA model bins and four-terminal DC, run OpenCL f
 4. For fields, compare a CPU run with an explicit OpenCL run. Record device, residual or late-time probe response and grid. Check multigpu rows individually. A CPU fallback or a one-device run cannot demonstrate multi-device speedup.
 5. For layout, check bga pad and via counts, then validate globalroute connectivity and multilayer rules separately. For cam pass the expected fileFunction and an independent reference when available. Record compared and any failing command.
 6. For motion review every sampled pose, rejected pair and clearance lower bound. Reject invalid or unavailable results. Only request STEP output at an authorized workspace path. Require continuousMotionProven for a moving assembly and inspect any indeterminate interval.
-7. After a revision notification reload the live project before applying a reviewed edit. Preserve invalid results and diagnostics. Return evidence, units, limits and output paths.
+7. For the [USB-C carrier](../../POWERBOARD.md), preview [powerboard](../../examples/powerboard.json) with fabrication false. Check valid, the rail and LED current, layout, copper and caseFit. Require requireOcct true and fabrication true for a checked package. Run node agent/examples/build-power.cjs with the CLI path, a new destination, request path and ngspice executable for CAM readback and DC comparison. Retain verification results and call out any skipped comparison. Check the breakout orientation and measure both rails relative to TP3 before using a physical board.
+8. After a revision notification reload the live project before applying a reviewed edit. Preserve invalid results and diagnostics. Return evidence, units, limits and output paths.
 
 ## Reproduce the filter board
 

@@ -82,6 +82,7 @@ QString toolTitle(const QString& tool)
   if (tool == "motion") return "Motion and tolerance";
   if (tool == "wholeboard") return "Whole-board reroute";
   if (tool == "partition") return "Spatial field partitions";
+  if (tool == "powerboard") return "USB-C power board";
   if (tool == "filterboard") return "RC filter board";
   if (tool == "bga") return "BGA breakout";
   if (tool == "ecadfit") return "ECAD mechanical fit / STEP";
@@ -325,6 +326,17 @@ QString summarize(const Json& result)
     lines << QString("%1 poses · minimum %2 mm · allowance %3 mm")
                .arg(metric(result, "sampleCount"), metric(result, "minimumDistanceMm"),
                     metric(result, "uncertaintyMm"));
+  if (result.contains("caseFit")) {
+    const auto& power = result.at("power");
+    const auto& fit = result.at("caseFit");
+    lines << QString("USB-C %1 V   ·   OUT %2 V   ·   LED %3 mA")
+               .arg(metric(power, "inputV"), metric(power, "outputV"), metric(power, "ledMa"));
+    lines << QString("4 layers   ·   %1 tracks   ·   2 planes   ·   DRC passed")
+               .arg(result.at("board").at("traces").size());
+    if (!fit.at("checksPerformed").get<bool>()) lines << "OCCT unavailable · enclosure unchecked";
+    else if (!fit.at("valid").get<bool>()) lines << "Enclosure conflict · increase lidHeightMm";
+    else lines << QString("OCCT   ·   minimum enclosure gap %1 mm").arg(metric(fit, "minimumGapMm"));
+  }
   if (result.contains("cutoffHz"))
     lines << QString("RC low-pass · %1 Hz · 8 plated holes\n%2 files · %3 DFM checks")
                .arg(metric(result, "cutoffHz"))
@@ -356,7 +368,7 @@ QString summarize(const Json& result)
     lines << QString("DFM %1 issues · %2 checks")
                .arg(static_cast<qulonglong>(result.at("issues").size()))
                .arg(metric(result, "checks"));
-  if (result.contains("parts") && result.at("parts").is_array())
+  if (!result.contains("caseFit") && result.contains("parts") && result.at("parts").is_array())
     lines << QString("%1 fitted parts · %2 intersections")
                .arg(static_cast<qulonglong>(result.at("parts").size()))
                .arg(result.value("interferences", Json::array()).size());
@@ -449,12 +461,13 @@ private:
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
     for (const auto *name :
-         {"pairroute",  "vias",      "delay",       "field",     "dense",    "bsim",        "copper",
-          "maxwell",    "compact",   "pdk",         "hdi",       "escape",   "zones",       "stackup",
-          "fdtd",       "fem",       "mos",         "process",   "fanout",   "planes",      "finish",
-          "wholeboard", "partition", "filterboard", "cam",       "multigpu", "bga",         "motion",
-          "boardem",    "gpufdtd",   "sparsefem",   "bsimdc",    "foundry",  "globalroute", "x2",
-          "dfm",        "ecadfit",   "meander",     "impedance", "reroute",  "subckt",      "assembly"})
+         {"pairroute",  "vias",      "delay",      "field",       "dense",     "bsim",     "copper",
+          "maxwell",    "compact",   "pdk",        "hdi",         "escape",    "zones",    "stackup",
+          "fdtd",       "fem",       "mos",        "process",     "fanout",    "planes",   "finish",
+          "wholeboard", "partition", "powerboard", "filterboard", "cam",       "multigpu", "bga",
+          "motion",     "boardem",   "gpufdtd",    "sparsefem",   "bsimdc",    "foundry",  "globalroute",
+          "x2",         "dfm",       "ecadfit",    "meander",     "impedance", "reroute",  "subckt",
+          "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use live project", this);
@@ -568,7 +581,8 @@ private:
     try {
       liveProject_->setEnabled(usesProject(tool()));
       if (!liveProject_->isEnabled()) liveProject_->setChecked(false);
-      const Json args = studio::engineeringExample(tool().toStdString());
+      Json args = studio::engineeringExample(tool().toStdString());
+      if (tool() == "powerboard") args["fabrication"] = true;
       const QSignalBlocker blocker(input_);
       input_->setPlainText(QString::fromStdString(args.dump(2)));
       status_->setText("Loaded " + toolTitle(tool()) + " example. Edit the input or run a preview.");
@@ -586,14 +600,16 @@ private:
     colors.setColor(QPalette::WindowText, palette().color(QPalette::WindowText));
     status_->setPalette(colors);
     const auto name = tool();
-    const bool artifact = name == "zones" || name == "planes" || name == "x2" || name == "stackup" ||
-                          name == "finish" || (name == "ecadfit" || name == "motion") ||
-                          name == "assembly" || name == "copper";
+    const bool artifact = name == "powerboard" || name == "zones" || name == "planes" || name == "x2" ||
+                          name == "stackup" || name == "finish" ||
+                          (name == "ecadfit" || name == "motion") || name == "assembly" ||
+                          name == "copper";
     const bool waveform = name == "compact" || name == "mos" || name == "bsimdc" || name == "subckt";
     liveProject_->setVisible(usesProject(name));
     applyButton_->setVisible(usesProject(name) && !artifact);
-    exportButton_->setText((name == "zones" || name == "planes" || name == "x2") ? "Export Gerber…"
-                                                                                 : "Export STEP…");
+    exportButton_->setText(name == "powerboard"                                    ? "Export board…"
+                           : (name == "zones" || name == "planes" || name == "x2") ? "Export Gerber…"
+                                                                                   : "Export STEP…");
     exportButton_->setVisible(artifact);
     publishButton_->setVisible(waveform);
     result_.reset();
@@ -727,10 +743,10 @@ private:
         if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
             name == "hdi" || name == "maxwell" || name == "escape" || name == "fdtd" || name == "fem" ||
             name == "mos" || name == "process" || name == "fanout" || name == "planes" ||
-            name == "finish" || name == "boardem" || name == "wholeboard" || name == "filterboard" ||
-            name == "partition" || name == "bga" || name == "multigpu" || name == "cam" ||
-            name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" || name == "foundry" ||
-            name == "globalroute" || name == "x2" || name == "dfm" ||
+            name == "finish" || name == "boardem" || name == "wholeboard" || name == "powerboard" ||
+            name == "filterboard" || name == "partition" || name == "bga" || name == "multigpu" ||
+            name == "cam" || name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" ||
+            name == "foundry" || name == "globalroute" || name == "x2" || name == "dfm" ||
             (name == "ecadfit" || name == "motion")) {
           if (request.at("arguments").contains("output"))
             throw std::invalid_argument("Use the export button for file output");
@@ -769,15 +785,15 @@ private:
       summary_->setText(summarize(*result_));
       views_->setTabText(0, (tool() == "pdk" || tool() == "process" || tool() == "foundry")
                               ? "Parameters"
-                            : (tool() == "stackup" || tool() == "finish") ? "Layers"
-                            : tool() == "filterboard"                     ? "PCB"
-                            : tool() == "partition"                       ? "Potential"
-                            : tool() == "wholeboard"                      ? "Routes"
-                            : tool() == "motion"                          ? "Clearance"
-                            : tool() == "cam"                             ? "Artwork"
-                            : tool() == "multigpu"                        ? "Devices"
-                            : tool() == "bga"                             ? "Breakout"
-                            : (tool() == "ecadfit")                       ? "Mechanical"
+                            : (tool() == "stackup" || tool() == "finish")         ? "Layers"
+                            : (tool() == "powerboard" || tool() == "filterboard") ? "PCB"
+                            : tool() == "partition"                               ? "Potential"
+                            : tool() == "wholeboard"                              ? "Routes"
+                            : tool() == "motion"                                  ? "Clearance"
+                            : tool() == "cam"                                     ? "Artwork"
+                            : tool() == "multigpu"                                ? "Devices"
+                            : tool() == "bga"                                     ? "Breakout"
+                            : (tool() == "ecadfit")                               ? "Mechanical"
                             : (tool() == "fdtd" || tool() == "fem" || tool() == "boardem" ||
                                tool() == "gpufdtd" || tool() == "sparsefem")
                               ? "Field"
@@ -792,6 +808,7 @@ private:
       views_->setTabVisible(0, plotted);
       views_->setCurrentIndex(plotted ? 0 : 1);
       Json display = *result_;
+      if (tool() == "powerboard") display.at("manufacturing").erase("files");
       for (const auto *key : {"step", "text", "gerber"})
         if (display.contains(key) && display.at(key).is_string() &&
             (std::string_view(key) == "step" || result_->contains("valid")))
@@ -810,9 +827,13 @@ private:
       const bool hasStep = valid && ((result_->contains("step") && result_->at("step").is_string()) ||
                                      (result_->contains("text") && result_->at("text").is_string()));
       const bool hasGerber = valid && result_->contains("gerber") && result_->at("gerber").is_string();
-      exportButton_->setText(
-        (tool() == "zones" || tool() == "planes" || tool() == "x2") ? "Export Gerber…" : "Export STEP…");
-      exportButton_->setEnabled(hasStep || hasGerber);
+      exportButton_->setText(tool() == "powerboard" ? "Export board…"
+                             : (tool() == "zones" || tool() == "planes" || tool() == "x2")
+                               ? "Export Gerber…"
+                               : "Export STEP…");
+      exportButton_->setEnabled(
+        hasStep || hasGerber ||
+        (valid && tool() == "powerboard" && result_->at("manufacturing").contains("files")));
       const bool hasValidity = result_->contains("valid") && result_->at("valid").is_boolean();
       status_->setText(applyButton_->isEnabled()
                          ? "Valid preview · review the change summary before Apply."
@@ -894,18 +915,27 @@ private:
     if (!result_->contains("valid") || result_->at("valid") != true) return;
     const Json *step = nullptr;
     const bool gerber = result_->contains("gerber") && result_->at("gerber").is_string();
-    if (gerber) step = &result_->at("gerber");
+    const bool board = tool() == "powerboard" && result_->at("manufacturing").contains("files");
+    Json bundle;
+    if (board) {
+      bundle = result_->dump();
+      step = &bundle;
+    } else if (gerber) step = &result_->at("gerber");
     else if (result_->contains("step") && result_->at("step").is_string()) step = &result_->at("step");
     else if (result_->contains("text") && result_->at("text").is_string() &&
              result_->contains("valid") && result_->at("valid") == true)
       step = &result_->at("text");
     if (!step) return;
-    QFileDialog dialog(this, gerber ? "Export Gerber copper layer" : "Export STEP model");
+    QFileDialog dialog(this, board    ? "Export USB-C board bundle"
+                             : gerber ? "Export Gerber copper layer"
+                                      : "Export STEP model");
     dialog.setObjectName("workbenchStepDialog");
     dialog.setAcceptMode(QFileDialog::AcceptSave);
     dialog.setFileMode(QFileDialog::AnyFile);
-    dialog.setNameFilter(gerber ? "Gerber copper layers (*.gbr *.ger)" : "STEP models (*.step *.stp)");
-    dialog.setDefaultSuffix(gerber ? "gbr" : "step");
+    dialog.setNameFilter(board    ? "Power board (*.json)"
+                         : gerber ? "Gerber copper layers (*.gbr *.ger)"
+                                  : "STEP models (*.step *.stp)");
+    dialog.setDefaultSuffix(board ? "json" : gerber ? "gbr" : "step");
     dialog.setOption(QFileDialog::DontUseNativeDialog);
     dialog.setOption(QFileDialog::DontConfirmOverwrite);
     if (dialog.exec() != QDialog::Accepted || dialog.selectedFiles().empty()) return;
@@ -927,9 +957,11 @@ private:
         throw std::runtime_error("Output export could not flush the complete artifact");
       }
       file.close();
-      status_->setText(
-        QString("Exported %1 · %2")
-          .arg(gerber ? "Gerber" : "STEP", QString::fromStdWString(path.filename().wstring())));
+      status_->setText(QString("Exported %1 · %2")
+                         .arg(board    ? "Board"
+                              : gerber ? "Gerber"
+                                       : "STEP",
+                              QString::fromStdWString(path.filename().wstring())));
     } catch (const std::exception& error) {
       setError(QString::fromUtf8(error.what()));
     }

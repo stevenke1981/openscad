@@ -93,12 +93,12 @@ int main(int argc, char **argv)
       return !status->text().startsWith("Error");
     };
     for (const auto *name :
-         {"impedance",   "meander",     "reroute",   "assembly", "vias",    "delay",     "field",
-          "dense",       "bsim",        "copper",    "maxwell",  "compact", "pdk",       "escape",
-          "zones",       "stackup",     "hdi",       "fdtd",     "fem",     "mos",       "process",
-          "fanout",      "planes",      "finish",    "boardem",  "gpufdtd", "sparsefem", "bsimdc",
-          "filterboard", "wholeboard",  "partition", "bga",      "motion",  "multigpu",  "cam",
-          "foundry",     "globalroute", "x2",        "dfm",      "ecadfit"}) {
+         {"impedance",  "meander",     "reroute",     "assembly",  "vias",    "delay",     "field",
+          "dense",      "bsim",        "copper",      "maxwell",   "compact", "pdk",       "escape",
+          "zones",      "stackup",     "hdi",         "fdtd",      "fem",     "mos",       "process",
+          "fanout",     "planes",      "finish",      "boardem",   "gpufdtd", "sparsefem", "bsimdc",
+          "powerboard", "filterboard", "wholeboard",  "partition", "bga",     "motion",    "multigpu",
+          "cam",        "foundry",     "globalroute", "x2",        "dfm",     "ecadfit"}) {
       const int index = tool->findData(name);
       require(index >= 0, name);
       tool->setCurrentIndex(index);
@@ -115,6 +115,10 @@ int main(int argc, char **argv)
         continue;
       }
       require(success, std::string(name) + " failed: " + status->text().toStdString());
+      if (tool->currentData() == "powerboard")
+        require(summary->text().contains("USB-C") && summary->text().contains("DRC passed") &&
+                  summary->text().contains("OCCT"),
+                "Missing power board result");
       if (tool->currentData() == "filterboard")
         require(summary->text().contains("AC gain") && summary->text().contains("-45") &&
                   !summary->text().contains("expanded components"),
@@ -291,7 +295,7 @@ int main(int argc, char **argv)
               exportGerber->text().contains("Gerber"),
             "valid zones should enable Gerber export");
     const auto gerberPath = root / "workbench-export.gbr";
-    auto const saveGerber = [&] {
+    auto const saveTo = [&](const std::filesystem::path& gerberPath) {
       QTimer::singleShot(0, [gerberPath] {
         for (QWidget *top : QApplication::topLevelWidgets()) {
           auto *dialog = qobject_cast<QFileDialog *>(top);
@@ -304,14 +308,27 @@ int main(int argc, char **argv)
       });
       QTest::mouseClick(exportGerber, Qt::LeftButton);
     };
-    saveGerber();
+    saveTo(gerberPath);
     require(std::filesystem::is_regular_file(gerberPath) && std::filesystem::file_size(gerberPath) > 16,
             "valid zones should export Gerber content to a new file");
     const auto gerberSize = std::filesystem::file_size(gerberPath);
-    saveGerber();
+    saveTo(gerberPath);
     require(status->text().startsWith("Error") && std::filesystem::file_size(gerberPath) == gerberSize,
             "existing Gerber export target should be preserved and reported");
     capture("workbench-zones-export");
+    tool->setCurrentIndex(tool->findData("powerboard"));
+    require(execute() && exportGerber->isEnabled(), "Missing power board bundle export");
+    widget->resize(640, 420);
+    capture("workbench-power-compact");
+    widget->resize(1024, 680);
+    const auto boardPath = root / "power.json";
+    saveTo(boardPath);
+    require(std::filesystem::file_size(boardPath) > 10000, "Empty board export");
+    input->setPlainText(R"({"requireOcct":true,"lidHeightMm":6,"fabrication":true})");
+    (void)execute();
+    require(!exportGerber->isEnabled() && summary->text().contains("enclosure", Qt::CaseInsensitive),
+            "Unchecked or conflicting case must block required export");
+    capture("workbench-power-conflict");
     const int hdiIndex = tool->findData(QStringLiteral("hdi"));
     require(hdiIndex >= 0, "HDI tool is missing");
     tool->setCurrentIndex(hdiIndex);

@@ -46,5 +46,6 @@ inline constexpr auto assemblySample = R"sample(@EXAMPLE_assembly@)sample";
 inline constexpr auto example = R"studio(@STUDIO_EXAMPLE@)studio";
 inline constexpr auto partitionSample = R"sample(@EXAMPLE_partition@)sample";
 inline constexpr auto wholeboardSample = R"sample(@EXAMPLE_wholeboard@)sample";
+inline constexpr auto powerboardSample = R"sample(@EXAMPLE_powerboard@)sample";
 inline constexpr auto filterboardSample = R"sample(@EXAMPLE_filterboard@)sample";
 }

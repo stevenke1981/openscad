@@ -109,7 +109,8 @@ void routeMap(QGraphicsScene& scene, const Json& data)
                   QPen(QColor(copper[layer - 1]), std::max(1.7, trace.at("width").get<double>() * scale),
                        Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
   }
-  if ((data.contains("cutoffHz") || data.contains("changes")) && board.contains("pads")) {
+  if ((data.contains("caseFit") || data.contains("cutoffHz") || data.contains("changes")) &&
+      board.contains("pads")) {
     for (const auto& p : board.at("pads")) {
       const double px = x + p.at("x").get<double>() * scale, py = y - p.at("y").get<double>() * scale;
       const double d = std::max(3., p.at("diameter").get<double>() * scale),
@@ -123,6 +124,44 @@ void routeMap(QGraphicsScene& scene, const Json& data)
     }
     if (data.contains("cutoffHz"))
       label(scene, "J1  IN      J2  OUT      Pin 2 of both headers = GND", 25, 221);
+  }
+  if (data.contains("caseFit")) {
+    for (const auto& mount : data.at("mounts")) {
+      const double r = mount.at("drill").get<double>() * scale / 2;
+      scene.addEllipse(x + mount.at("x").get<double>() * scale - r,
+                       y - mount.at("y").get<double>() * scale - r, 2 * r, 2 * r,
+                       QPen(QColor("#72919d")), QColor("#091722"));
+    }
+    for (const auto& part : data.at("parts")) {
+      const auto& box = part.at("box");
+      const auto ref = part.at("ref").get<std::string>();
+      const double px = x + box[0].get<double>() * scale, py = y - box[1].get<double>() * scale;
+      const double a = box[2].get<double>() * scale, b = box[3].get<double>() * scale;
+      if (!ref.starts_with("TP"))
+        scene.addRect(px - a / 2, py - b / 2, a, b, QPen(QColor("#c5d7dc"), 1));
+      double tx = px - 10, ty = py - b / 2 - 19;
+      if (ref == "J1") {
+        tx = px - 18;
+        ty = py - 7;
+      } else if (ref == "R1" || ref == "U1") {
+        ty = py + b / 2 + 2;
+      } else if (ref == "D1") {
+        tx = px - a / 2 - 22;
+        ty = py - 3;
+      } else if (ref == "C1") {
+        tx = px - a / 2 - 23;
+        ty = py + 2;
+      } else if (ref == "C2") {
+        tx = px + a / 2 + 2;
+        ty = py + 2;
+      } else if (ref.starts_with("TP")) {
+        tx = px - 14;
+        ty -= 3;
+      }
+      label(scene, QString::fromStdString(ref), tx, ty);
+    }
+    label(scene, "L2 GND     L3 3V3", 125, 8);
+    label(scene, "TP1  5V      TP2  3V3      TP3  GND      M3 × 4", 58, 222);
   }
   if (data.contains("pads") && data.contains("summary")) {
     // Draw the pad at each physical ball centre. The blind drill remains hollow.

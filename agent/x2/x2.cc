@@ -183,7 +183,7 @@ Json x2(const Json& args)
   }
   requireX2(out.count > 0, "No objects for selected X2 artwork");
   const std::string polarity = mask ? "Negative" : "Positive";
-  std::string gerber = "%TF.GenerationSoftware,OpenSCAD,EDAStudio,1.13.0*%\n%TF.FileFunction," +
+  std::string gerber = "%TF.GenerationSoftware,OpenSCAD,EDAStudio,1.14.0*%\n%TF.FileFunction," +
                        function + "*%\n%TF.FilePolarity," + polarity + "*%\n%FSLAX46Y46*%\n%MOMM*%\n";
   gerber += out.definitions;
   gerber += "%LPD*%\nG01*\n";

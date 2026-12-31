@@ -1,5 +1,6 @@
 #include "partition/partition.h"
 #include "wholeboard/wholeboard.h"
+#include "powerboard/powerboard.h"
 #include "filterboard/filterboard.h"
 #include "cam/cam.h"
 #include "bga/bga.h"
@@ -71,6 +72,7 @@ Json engineeringExample(const std::string& name)
 {
   if (name == "partition") return Json::parse(partitionSample);
   if (name == "wholeboard") return Json::parse(wholeboardSample);
+  if (name == "powerboard") return Json::parse(powerboardSample);
   if (name == "filterboard") return Json::parse(filterboardSample);
   if (name == "cam") return Json::parse(camSample);
   if (name == "bga") return Json::parse(bgaSample);
@@ -139,6 +141,7 @@ Json dispatch(const Json& request)
   }
   if (name == "partition") return eda::partition(args);
   if (name == "wholeboard") return eda::wholeboard(args);
+  if (name == "powerboard") return eda::powerboard(args);
   if (name == "filterboard") return eda::filterboard(args);
   if (name == "cam") return eda::cam(args);
   if (name == "bga") return eda::bga(args);

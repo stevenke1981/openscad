@@ -2,6 +2,21 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.14.0 四層 USB-C 電源板 P4 Rev A
+
+基準為 fork 的 `dc5ab9fe2aeafa0d2ff09e39fc2ab3f73e074352`，本機先重跑 110/110。以 [P4 操作與裝配](agent/POWERBOARD.md) 的單一 [JSON](agent/examples/powerboard.json) 驅動 C++23 [powerboard](agent/powerboard/powerboard.cc)，主程式維持 C++17。下列 PASS 限數位原型。廠商型號、方向與接腳參考 [Adafruit 4090](https://www.adafruit.com/product/4090) 及 [MCP1700](https://ww1.microchip.com/downloads/en/DeviceDoc/MCP1700-Data-Sheet-20001826F.pdf)。
+
+| 參考能力 | 本版實作及實測證據 | 缺口與優先順序 |
+|---|---|---|
+| 元件庫、裝配與網表 | PASS。[料件與腳位](agent/powerboard/library.cc) 重用 catalog、AXIAL_10、HEADER_2，加入 USB-C 模組、成形 TO-92、兩顆 2.2 µF、紅色 LED 與 TP1–TP3。七個裝配位，24 個鍍通孔。輸出 BOM、位置與接腳表。 | P0。僅 5 V 受電。無 PD、資料線、獨立保險絲、TVS 或防倒灌。採購及實體尺寸核對 NOT_RUN。 |
+| 佈線、規則與電源層 | PASS。[測試](agent/tests/powerboard.cc) 與 [覆銅](agent/powerboard/fabrication.cc)。56 × 36 mm，線寬 0.45 mm、間距規則 0.22 mm，globalroute 產生 14 條外層走線，修整後重跑 wholeboard，未接 0。L2 GND 1538.74 mm²、7 處熱焊盤，L3 3.3 V 1536.44 mm²、5 處。4 個 Ø3.2 mm 非鍍通孔周圍保留半徑 3.5 mm 禁銅區。 | P1。固定板框、零件位置與接線次序，未評估其他封裝、承載電流及製程容差。 |
+| DC 與交叉驗證 | PASS。[MNA 等效模型](agent/powerboard/simulation.cc) 與 agent-power-spice。5 V、50 mA 外部負載、1 kΩ，輸出 3.292291 V，LED 1.392291 mA，LDO 損耗 87.77 mW。ngspice 同方程誤差小於 1e−8 V 及 1e−9 A。4.75、5.25 V 各驗 0、80 mA。 | P0。假設通過元件固定壓降、0.15 Ω 輸出電阻、1.9 V LED。實際穩壓、啟動、暫態、熱設計與硬體量測 NOT_RUN。 |
+| X2、Excellon 與 CAM | PASS。[重建程式](agent/examples/build-power.cjs) 讀回 4 銅、2 阻焊、1 絲印、1 板框和分開的 PTH、NPTH，檢查內層異網隔離、同網接觸、線段、阻焊極性及孔位。4434 次 DFM 檢查。安裝版重建 21 份檔案逐一相同。 | P0。使用內建 CAM 回讀。板廠或第三方 CAM、實物打樣與 USB 符合性 NOT_RUN。 |
+| 機電整合 | PASS。[OCCT23](agent/powerboard/enclosure.cc) 以 28 孔板體、元件包絡和開槽殼體檢查最短距離。14 mm 蓋高淨距最小 1 mm，6 mm 觸發衝突且不產生製造檔。以 [OpenSCAD](agent/examples/power-views.cjs) 檢視裝配及開殼。 | P0。尚無線材、支撐柱、螺帽、焊點與插拔空間公差。精確外購件 STEP 未驗證。 |
+| Qt、雙向 MCP 與 CLI | PASS。[工作台](agent/tests/qt_workbench.cc) 離屏測試鍵盤預覽、JSON 匯出、衝突拒絕，檢視 1024×680、640×420。[傳輸](agent/tests/studio-transport.cjs) 83 工具，有 OCCT 時 90 請求與 17 通知，無 OCCT 時 83 請求與 10 通知。help、doctor、[Skill](agent/skills/openscad-validation/SKILL.md) 與安裝範例同步。 | P1。工作台匯出整份 JSON，拆檔使用重建程式。完整 OpenSCAD 主視窗重建與實體螢幕測試 NOT_RUN。 |
+
+Windows 11、Ryzen 9 3900X、GCC 16.2 Release、Qt 6.12.1、OCCT23 通過 113/113。[相同 CLI 串流負載](agent/tests/stream-alternating.cjs) 每組 36 次請求、20 個樣本，1、4、9、33 組輸入的中位毫秒分別從 2.316、2.106、2.231、11.556 變為 2.186、2.150、2.080、11.641。所有回覆一致，未觀察到一致加速。新工具啟動獨立程序、要求 OCCT、各預熱一次後測五次，預覽與含製造資料的中位時間為 418、895 ms，各組輸出逐位元組一致。 無 GUI 的 C++ deterministic gate 為 107/107，JavaScript check 通過。獨立審查複查兩種視窗與圖面為 97/100，窄視窗圖內文字偏小。
+
 ## 1.13.0 實作板、場解、拆線重布與連續間隙
 
 以 fork 的 `a67ba2d7b95e95c56fca0eb92f706eac8200336d` 為基準，Release 重跑 105/105。C++23 模組位於 agent，OpenSCAD 主程式保留 C++17。下表的 PASS 僅指實測範圍。完整 BSIM、工業級 HDI、完整 CAM 與完整 GD&T 尚未達標。
