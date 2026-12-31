@@ -4,6 +4,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QLineEdit>
+#include <QMenu>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
@@ -17,6 +18,21 @@
 #include "gui/ScintillaEditor.h"
 #include "platform/PlatformUtils.h"
 #include "utils/printutils.h"
+
+void TestMainWindow::checkEdaStudioEntry()
+{
+  auto *entry = window->findChild<QAction *>("windowActionToggleEDAStudio");
+#ifdef OPENSCAD_EDA_STUDIO
+  QVERIFY(entry);
+  auto *menu = window->findChild<QMenu *>("menuWindow");
+  QVERIFY(menu);
+  QVERIFY(menu->actions().contains(entry));
+  // Merely constructing a window must not open or initialize an EDA workspace.
+  QVERIFY(!window->findChild<QWidget *>("edaStudioDock"));
+#else
+  QVERIFY(!entry);
+#endif
+}
 
 void TestMainWindow::checkOpenTabPropagateToWindow()
 {

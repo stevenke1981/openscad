@@ -2,6 +2,28 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.6.0 原生工作區、整板走線與元件模型
+
+以 [1.5.0 a953513](https://github.com/stevenke1981/openscad/commit/a95351325d5e62949d8431b73c5453e59170fb5a) 為基準，修改前重跑 49/49。以下 PASS 限於所列輸入及觀察，歷史章節保留各版當時的限制。操作見 [Native EDA tools](agent/NATIVE.md) 和 [Skill](agent/skills/openscad-native/SKILL.md)。
+
+|優先與參考能力|目前實作|驗收證據與結果|待補項目|
+|---|---|---|---|
+|P0 · OpenSCAD 主視窗|選配 `ENABLE_EDA_STUDIO`。Window → EDA Studio 從應用程式目錄延遲載入 Qt 6 外掛。主程式維持 C++17，EDA 為獨立 C++23，核心不連結 Qt|PASS · [載入測試](agent/tests/qt_host.cc) 驗證錯誤工作區、建立、窄視窗捲動、浮動與停駐。以同一主程式靜態庫連結本機測試入口，隔離 QSettings。在 Windows 桌面觸發選單、3D 預覽、隱藏再開啟、查看板件與波形。正式執行檔亦通過 CSG 及四層板 STL 匯出|預設關閉。需相容 Qt 與 C++ 執行環境。其他平台、Forma3D 和根目錄全套 GUI 測試 NOT_RUN|
+|P0 · 原生互動佈線|從實際焊盤點選起訖，設定線寬、折點、層與通孔。預覽、取消、套用與復原共用 live 版本|PASS · [QTest](agent/tests/qt_route.cc) 驗證鍵鼠、異網拒絕、DRC、換層、撤銷與 revision 0 衝突|手動換層目前在第一個折點，尚無連續多次換層與即時推擠|
+|P0 · 原生波形及雙向 MCP|讀取暫態 JSON、選擇電壓或電流、縮放、平移、鍵盤與滑鼠取樣。獨立的 `openscad://scope` 和 `openscad://live` 版本與訂閱|PASS · [波形](agent/tests/qt_waves.cc)、[跨程序](agent/tests/qt_sync.cc)、[資料檢查](agent/tests/scope.cc) 驗證 80 筆 AO3400A 模擬、游標及雙向變更通知|單一訊號，1 MiB 上限。輪詢可合併通知，分析大檔、多曲線及 FFT 待補|
+|P1 · 整板與自動跨層|[boardroute](agent/boardroute/boardroute.cc) 以連通分量與有界多層搜尋接線，保留原銅，全批通過檢查後寫入|PASS · [四層範例](agent/examples/boardroute.json) 跨越固定障礙，補齊 3 個網路，8 條走線、6 個通孔，展開 2,350 次。[測試](agent/tests/boardroute.cc) 包含無解與過期版本|限 2–8 層、通孔與 100 萬次展開。網格及順序會影響成功率，尚無拆線重排保證|
+|P1 · 差分對|[diffpair](agent/diffpair/diffpair.cc) 由中心線產生雙側折角、核對焊盤、異網、實際邊距與長差，原子套用|PASS · [幾何範例](agent/examples/diffpair.json) 兩線各 22.485281 mm，最小邊距 2.14 mm，長差 0。[測試](agent/tests/diffpair.cc) 包含反向折返和不合法輸入|範例以訊號及回流線驗證幾何。限單層，未實作跨層差分、蛇形調長、阻抗與 SI|
+|P1 · 電晶體暫態|[device](agent/device/device.cc) 擴展 onsemi 與 AOS 四款資料擬合模型，使用自研適應步長求解器。含 Early 效應、通道長度調變、固定寄生電容等|PASS · [模型測試](agent/tests/device.cc)、[ngspice 47 對照](agent/tests/device_crosscheck.cc) 各 80 點，2N3904、2N3906、AO3400A、AO3401A 最大電壓差依序為 70.93、87.70、29.35、27.27 mV|[資料來源](agent/vendor/SOURCES.md) 為簡化擬合。對照的是相應等效電路，未經廠商認證，未覆蓋溫度、自熱、完整電荷模型或任意廠商子電路|
+|P1 · OCCT23 精密封裝|[precision](agent/precision/precision.cc) 依公開尺寸建構 TO‑92、SOT‑23、DIP‑8、0805 的解析實體，查詢來源、上下界與假設。選定板上位置時輸出鑽孔座標|PASS · [測試](agent/tests/precision.cc) 4 × 3 組 STEP 回讀、實體數量與體積、0805 裝配、TO‑92 旋轉 90° 孔中心與三孔扣除體積、錯誤封裝與越界拒絕|板上裝配為單一元件與板件。SOT‑23 目前僅單件。外形、肩部及端子簡化，缺少標註的尺寸保留建模假設，未作整板公差分析|
+|P0 · Agent 入口|共用 SDK、CLI、MCP、help、doctor、範例及 Skills。新增 `boardroute`、`diffpair`、`device`、`precision`、`scope`|PASS · [傳輸測試](agent/tests/studio-transport.cjs) 安裝版 40 個工具、28 組 CLI/MCP 對照與 8 則通知，含 STEP。兩組瀏覽器操作回歸通過|自動佈線與差分對由工具預覽和發布，Qt 從相同工作區讀回。doctor 不代替實際 GUI 啟動與 STEP 驗收|
+
+### 1.6.0 驗證紀錄
+
+- 環境為 Windows 11、Ryzen 9 3900X、32 GiB、GCC 16.2 UCRT64、Release、Qt 6.12.1。以已鎖定 gitlink 的隔離主程式來源建置，工具鏈和相依套件留在專案建置目錄。Luna Swarm 0.2.0 的 22 個 GPT-6 Luna High 工作均完成，用於設計及演算法檢查。
+- PASS · Qt 與 OCCT23 版 58/58，無 Qt 與無 OCCT 版 53/53。C++ 及 JavaScript deterministic 檢查、改動檔案格式檢查通過。使用本機 clang-format 23.1.7。根目錄測試組態關閉，[主視窗測試](src/guitests/TestMainWindow.cc) 另以啟用 GUI 測試的定義做語法編譯，未執行該套件。
+- [CLI 效能對照](agent/tests/cli-benchmark.cjs) · 同主機及分壓器專案，暖機後交錯啟動新程序各 20 次。每次要求 2.5 V 並逐項比較完整 JSON。基準與本版 p50 各為 26.26 和 26.50 ms，p95 各為 27.41 和 27.81 ms。執行檔為 36,606,976 與 37,144,576 bytes。樣本未顯示加速，不能推估大型板件效能。
+- 獨立視覺複審 PASS · 比較原生主視窗的浮動、停駐、深色、錯誤與衝突畫面。構圖 4/5（停駐後 3D 視窗較窄）、字體 4/5（軸標可讀但偏小）、色彩 5/5（標題與深色狀態清楚）、間距 4/5（可收合元件欄）、互動 5/5（違規停用套用）、用途 5/5（路由與 40 µs 波形可完整檢視）。按權重 20、15、20、15、15、15 計算為 90/100，未見重大缺陷。
+
 ## 1.5.0 共享工作區、走線、暫態與實體
 
 本版以 [1.4.0 aaafcb2](https://github.com/stevenke1981/openscad/commit/aaafcb26b03ec02e4485c08764338d73abb40f0a) 為基準，先重跑 40/40。下表的 PASS 僅涵蓋指定案例。1.4.0 段落保留當時的限制與測量，現況以本節為準。入口見 [Live 操作說明](agent/LIVE.md)、[範例](agent/examples/transient.json) 和 [Skill](agent/skills/openscad-live/SKILL.md)。

@@ -1,6 +1,7 @@
 #include <utility>
 #include <stop_token>
 #include "live/live.h"
+#include "streams.h"
 #include <mutex>
 #include <thread>
 #include <chrono>
@@ -19,6 +20,7 @@ namespace scadagent {
 namespace {
 
 constexpr std::size_t max_frame_size = 1024uz * 1024;
+constexpr const char *scope_uri = "openscad://scope";
 constexpr const char *live_uri = "openscad://live";
 constexpr const char *session_uri = "openscad://session";
 constexpr const char *server_name = "openscad-agent";
@@ -83,10 +85,11 @@ public:
       notify_revision_change();
       dispatch(message);
       notify_revision_change();
-      const std::scoped_lock guard(outputMutex_);
+      const std::scoped_lock guard(streamMutex);
       if (!output_) return 1;
     }
     watcher_ = {};
+    scope_watcher_ = {};
     return output_ ? 0 : 1;
   }
 
@@ -102,8 +105,8 @@ private:
   std::size_t roots_count_ = 0;
   std::set<std::string> subscriptions_;
   Json last_revision_;
-  std::mutex outputMutex_;
   std::jthread watcher_;
+  std::jthread scope_watcher_;
 
   Json revision() const
   {
@@ -114,7 +117,7 @@ private:
 
   void write(const Json& message)
   {
-    const std::scoped_lock guard(outputMutex_);
+    const std::scoped_lock guard(streamMutex);
     output_ << message.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
     output_.flush();
   }
@@ -185,7 +188,7 @@ private:
                       {"capabilities",
                        {{"tools", {{"listChanged", false}}},
                         {"resources", {{"subscribe", true}, {"listChanged", false}}}}},
-                      {"serverInfo", {{"name", server_name}, {"version", "1.5.0"}}}});
+                      {"serverInfo", {{"name", server_name}, {"version", "1.6.0"}}}});
       return;
     }
     if (!initialized_) {
@@ -207,6 +210,9 @@ private:
     } else if (method == "resources/list") {
       if (request)
         result(id, Json{{"resources", Json::array({resource_description(),
+                                                   Json{{"uri", scope_uri},
+                                                        {"name", "EDA waveform and cursor"},
+                                                        {"mimeType", "application/json"}},
                                                    Json{{"uri", live_uri},
                                                         {"name", "EDA live project"},
                                                         {"mimeType", "application/json"}}})}});
@@ -278,10 +284,12 @@ private:
       write_error(id, -32602, "resources/read requires a string uri");
       return;
     }
-    if (params["uri"] == live_uri) {
+    if (params["uri"] == live_uri || params["uri"] == scope_uri) {
       try {
-        const auto project = live::snapshot(session_.workspace());
-        result(id, Json{{"contents", Json::array({Json{{"uri", live_uri},
+        const auto project = params["uri"] == live_uri
+                               ? live::snapshot(session_.workspace())
+                               : live::scope(session_.workspace(), {{"action", "read"}});
+        result(id, Json{{"contents", Json::array({Json{{"uri", params["uri"]},
                                                        {"mimeType", "application/json"},
                                                        {"text", project.dump()}}})}});
       } catch (const std::exception& e) {
@@ -307,24 +315,28 @@ private:
       return;
     }
     const std::string uri = params["uri"].get<std::string>();
-    if (uri == live_uri) {
+    if (uri == live_uri || uri == scope_uri) {
+      auto& watcher = uri == live_uri ? watcher_ : scope_watcher_;
       try {
-        if (!add) watcher_ = {};
-        else if (!watcher_.joinable()) {
+        if (!add) watcher = {};
+        else if (!watcher.joinable()) {
           auto const root = session_.workspace();
-          auto previous = live::snapshot(root);
-          watcher_ = std::jthread(
-            [this, root, previous = std::move(previous)](const std::stop_token& stop) mutable {
+          const auto fetch = [root, uri] {
+            return uri == live_uri ? live::snapshot(root) : live::scope(root, {{"action", "read"}});
+          };
+          auto previous = fetch();
+          watcher = std::jthread(
+            [this, uri, fetch, previous = std::move(previous)](const std::stop_token& stop) mutable {
               while (!stop.stop_requested()) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(100));
                 if (stop.stop_requested()) break;
                 try {
-                  auto current = live::snapshot(root);
+                  auto current = fetch();
                   if (current == previous) continue;
                   previous = std::move(current);
                   write(Json{{"jsonrpc", "2.0"},
                              {"method", "notifications/resources/updated"},
-                             {"params", {{"uri", live_uri}}}});
+                             {"params", {{"uri", uri}}}});
                 } catch (const std::exception&) {
                   // Busy or invalid snapshots are retried. resources/read exposes diagnostics.
                   continue;

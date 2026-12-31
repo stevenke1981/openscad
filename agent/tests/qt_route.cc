@@ -1,0 +1,238 @@
+#include <QtCore/qtestsupport_core.h>
+#include <QtTest/qtestmouse.h>
+#include <QtCore/qnamespace.h>
+#include <QtCore/qpoint.h>
+#include <QtWidgets/qwidget.h>
+#include <QtTest/qtestkeyboard.h>
+#include <QString>
+#include <QDoubleSpinBox>
+#include "../qt/panel.h"
+
+#include "../live/live.h"
+#include "agent.h"
+#include "qt/route_controls.h"
+
+#include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QGraphicsView>
+#include <QLabel>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QTest>
+#include <QTemporaryDir>
+
+#include <exception>
+#include <filesystem>
+#include <functional>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+namespace {
+using scadagent::Json;
+
+void require(bool condition, const std::string& message)
+{
+  if (!condition) throw std::runtime_error(message);
+}
+
+void waitUntil(const std::function<bool()>& predicate, const std::string& message)
+{
+  for (int attempt = 0; attempt < 150 && !predicate(); ++attempt) QTest::qWait(20);
+  require(predicate(), message);
+}
+
+void clickPad(scadagent::qt::RouteControls const *controls, QGraphicsView const *view,
+              const std::string& name)
+{
+  const auto point = controls->padScenePoint(name);
+  if (!point) throw std::runtime_error("test pad missing from rendered board: " + name);
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->mapFromScene(point.value()));
+  QTest::qWait(20);
+}
+
+void clickBend(QGraphicsView const *view, const QPointF& scene)
+{
+  QTest::mouseClick(view->viewport(), Qt::LeftButton, Qt::NoModifier, view->mapFromScene(scene));
+  QTest::qWait(20);
+}
+
+void saveShot(const std::filesystem::path& directory, const char *name, QWidget& panel)
+{
+  if (directory.empty()) return;
+  std::filesystem::create_directories(directory);
+  require(panel.grab().save(QString::fromStdWString((directory / name).wstring())),
+          std::string("could not save screenshot: ") + name);
+}
+}  // namespace
+
+int main(int argc, char **argv)
+{
+  QApplication const app(argc, argv);
+  try {
+    const std::filesystem::path shots =
+      argc > 1 ? std::filesystem::path(argv[1]) : std::filesystem::path{};
+    QTemporaryDir const temporary;
+    require(temporary.isValid(), "could not create isolated route workspace");
+    const auto root = std::filesystem::path(temporary.path().toStdWString());
+    scadagent::qt::Panel panel(root);
+    panel.resize(1280, 780);
+    panel.show();
+    QTest::qWait(100);
+
+    auto *tabs = panel.findChild<QTabWidget *>("designTabs");
+    auto *view = panel.findChild<QGraphicsView *>("boardView");
+    auto *routeWidget = panel.findChild<QWidget *>("routeControls");
+    auto const *route = dynamic_cast<scadagent::qt::RouteControls *>(routeWidget);
+    auto *start = panel.findChild<QPushButton *>("routeStart");
+    auto *preview = panel.findChild<QPushButton *>("routePreview");
+    auto *apply = panel.findChild<QPushButton *>("routeApply");
+    auto const *status = panel.findChild<QLabel *>("routeStatus");
+    require(tabs && view && route && start && preview && apply && status,
+            "route controls are missing from the Qt board tab");
+    tabs->setCurrentIndex(1);
+    QTest::qWait(80);
+    Json state;
+    auto *width = panel.findChild<QDoubleSpinBox *>("routeWidth");
+    require(width, "missing width");
+    width->setValue(0.5);
+    QTest::mouseClick(start, Qt::LeftButton);
+    clickPad(route, view, "V1.1");
+    clickBend(view, route->scenePointForPhysical(8, 11));
+    QTest::keyClick(view, Qt::Key_Backspace);
+    require(status->text().contains("removed"), "Backspace did not remove a bend");
+    QTest::keyClick(view, Qt::Key_Escape);
+    require(start->isEnabled() && !apply->isEnabled(), "Escape did not cancel a draft");
+
+    // Exercise the full EDA DRC failure path.
+    QTest::mouseClick(start, Qt::LeftButton);
+    clickPad(route, view, "V1.1");
+    clickBend(view, route->scenePointForPhysical(8, 0.1));
+    clickPad(route, view, "R1.1");
+    QTest::mouseClick(preview, Qt::LeftButton);
+    require(!apply->isEnabled(), "a route crossing a foreign net passed DRC");
+    require(status->text().contains("DRC:"), "DRC violation was not shown in route status");
+    saveShot(shots, "route-error.png", panel);
+    QTest::mouseClick(panel.findChild<QPushButton *>("routeCancel"), Qt::LeftButton);
+
+    // Regression: a first edit started at revision zero must not be rebased on an external change.
+    QTest::mouseClick(start, Qt::LeftButton);
+    clickPad(route, view, "V1.1");
+    const QPointF bend = route->scenePointForPhysical(8, 11);
+    clickBend(view, bend);
+    clickPad(route, view, "R1.1");
+    QTest::mouseClick(preview, Qt::LeftButton);
+    require(apply->isEnabled(), "revision-zero route preview failed before conflict regression");
+    state = scadagent::live::execute(root, Json{{"action", "read"}});
+    Json upper;
+    for (const auto& part : state.at("design").at("parts"))
+      if (part.at("id") == "upper") {
+        upper = part;
+        break;
+      }
+    require(!upper.is_null(), "demo component missing for revision-zero regression");
+    upper["value"] = 1500;
+    scadagent::live::execute(
+      root,
+      Json{{"action", "apply"},
+           {"expectedRevision", 0},
+           {"changes", Json::array({{{"collection", "parts"}, {"id", "upper"}, {"after", upper}}})}});
+    waitUntil([&] { return !apply->isEnabled(); },
+              "revision-zero route was not invalidated after remote edit");
+    require(status->text().contains("changed") || status->text().contains("conflict"),
+            "revision-zero conflict was not shown");
+    saveShot(shots, "route-conflict.png", panel);
+    QTest::mouseClick(panel.findChild<QPushButton *>("routeCancel"), Qt::LeftButton);
+    auto *undo = panel.findChild<QPushButton *>("undoButton");
+    require(undo && undo->isEnabled(), "external edit could not be undone after conflict");
+    QTest::mouseClick(undo, Qt::LeftButton);
+    waitUntil([&] { return panel.currentRevision() == 2; },
+              "revision-zero conflict undo did not advance revision");
+
+    QTest::mouseClick(start, Qt::LeftButton);
+    clickPad(route, view, "V1.1");
+    // The bend sits inside the board and leaves clearance around the actual pads.
+    clickBend(view, bend);
+    clickPad(route, view, "R1.1");
+    require(preview->isEnabled(), "completed pad/bend/pad route did not enable preview");
+    QTest::mouseClick(preview, Qt::LeftButton);
+    require(apply->isEnabled(),
+            "valid route preview did not enable apply: " + status->text().toStdString());
+    width->setValue(0.45);
+    require(!apply->isEnabled(), "width change left stale preview active");
+    QTest::mouseClick(preview, Qt::LeftButton);
+    require(apply->isEnabled(), "preview after width change");
+    saveShot(shots, "route-preview.png", panel);
+    QTest::mouseClick(apply, Qt::LeftButton);
+    waitUntil([&] { return panel.currentRevision() == 3; }, "route apply revision did not appear");
+    state = scadagent::live::execute(root, Json{{"action", "read"}});
+    require(state.at("design").at("board").at("traces").size() == 4,
+            "route apply did not publish a fourth trace");
+
+    undo = panel.findChild<QPushButton *>("undoButton");
+    require(undo && undo->isEnabled(), "undo did not become available after route apply");
+    QTest::mouseClick(undo, Qt::LeftButton);
+    waitUntil([&] { return panel.currentRevision() == 4; }, "route undo revision did not appear");
+    state = scadagent::live::execute(root, Json{{"action", "read"}});
+    require(state.at("design").at("board").at("traces").size() == 3,
+            "undo did not remove the routed trace");
+
+    // A wrong-net endpoint is rejected with a stable, visible explanation.
+    QTest::mouseClick(start, Qt::LeftButton);
+    clickPad(route, view, "V1.1");
+    clickPad(route, view, "R1.2");
+    require(status->text().contains("expected vin", Qt::CaseInsensitive) &&
+              status->text().contains("mid", Qt::CaseInsensitive) && !apply->isEnabled(),
+            "wrong-net pad click did not report the expected net");
+    QTest::mouseClick(panel.findChild<QPushButton *>("routeCancel"), Qt::LeftButton);
+
+    // Exercise an actual layer split and drilled via on an explicit 2-layer stackup.
+    state = scadagent::live::execute(root, Json{{"action", "read"}});
+    Json viaProject = state.at("project");
+    viaProject["origin"]["board"]["layers"] = 2;
+    const auto viaRoot = root / "via-workspace";
+    std::filesystem::create_directory(viaRoot);
+    scadagent::live::execute(viaRoot, Json{{"action", "init"}, {"project", viaProject}});
+    scadagent::qt::Panel viaPanel(viaRoot);
+    viaPanel.resize(1280, 780);
+    viaPanel.show();
+    QTest::qWait(100);
+    auto *viaTabs = viaPanel.findChild<QTabWidget *>("designTabs");
+    auto const *viaView = viaPanel.findChild<QGraphicsView *>("boardView");
+    auto const *viaRoute =
+      dynamic_cast<scadagent::qt::RouteControls *>(viaPanel.findChild<QWidget *>("routeControls"));
+    auto *viaCheck = viaPanel.findChild<QCheckBox *>("routeVia");
+    auto *toLayer = viaPanel.findChild<QComboBox *>("routeViaToLayer");
+    auto *viaStart = viaPanel.findChild<QPushButton *>("routeStart");
+    auto *viaPreview = viaPanel.findChild<QPushButton *>("routePreview");
+    auto *viaApply = viaPanel.findChild<QPushButton *>("routeApply");
+    require(viaTabs && viaView && viaRoute && viaCheck && toLayer && viaStart && viaPreview && viaApply,
+            "through-via controls are unavailable on a 2-layer board");
+    require(viaCheck->isEnabled(), "explicit stackup did not enable through-via controls");
+    viaTabs->setCurrentIndex(1);
+    QTest::qWait(80);
+    toLayer->setCurrentIndex(toLayer->findData(2));
+    viaCheck->setChecked(true);
+    QTest::mouseClick(viaStart, Qt::LeftButton);
+    clickPad(viaRoute, viaView, "V1.1");
+    clickBend(viaView, viaRoute->scenePointForPhysical(8, 11));
+    clickPad(viaRoute, viaView, "R1.1");
+    QTest::mouseClick(viaPreview, Qt::LeftButton);
+    require(viaApply->isEnabled(), "through-via preview failed: " +
+                                     viaPanel.findChild<QLabel *>("routeStatus")->text().toStdString());
+    saveShot(shots, "route-via-preview.png", viaPanel);
+    QTest::mouseClick(viaApply, Qt::LeftButton);
+    const Json viaState = scadagent::live::execute(viaRoot, Json{{"action", "read"}});
+    require(viaState.at("design").at("board").at("vias").size() == 1,
+            "through-via apply did not publish a via");
+    require(viaState.at("design").at("board").at("traces").size() == 5,
+            "through-via apply did not publish both layer segments");
+
+    std::cout
+      << "PASS Qt route pad/bend/pad, DRC failure, preview/apply/undo and revision-zero conflict\n";
+  } catch (const std::exception& error) {
+    std::cerr << "FAIL Qt route interaction: " << error.what() << '\n';
+    return 1;
+  }
+}

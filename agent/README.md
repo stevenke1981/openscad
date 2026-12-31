@@ -2,6 +2,8 @@
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The headless core has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
 
+For the OpenSCAD dock, native PCB and waveform controls, whole-board routing, pairs, device models and package STEP, see [Native EDA tools](NATIVE.md) and the [native skill](skills/openscad-native/SKILL.md).
+
 For Qt 6, live GUI/MCP synchronization, shove, through vias, A* routing, adaptive transistor transients and detailed STEP, see [Live Studio](LIVE.md) and the [live workflow skill](skills/openscad-live/SKILL.md).
 
 For the local GUI, manual schematic and trace editing, component library, nonlinear DC and optional solid STEP checks, start with [EDA Studio](STUDIO.md) and the [Studio skill](skills/openscad-studio/SKILL.md).

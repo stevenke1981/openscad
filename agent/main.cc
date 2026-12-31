@@ -127,7 +127,8 @@ int run(int argc, fs::path::value_type **argv)
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
   if ((command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
        command == "studio" || command == "live" || command == "shove" || command == "layerchange" ||
-       command == "autoroute") &&
+       command == "autoroute" || command == "boardroute" || command == "diffpair" ||
+       command == "precision") &&
       !result.value("valid", true))
     return 3;
   if ((command == "pcb" || command == "drc" || command == "erc") && !result.at("valid").get<bool>())

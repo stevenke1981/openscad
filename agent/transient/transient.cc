@@ -149,29 +149,37 @@ DeviceEval evaluate_device(const Element& e, const std::vector<double>& x)
     const double polarity = e.model == "pnp" ? -1.0 : 1.0;
     const double vc = polarity * voltage(e.pins[0]), vb = polarity * voltage(e.pins[1]),
                  ve = polarity * voltage(e.pins[2]);
-    const double is = e.params[0], bf = e.params[1], br = e.params[2], vt = kVt;
+    const double is = e.params[0], bf = e.params[1], br = e.params[2],
+                 vaf = e.params.size() > 3 ? e.params[3] : 0.0, vt = kVt;
     const double ef = std::exp(std::clamp((vb - ve) / vt, -100.0, 80.0));
     const double er = std::exp(std::clamp((vb - vc) / vt, -100.0, 80.0));
     const double iff = is * (ef - 1), irr = is * (er - 1), gf = is / vt * ef, gr = is / vt * er;
+    const double early = vaf > 0 ? std::max(0.1, 1.0 + (vc - ve) / vaf) : 1.0;
+    const double forward = iff * early, forward_b = gf * early;
+    const double forward_c = vaf > 0 && early > 0.1 ? iff / vaf : 0.0;
+    const double forward_e = -forward_b - forward_c;
     const double af = bf / (bf + 1), ar = br / (br + 1);
-    const double ic = af * iff - irr, ie = -iff + ar * irr, ib = (1 - af) * iff + (1 - ar) * irr;
+    const double ic = af * forward - irr, ie = -forward + ar * irr,
+                 ib = (1 - af) * forward + (1 - ar) * irr;
     out.current = {polarity * ic, polarity * ib, polarity * ie};
     // Current derivatives are invariant under simultaneous voltage/current polarity reversal.
-    out.jacobian[0][0] = gr;
-    out.jacobian[0][1] = af * gf - gr;
-    out.jacobian[0][2] = -af * gf;
-    out.jacobian[1][0] = -(1 - ar) * gr;
-    out.jacobian[1][1] = (1 - af) * gf + (1 - ar) * gr;
-    out.jacobian[1][2] = -(1 - af) * gf;
-    out.jacobian[2][0] = -ar * gr;
-    out.jacobian[2][1] = -gf + ar * gr;
-    out.jacobian[2][2] = gf;
+    out.jacobian[0][0] = af * forward_c + gr;
+    out.jacobian[0][1] = af * forward_b - gr;
+    out.jacobian[0][2] = af * forward_e;
+    out.jacobian[1][0] = (1 - af) * forward_c - (1 - ar) * gr;
+    out.jacobian[1][1] = (1 - af) * forward_b + (1 - ar) * gr;
+    out.jacobian[1][2] = (1 - af) * forward_e;
+    out.jacobian[2][0] = -forward_c - ar * gr;
+    out.jacobian[2][1] = -forward_b + ar * gr;
+    out.jacobian[2][2] = -forward_e;
   } else if (e.type == "M") {
     const double polarity = e.model == "pmos" ? -1.0 : 1.0;
     const double vd = voltage(e.pins[0]), vg = voltage(e.pins[1]), vs = voltage(e.pins[2]);
-    const double vgs = polarity * (vg - vs), vds = polarity * (vd - vs), overdrive = vgs - e.params[1];
+    const double vgs = polarity * (vg - vs), vds = polarity * (vd - vs),
+                 overdrive = vgs - polarity * e.params[1];
     double id = 0, dgs = 0, dds = 0;
-    const double kp = e.params[0], ratio = e.params[2] / e.params[3];
+    const double kp = e.params[0], ratio = e.params[2] / e.params[3],
+                 lambda = e.params.size() > 4 ? e.params[4] : 0.0;
     if (overdrive > 0 && vds > 0) {
       if (vds < overdrive) {
         id = kp * ratio * (overdrive * vds - 0.5 * vds * vds);
@@ -182,6 +190,11 @@ DeviceEval evaluate_device(const Element& e, const std::vector<double>& x)
         dgs = kp * ratio * overdrive;
       }
     }
+    const double raw_id = id, raw_dds = dds;
+    const double channel_factor = 1.0 + lambda * std::max(0.0, vds);
+    id *= channel_factor;
+    dgs *= channel_factor;
+    dds = raw_dds * channel_factor + (vds > 0 ? lambda * raw_id : 0.0);
     out.current = {polarity * id, 0, -polarity * id};
     out.jacobian[0][0] = dds;
     out.jacobian[0][1] = dgs;
@@ -332,9 +345,10 @@ Json transient(const Json& args)
       if (e.model != "npn" && e.model != "pnp")
         throw std::invalid_argument(context + " model must be NPN or PNP");
       e.params = {number(item, "is", context, true, 1e-14), number(item, "bf", context, true, 100),
-                  number(item, "br", context, true, 1)};
+                  number(item, "br", context, true, 1), number(item, "vaf", context, true, 0)};
       if (e.params[0] <= 0 || e.params[1] <= 0 || e.params[2] <= 0)
         throw std::invalid_argument(context + " BJT is/bf/br must be positive");
+      if (e.params[3] < 0) throw std::invalid_argument(context + " BJT vaf must be non-negative");
     } else if (e.type == "M") {
       e.model = lower(name_field(item, "model", context));
       if (e.model != "nmos" && e.model != "pmos")
@@ -345,8 +359,10 @@ Json transient(const Json& args)
       if (width <= 0 || length <= 0)
         throw std::invalid_argument(context + " MOS dimensions must be positive");
       e.params = {number(item, "kp", context, true, 1e-3),
-                  number(item, "vto", context, true, default_vto), width, length};
+                  number(item, "vto", context, true, default_vto), width, length,
+                  number(item, "lambda", context, true, 0)};
       if (e.params[0] <= 0) throw std::invalid_argument(context + " MOS kp must be positive");
+      if (e.params[4] < 0) throw std::invalid_argument(context + " MOS lambda must be non-negative");
     } else {
       e.value = number(item, "value", context);
       if ((e.type == "R" || e.type == "C") && e.value <= 0)

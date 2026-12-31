@@ -20,6 +20,11 @@ function call(root, command, input, rc = 0) {
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
 const tools = [
+  "scope",
+  "boardroute",
+  "diffpair",
+  "device",
+  "precision",
   "live",
   "shove",
   "layerchange",
@@ -74,7 +79,26 @@ const points = [
   [24, 20],
   [27, 15],
 ];
+const wave = invoke(
+  "transient",
+  JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/transient.json"), "utf8")),
+);
+const pair = JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/diffpair.json"), "utf8"));
+const batch = JSON.parse(
+  fs.readFileSync(path.join(__dirname, "../examples/boardroute.json"), "utf8"),
+);
+const vendor = JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/device.json"), "utf8"));
 const cases = [
+  ["scope", { action: "publish", result: wave, expectedRevision: 0, signal: "V(drain)" }],
+  ["scope", { action: "select", index: 10, signal: "I(rc)", expectedRevision: 1 }],
+  ["scope", { action: "read" }],
+  ["boardroute", batch],
+  ["diffpair", pair],
+  ["device", vendor],
+  ["boardroute", { ...batch, action: "apply", output: "batch.json" }],
+  ["diffpair", { ...pair, action: "apply", output: "pair.json" }],
+  ["device", { action: "expand", name: "Q1", model: "ON_2N3904", c: "out", b: "in", e: "0" }],
+  ["precision", { action: "inspect", packageId: "SOT23_PMBT3904" }],
   ["studio", { output: project }],
   ["live", { action: "read" }],
   [
@@ -143,6 +167,8 @@ const cases = [
   ],
 ];
 if (exact)
+  cases.push(["precision", { action: "step", packageId: "SOT23_PMBT3904", output: "sot23.step" }]);
+if (exact)
   cases.push([
     "mechanical",
     {
@@ -158,6 +184,7 @@ const expected = cases.map(([name, args, rc], i) => {
   add(i + 20, "tools/call", { name, arguments: args });
   return invoke(name, args, rc);
 });
+add(61, "resources/read", { uri: "openscad://scope" });
 add(60, "resources/read", { uri: "openscad://session" });
 const messages = call(mcp, "mcp", requests.map((r) => JSON.stringify(r)).join("\n") + "\n")
   .trim()
@@ -166,7 +193,12 @@ const messages = call(mcp, "mcp", requests.map((r) => JSON.stringify(r)).join("\
 assert.ok(messages.some((m) => m.method === "roots/list"));
 const answer = (id) => messages.find((m) => m.id === id).result;
 assert.deepEqual(answer(12).tools, help.tools);
-const publications = exact ? 5 : 4;
+assert.deepEqual(JSON.parse(answer(61).contents[0].text), expected[2]);
+assert.equal(expected[2].cursor.value, wave.samples[10].currents.rc);
+assert.equal(expected[3].valid, true);
+assert.ok(expected[3].vias.length >= 4);
+assert.equal(expected[4].changes.length, 2);
+const publications = exact ? 8 : 6;
 assert.equal(
   messages.filter((m) => m.method === "notifications/resources/updated").length,
   publications,
@@ -182,9 +214,11 @@ for (const [i, result] of expected.entries()) {
 for (const root of [cli, mcp]) {
   assert.ok(!fs.existsSync(path.join(root, "stale.json")));
   if (exact)
+    assert.ok(fs.readFileSync(path.join(root, "sot23.step"), "utf8").startsWith("ISO-10303-21;"));
+  if (exact)
     assert.ok(fs.readFileSync(path.join(root, "model.step"), "utf8").startsWith("ISO-10303-21;"));
 }
-for (const file of [project, "catalog.json", "next.json", "routed.json"])
+for (const file of [project, "batch.json", "pair.json", "catalog.json", "next.json", "routed.json"])
   assert.equal(
     fs.readFileSync(path.join(cli, file), "utf8"),
     fs.readFileSync(path.join(mcp, file), "utf8"),

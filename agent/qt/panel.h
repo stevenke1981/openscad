@@ -1,6 +1,7 @@
 #pragma once
 
 #include "agent.h"
+#include "route_controls.h"
 
 #include <QWidget>
 
@@ -64,6 +65,7 @@ private:
   QGraphicsScene *boardScene_ = nullptr;
   QGraphicsView *schematicView_ = nullptr;
   QGraphicsView *boardView_ = nullptr;
+  RouteControls *routeControls_ = nullptr;
   QTimer *pollTimer_ = nullptr;
 };
 

@@ -78,6 +78,29 @@ Json diagnoseElectronics()
     request["to"] = {27, 15};
     return probe("autoroute", request).at("valid") == true;
   });
+  check("diffpair", [&] {
+    const auto route = probe("diffpair", studio::pairDemo());
+    return route.at("valid") == true && route.at("changes").size() == 2;
+  });
+  check("boardroute", [&] {
+    auto project = studio::demo().at("project");
+    project["origin"]["board"]["layers"] = 2;
+    project["origin"]["board"]["traces"].erase(1);
+    const auto route =
+      probe("boardroute", {{"action", "preview"}, {"expectedRevision", 0}, {"project", project}});
+    return route.at("valid") == true && !route.at("changes").empty();
+  });
+  check("device", [&] {
+    const auto model = probe("device", {{"action", "expand"},
+                                        {"model", "ON_2N3904"},
+                                        {"name", "Q1"},
+                                        {"c", "out"},
+                                        {"b", "in"},
+                                        {"e", "0"}});
+    return model.at("components").size() >= 3;
+  });
+  check("precision",
+        [&] { return probe("precision", {{"action", "list"}}).at("packages").size() >= 4; });
   check("layerchange", [&] {
     auto request = routeRequest();
     request["project"]["origin"]["board"]["layers"] = 2;

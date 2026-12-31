@@ -1,5 +1,6 @@
 #include <ios>
 #include "live/live.h"
+#include "live/scope.h"
 #include "agent.h"
 #include "studio/studio.h"
 #include "eda/project.h"
@@ -78,9 +79,9 @@ public:
   }
 };
 
-Json load(const fs::path& root)
+Json load(const fs::path& root, const char *file = document)
 {
-  const auto path = root / document;
+  const auto path = root / file;
   const auto status = fs::symlink_status(path);
   if (!fs::exists(status)) return nullptr;
   if (!fs::is_regular_file(status) || fs::hard_link_count(path) != 1 ||
@@ -96,9 +97,9 @@ Json load(const fs::path& root)
   return result;
 }
 
-void publish(const fs::path& root, const Json& project)
+void publish(const fs::path& root, const Json& project, const char *file = document)
 {
-  const auto path = root / document;
+  const auto path = root / file;
   const auto temp = root / ".openscad-live.pending";
   // Only these fixed names are owned by the live protocol. Never follow links.
   if (fs::exists(fs::symlink_status(temp))) {
@@ -118,6 +119,19 @@ void publish(const fs::path& root, const Json& project)
 #endif
 }
 }  // namespace
+
+Json scope(const fs::path& root, const Json& args)
+{
+  constexpr auto wave = ".openscad-scope.json";
+  const bool read = args.at("action") == "read";
+  if (read && !fs::exists(fs::symlink_status(root / wave))) return nullptr;
+  const WorkspaceLock lock(root);
+  auto previous = load(root, wave);
+  if (read) return previous;
+  auto next = updateScope(previous, args);
+  publish(root, next, wave);
+  return next;
+}
 
 Json snapshot(const fs::path& root)
 {

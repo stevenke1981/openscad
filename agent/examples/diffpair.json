@@ -1,0 +1,121 @@
+{
+  "action": "preview",
+  "expectedRevision": 0,
+  "positive": {
+    "id": "dp_p",
+    "net": "pos"
+  },
+  "negative": {
+    "id": "dp_n",
+    "net": "0"
+  },
+  "centerline": [
+    [15, 5],
+    [15, 10],
+    [18, 13],
+    [18, 17],
+    [15, 20],
+    [15, 25]
+  ],
+  "width": 0.4,
+  "gap": 2.14,
+  "layer": 1,
+  "maxSkew": 0.001,
+  "project": {
+    "events": [],
+    "format": "openscad.eda/1",
+    "id": "diffpair_fixture",
+    "origin": {
+      "board": {
+        "clearance": 0.2,
+        "height": 30,
+        "placements": [
+          {
+            "footprint": "HEADER_2",
+            "id": "p1",
+            "part": "src",
+            "rotation": 0,
+            "x": 15,
+            "y": 5
+          },
+          {
+            "footprint": "HEADER_2",
+            "id": "p2",
+            "part": "load",
+            "rotation": 0,
+            "x": 15,
+            "y": 25
+          }
+        ],
+        "thickness": 1.6,
+        "traces": [],
+        "width": 30
+      },
+      "junctions": [
+        {
+          "id": "positive",
+          "name": "pos",
+          "sheet": "main"
+        },
+        {
+          "id": "negative",
+          "name": "0",
+          "sheet": "main"
+        }
+      ],
+      "parts": [
+        {
+          "id": "src",
+          "name": "V1",
+          "sheet": "main",
+          "type": "V",
+          "value": 5
+        },
+        {
+          "id": "load",
+          "name": "R1",
+          "sheet": "main",
+          "type": "R",
+          "value": 1000
+        }
+      ],
+      "sheets": [
+        {
+          "id": "main"
+        }
+      ],
+      "wires": [
+        {
+          "from": "pin:src.1",
+          "id": "w1",
+          "sheet": "main",
+          "to": "junction:positive"
+        },
+        {
+          "from": "pin:src.2",
+          "id": "w2",
+          "sheet": "main",
+          "to": "junction:negative"
+        },
+        {
+          "from": "pin:load.1",
+          "id": "w3",
+          "sheet": "main",
+          "to": "junction:positive"
+        },
+        {
+          "from": "pin:load.2",
+          "id": "w4",
+          "sheet": "main",
+          "to": "junction:negative"
+        }
+      ]
+    },
+    "revision": 0,
+    "units": {
+      "angle": "deg",
+      "electrical": "SI",
+      "length": "mm"
+    }
+  }
+}

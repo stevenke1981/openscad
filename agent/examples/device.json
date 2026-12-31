@@ -1,0 +1,62 @@
+{
+  "components": [
+    {
+      "name": "VCC",
+      "type": "V",
+      "a": "vcc",
+      "b": "0",
+      "value": 5
+    },
+    {
+      "name": "RC",
+      "type": "R",
+      "a": "vcc",
+      "b": "drain",
+      "value": 1000
+    },
+    {
+      "name": "CLOAD",
+      "type": "C",
+      "a": "drain",
+      "b": "0",
+      "value": 2e-9
+    },
+    {
+      "name": "VG",
+      "type": "V",
+      "a": "gate_src",
+      "b": "0",
+      "value": 0,
+      "waveform": {
+        "type": "pulse",
+        "low": 0,
+        "high": 3.3,
+        "delay": 0,
+        "rise": 1e-8,
+        "fall": 1e-8,
+        "width": 0.000015,
+        "period": 0.00005
+      }
+    },
+    {
+      "name": "M1",
+      "type": "M",
+      "model": "AOS_AO3400A",
+      "d": "drain",
+      "g": "gate",
+      "s": "0",
+      "bulk": "0"
+    },
+    {
+      "name": "RG",
+      "type": "R",
+      "a": "gate_src",
+      "b": "gate",
+      "value": 100
+    }
+  ],
+  "step": 5e-7,
+  "steps": 80,
+  "uic": true,
+  "action": "simulate"
+}

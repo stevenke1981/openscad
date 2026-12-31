@@ -25,6 +25,9 @@
  */
 
 #include "gui/MainWindow.h"
+#ifdef OPENSCAD_EDA_STUDIO
+#include "../../agent/qt/host.h"
+#endif
 
 #include <sys/stat.h>
 
@@ -3888,6 +3891,9 @@ void MainWindow::setupDocks()
   connect(navigationMenu, &QMenu::aboutToHide, this, &MainWindow::onNavigationCloseContextMenu);
   connect(menuWindow, &QMenu::aboutToHide, this, &MainWindow::onNavigationCloseContextMenu);
   windowActionJumpTo->setMenu(navigationMenu);
+#ifdef OPENSCAD_EDA_STUDIO
+  scadagent::qt::installStudio(this, menuWindow);
+#endif
 }
 
 /**

@@ -11,7 +11,9 @@
 #include "editor/editor.h"
 #include "footprints/footprints.h"
 #include "live/live.h"
+#include "qt/route_controls.h"
 #include "routing/routing.h"
+#include "waves.h"
 
 #include <QBrush>
 #include <QComboBox>
@@ -179,9 +181,8 @@ void Panel::buildUi()
   outer->setContentsMargins(20, 16, 20, 16);
   outer->setSpacing(14);
 
-  auto *top = new QFrame(this);
+  auto *top = new QWidget(this);
   top->setObjectName("studioHeader");
-  top->setFrameShape(QFrame::StyledPanel);
   top->setAutoFillBackground(true);
   QPalette topPalette = top->palette();
   topPalette.setColor(QPalette::Window, color("#17334a"));
@@ -193,6 +194,7 @@ void Panel::buildUi()
   kicker->setFont(QFont("Segoe UI", 9, QFont::DemiBold));
   inkFor(kicker, "#86ded0");
   auto *title = new QLabel("Circuit Studio", top);
+  title->setObjectName("studioTitle");
   title->setFont(QFont("Segoe UI", 21, QFont::DemiBold));
   inkFor(title, "#f1f7fb");
   heading->addWidget(kicker);
@@ -257,10 +259,8 @@ void Panel::buildUi()
   reportStatus_->setObjectName("reportStatus");
   reportStatus_->setWordWrap(true);
   inspectorLayout->addWidget(reportStatus_);
-  auto *fieldHint = new QLabel(
-    "Preview evaluates the complete edit batch. Apply publishes only after circuit and board checks "
-    "pass.",
-    inspector);
+  auto *fieldHint =
+    new QLabel("Preview checks circuit and board rules. Apply publishes valid edits.", inspector);
   fieldHint->setWordWrap(true);
   inspectorLayout->addWidget(fieldHint);
   inspectorLayout->addStretch(1);
@@ -306,8 +306,17 @@ void Panel::buildUi()
   boardView_->setRenderHint(QPainter::Antialiasing);
   boardView_->setDragMode(QGraphicsView::ScrollHandDrag);
   boardView_->setViewportUpdateMode(QGraphicsView::BoundingRectViewportUpdate);
+  auto *boardTab = new QWidget(tabs);
+  boardTab->setObjectName("boardTab");
+  auto *boardLayout = new QVBoxLayout(boardTab);
+  boardLayout->setContentsMargins(4, 4, 4, 4);
+  boardLayout->setSpacing(4);
+  routeControls_ = new RouteControls(root_, boardView_, boardTab);
+  boardLayout->addWidget(routeControls_);
+  boardLayout->addWidget(boardView_, 1);
   tabs->addTab(schematicView_, "Schematic");
-  tabs->addTab(boardView_, "Board layout");
+  tabs->addTab(boardTab, "Board layout");
+  tabs->addTab(makeWaves(root_, tabs), "Waves");
   viewLayout->addWidget(tabs);
   body->addWidget(inspector);
   body->addWidget(viewFrame);
@@ -414,6 +423,7 @@ void Panel::acceptState(Json state, bool discardPending, bool preserveDraft)
   if (!preserveDraft) refreshSelection();
   drawSchematic();
   drawBoard();
+  if (routeControls_) routeControls_->syncState(state_);
 }
 
 void Panel::refreshSelection()

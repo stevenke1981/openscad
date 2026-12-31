@@ -47,6 +47,7 @@ option(USE_POLYSET_FOR_CGAL "Force CGAL backend to use PolySetRenderer instead o
 option(SNAPSHOT "Create dev snapshot, uses nightly icons" OFF)
 option(HEADLESS "Build without GUI frontend" OFF)
 option(USE_QT6 "Build the GUI with Qt6" ON)
+option(ENABLE_EDA_STUDIO "Enable the optional Qt6 EDA Studio dock loader" OFF)
 option(ENABLE_EGL "Enable EGL support if available" ON)
 option(ENABLE_GLX "Enable GLX support if available" ON)
 option(ENABLE_OSMESA "Enable OSMesa support if available" OFF)
@@ -837,6 +838,10 @@ if(NOT HEADLESS)
     AUTORCC ON
   )
   set_property(TARGET OpenSCADLibInternal PROPERTY AUTOUIC_OPTIONS --tr q_)
+  if(ENABLE_EDA_STUDIO)
+    target_compile_definitions(OpenSCADLibInternal PRIVATE OPENSCAD_EDA_STUDIO)
+    target_sources(OpenSCADLibInternal PRIVATE agent/qt/host.cc)
+  endif()
   set_property(TARGET OpenSCADLibInternal PROPERTY AUTORCC_OPTIONS --threshold 10 --compress 9)
 
   if(ENABLE_GUI_TESTS)

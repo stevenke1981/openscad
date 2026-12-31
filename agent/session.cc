@@ -146,6 +146,11 @@ Json Session::call(const std::string& name, const Json& args)
               R"(openscad-agent --root DIR live '{"action":"read"}')",
               "openscad-agent shove --input push.json",
               "openscad-agent layerchange --input via.json",
+              "openscad-agent boardroute --input board.json",
+              "openscad-agent diffpair --input pair.json",
+              R"(openscad-agent device '{"action":"list"}')",
+              R"(openscad-agent precision '{"action":"list"}')",
+              R"(openscad-agent --root DIR scope '{"action":"read"}')",
               "openscad-agent autoroute --input auto.json",
               "openscad-agent transient --input mos.json",
               "openscad-agent studio --output divider.json",
@@ -234,8 +239,23 @@ Json Session::call(const std::string& name, const Json& args)
       modules["live"] = {{"ok", false}, {"error", e.what()}};
       modules["ok"] = false;
     }
+    try {
+      const Staging scratch(root);
+      const auto test = Json::parse(
+        R"json({"action":"publish","expectedRevision":0,"signal":"V(a)","result":{"analysis":"tran","samples":[{"time":0,"voltages":{"a":0},"currents":{}},{"time":1,"voltages":{"a":1},"currents":{}}]}})json");
+      if (live::scope(scratch.dir, test).at("cursor").at("value") != 0)
+        throw std::runtime_error("Scope cursor mismatch");
+      modules["scope"] = {{"ok", true}, {"resource", "openscad://scope"}};
+    } catch (const std::exception& e) {
+      modules["scope"] = {{"ok", false}, {"error", e.what()}};
+      modules["ok"] = false;
+    }
 #ifdef SCADAGENT_QT_BUILT
-    modules["qt"] = {{"built", true}, {"probe", "openscad-eda-qt --root DIR --screenshot preview.png"}};
+    modules["qt"] = {{"built", true},
+                     {"hostOption", "ENABLE_EDA_STUDIO"},
+                     {"plugin", "openscad-eda-panel"},
+                     {"views", {"Schematic", "Board", "Waves"}},
+                     {"probe", "openscad-eda-qt --root DIR --screenshot preview.png"}};
 #else
     modules["qt"] = {{"built", false}, {"option", "OPENSCAD_AGENT_QT"}};
 #endif
@@ -319,8 +339,14 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
+  if (name == "scope") {
+    auto channel = live::scope(root, args);
+    if (channel.is_null()) return {{"revision", 0}, {"empty", true}};
+    return channel;
+  }
   if (name == "live") return live::execute(root, args);
-  if (name == "transient" || name == "shove" || name == "layerchange" || name == "autoroute" ||
+  if (name == "boardroute" || name == "diffpair" || name == "precision" || name == "device" ||
+      name == "transient" || name == "shove" || name == "layerchange" || name == "autoroute" ||
       name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
       name == "mechanical" || name == "nonlinear") {
     auto request = args;
@@ -347,12 +373,12 @@ Json Session::call(const std::string& name, const Json& args)
       }
       auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
       if (!args.contains("output")) return result;
-      if (name == "mechanical") {
+      if (name == "mechanical" || name == "precision") {
         if (!result.value("valid", false) || !result.contains("step"))
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "nonlinear" || name == "transient") {
+      if (name == "nonlinear" || name == "transient" || name == "device") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

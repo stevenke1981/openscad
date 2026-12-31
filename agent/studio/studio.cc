@@ -1,3 +1,7 @@
+#include "boardroute/boardroute.h"
+#include "diffpair/diffpair.h"
+#include "device/device.h"
+#include "precision/precision.h"
 #include "autoroute/autoroute.h"
 #include "shove/shove.h"
 #include "layerchange/layerchange.h"
@@ -23,6 +27,11 @@ std::string page()
   return result;
 }
 
+Json pairDemo()
+{
+  return Json::parse(pairExample);
+}
+
 Json demo()
 {
   return eda::execute(Json::parse(example));
@@ -41,6 +50,10 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "boardroute") return eda::boardroute(args);
+  if (name == "diffpair") return eda::diffpair(args);
+  if (name == "device") return eda::device(args);
+  if (name == "precision") return eda::precision(args);
   if (name == "transient") return eda::transient(args);
   if (name == "layerchange") return eda::layerchange(args);
   if (name == "shove") return eda::shove(args);

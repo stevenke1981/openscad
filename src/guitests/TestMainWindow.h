@@ -6,6 +6,7 @@ class TestMainWindow : public UXTest
 {
   Q_OBJECT;
 private slots:
+  void checkEdaStudioEntry();
   void checkOpenTabPropagateToWindow();
   void checkSaveToShouldUpdateWindowTitle();
   void checkFileDropLogsToConsole();

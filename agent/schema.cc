@@ -213,6 +213,78 @@ Json Session::tools() const
   autoRoute.update(Json{{"from", point}, {"to", point}, {"grid", number}});
   add("autoroute", "Route one net on one copper layer using bounded A* from/to XY coordinates in mm.",
       object(autoRoute, {"action", "expectedRevision", "id", "net", "from", "to"}));
+  auto boardRoute = routeBase;
+  boardRoute.erase("id");
+  boardRoute.erase("net");
+  boardRoute.erase("layer");
+  boardRoute.update(Json{{"layers", list(layer)},
+                         {"grid", number},
+                         {"diameter", number},
+                         {"drill", number},
+                         {"viaCost", {{"type", "number"}, {"minimum", 0}}},
+                         {"nets", list(text)}});
+  add("boardroute",
+      "Connect disconnected board nets with bounded multilayer search and through vias. Inspect valid "
+      "and changes before committing.",
+      object(boardRoute, {"action", "expectedRevision"}));
+  auto pairRoute = routeBase;
+  pairRoute.erase("id");
+  pairRoute.erase("net");
+  const auto pairMember = object({{"id", text}, {"net", text}}, {"id", "net"});
+  pairRoute.update(Json{{"positive", pairMember},
+                        {"negative", pairMember},
+                        {"gap", number},
+                        {"centerline", list(point)},
+                        {"maxSkew", number}});
+  add("diffpair", "Offset a pair along a centerline in mm. Check skew, gap, pad endpoints and DRC.",
+      object(pairRoute, {"action", "expectedRevision", "positive", "negative", "centerline", "width",
+                         "gap", "layer", "maxSkew"}));
+  add("precision",
+      "List or inspect packages and tolerance variants. STEP requires OCCT23. Optional board placement "
+      "uses matching footprint.",
+      object({{"action", {{"type", "string"}, {"enum", {"list", "inspect", "step"}}}},
+              {"packageId", text},
+              {"project", record},
+              {"path", text},
+              {"placementId", text},
+              {"variant", {{"type", "string"}, {"enum", {"minimum", "nominal", "maximum"}}}},
+              {"output", text}},
+             {"action"}));
+  add("scope",
+      "Publish a tran result or select a zero-based index and V(node) or I(part) signal. Use "
+      "expectedRevision 0 for first publish. Subscribe to openscad://scope.",
+      object({{"action", {{"type", "string"}, {"enum", {"read", "publish", "select"}}}},
+              {"result", record},
+              {"expectedRevision", revision},
+              {"index", revision},
+              {"signal", text}},
+             {"action"}));
+  add("device",
+      "List sourced compact models, expand a transistor or simulate an adaptive transient with vendor "
+      "model IDs. SI units.",
+      object({{"action", {{"type", "string"}, {"enum", {"list", "expand", "simulate"}}}},
+              {"type", text},
+              {"model", text},
+              {"name", text},
+              {"c", text},
+              {"b", text},
+              {"e", text},
+              {"d", text},
+              {"g", text},
+              {"s", text},
+              {"bulk", text},
+              {"w", number},
+              {"l", number},
+              {"components", list(record)},
+              {"step", number},
+              {"steps", revision},
+              {"uic", {{"type", "boolean"}}},
+              {"reltol", number},
+              {"abstol", number},
+              {"vntol", number},
+              {"maxSubsteps", revision},
+              {"output", text}},
+             {"action"}));
   add("transient",
       "Adaptive nonlinear R C V I D M Q transient in SI units. Set output step and steps. Returns "
       "samples and accepted/rejected internal steps.",

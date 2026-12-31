@@ -1,4 +1,6 @@
 #include "mechanical.h"
+#include "step.h"
+#include "streams.h"
 #include "detail.h"
 #include "agent.h"
 #include <cstddef>
@@ -118,11 +120,14 @@ void appendConflict(Json& violations, std::string type, Json detail = Json::obje
   violations.push_back(std::move(detail));
 }
 
+#endif
+}  // namespace
+
+#ifdef SCADAGENT_OCCT_AVAILABLE
 Json exportAndRead(const TopoDS_Shape& model)
 {
   // The OCCT writers share process-wide stream printers.
-  static std::mutex exportMutex;
-  const std::scoped_lock lock(exportMutex);
+  const std::scoped_lock lock(streamMutex);
   static std::random_device random;
   std::filesystem::path directory;
   {
@@ -185,13 +190,12 @@ Json exportAndRead(const TopoDS_Shape& model)
   return Json{{"text", contents.str()},
               {"imported", valid && solids == expected && solids > 0 && volumeError <= volumeTolerance},
               {"solid_count", solids},
+              {"expected_solid_count", expected},
               {"volume_mm3", after.Mass()},
               {"volume_error_mm3", volumeError},
               {"volume_tolerance_mm3", volumeTolerance}};
 }
 #endif
-
-}  // namespace
 
 Json mechanical(const Json& args)
 {

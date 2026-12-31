@@ -6,4 +6,5 @@ namespace scadagent::studio {
 std::string page();
 Json dispatch(const Json& request);
 Json demo();
+Json pairDemo();
 }  // namespace scadagent::studio
