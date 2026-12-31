@@ -1,0 +1,4 @@
+dependencies:
+  idf: '>=5.0'
+  espressif/esp-serial-flasher:
+    override_path: ../../../esp-serial-flasher

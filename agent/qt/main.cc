@@ -5,7 +5,10 @@
 
 #include <QApplication>
 #include <QMainWindow>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QPixmap>
+#include <QProcess>
 #include <QTimer>
 
 #include <filesystem>
@@ -55,6 +58,20 @@ int main(int argc, char **argv)
     window.setMinimumSize(900, 620);
     window.resize(1320, 820);
     window.setCentralWidget(new scadagent::qt::Panel(*root, &window));
+    auto *rescue = window.menuBar()->addMenu(QObject::tr("Hardware"));
+    auto addRescue = [&](const QString& title, const QStringList& options) {
+      rescue->addAction(title, &window, [&, options] {
+        QString program = app.applicationDirPath() + "/openscad-rescue";
+#ifdef _WIN32
+        program += ".exe";
+#endif
+        if (!QProcess::startDetached(program, options, QString::fromStdU16String(root->u16string()))) {
+          QMessageBox::warning(&window, "Rescue C", QObject::tr("Cannot launch openscad-rescue."));
+        }
+      });
+    };
+    addRescue(QObject::tr("Rescue C – offline demo"), {"--gui"});
+    addRescue(QObject::tr("Rescue C – connect probe"), {"--gui", "--hardware"});
     window.show();
     if (screenshot) {
       const auto& target = *screenshot;

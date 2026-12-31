@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+[Rescue C](rescue-c/README.md) adds a four-layer ESP32-S3 probe, two firmware profiles, and a Qt console with an independent CLI and MCP server. Start with `openscad-rescue help` and `openscad-rescue doctor`.
+
 Build [Rev B with a native USB-C receptacle, input protection, load-step and thermal simulation, independent CAM and STEP](POWERBOARD.md) using [powerboard-b.json](examples/powerboard-b.json).
 
 Build the [four-layer USB-C 5 V to 3.3 V carrier](POWERBOARD.md) with the `powerboard` tool and [verification skill](skills/openscad-validation/SKILL.md).

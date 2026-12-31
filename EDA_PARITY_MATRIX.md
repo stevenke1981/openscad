@@ -2,6 +2,14 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## Rescue C 單板硬體救援器
+
+| 項目 | 目前實作與證據 | 尚待驗證 |
+|---|---|---|
+| 電壓、供電、電平轉換及測試座 | [四層 PCB、原理圖、BOM](agent/rescue-c/output/Rescue-C.pdf) 與 [Gerber 回讀](agent/rescue-c/board/readback.py)，X1 支援 1.8 V 與 3.3 V，J1、J2 限 3.3 V | P0 實際電壓、限流、倒灌、機構、熱與 USB 訊號 |
+| JTAG、SWD、備份 | [兩種探針韌體](agent/rescue-c/output/Rescue-C-probe.zip)，C++23 測試涵蓋 SD 操作和失敗路徑 | P0 目標板、OLED、記憶卡及實機寫入回讀 |
+| 操作入口 | [Qt、CLI、MCP、Skills](agent/rescue-c/README.md) 及 [實測記錄](agent/rescue-c/VERIFICATION.md)，獨立 openscad-rescue | P1 人工試機、量產驗收與擴充支援清單 |
+
 ## 1.15.0 原生 USB-C 四層電源板 P4 Rev B
 
 基準為 `87e1b3864f1e06ff89a2f37ef6bf9319a069049d`，重跑 113/113。[Rev B 操作、資料表與限制](agent/POWERBOARD.md) 及 [JSON](agent/examples/powerboard-b.json) 使用同一個 `powerboard` 入口。省略 revision 保留 Rev A。OpenSCAD 主程式仍為 C++17，模組使用 C++23。
