@@ -167,6 +167,79 @@ Json Session::tools() const
        {"model", "modelCard", "pinMap", "c", "d", "e", "g", "s", "bulk", "plus", "minus", "out"})
     part["properties"].erase(key);
   const Json sweep = props.at("sweep");
+  const Json revision{{"type", "integer"}, {"minimum", 0}};
+  const Json editAction{{"type", "string"}, {"enum", {"view", "preview", "apply"}}};
+  add("studio",
+      "Open a project or create the built-in divider. Start openscad-eda-studio locally for interactive "
+      "editing.",
+      object({{"action", {{"type", "string"}, {"enum", {"demo", "open"}}}},
+              {"project", record},
+              {"path", text},
+              {"output", text}}));
+  add("editor",
+      "Schematic view or revision-checked edit. Batch move, put, connect and delete operations. Publish "
+      "apply only.",
+      object({{"action", editAction},
+              {"project", record},
+              {"path", text},
+              {"expectedRevision", revision},
+              {"operations", list(record)},
+              {"output", text}},
+             {"action"}));
+  add("routing",
+      "PCB view or DRC-checked trace preview/apply. Provide trace id, net, width and at least two XY "
+      "points in mm.",
+      object({{"action", editAction},
+              {"project", record},
+              {"path", text},
+              {"expectedRevision", revision},
+              {"id", text},
+              {"net", text},
+              {"width", number},
+              {"points", list(point)},
+              {"layer", layer},
+              {"mode", {{"type", "string"}, {"enum", {"direct", "orthogonal", "45"}}}},
+              {"grid", number},
+              {"output", text}},
+             {"action"}));
+  add("catalog",
+      "Versioned component library. Search by query, upsert component or remove id at expectedRevision. "
+      "Instantiate returns proposed EDA changes.",
+      object({{"action",
+               {{"type", "string"}, {"enum", {"list", "search", "upsert", "remove", "instantiate"}}}},
+              {"library", record},
+              {"libraryPath", text},
+              {"project", record},
+              {"path", text},
+              {"expectedRevision", revision},
+              {"id", text},
+              {"component", record},
+              {"expectedProjectRevision", revision},
+              {"part", record},
+              {"placement", record},
+              {"query", text},
+              {"type", text},
+              {"footprint", text},
+              {"model", text},
+              {"output", text}}));
+  add("mechanical",
+      "Check OCCT23 availability with status or pass a project with optional housing. Request "
+      "stepRoundtrip to verify STEP before new .step output.",
+      object({{"action", {{"type", "string"}, {"enum", {"status", "check"}}}},
+              {"project", record},
+              {"path", text},
+              {"housing", record},
+              {"stepRoundtrip", {{"type", "boolean"}}},
+              {"output", text}}));
+  add("nonlinear",
+      "Nonlinear DC operating point or sweep with Shockley diodes. SI units. Throws on failed "
+      "convergence.",
+      object({{"components", list(record)},
+              {"sweep", record},
+              {"iterations", revision},
+              {"damping", number},
+              {"output", text}},
+             {"components"}));
   add("mna",
       "Solve a linear RLCVI circuit in SI units offline. Default operating point, sweep for DC/AC, step "
       "and steps for transient. Optional new JSON output.",

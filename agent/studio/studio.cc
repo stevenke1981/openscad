@@ -1,0 +1,48 @@
+#include "studio/studio.h"
+#include "agent.h"
+#include "studio_assets.h"
+#include "catalog/catalog.h"
+#include "editor/editor.h"
+#include "routing/routing.h"
+#include "mechanical/mechanical.h"
+#include "nonlinear/nonlinear.h"
+#include "eda/project.h"
+#include <stdexcept>
+#include <string>
+
+namespace scadagent::studio {
+std::string page()
+{
+  std::string result(html);
+  result.replace(result.find("/*CSS*/"), 7, css);
+  result.replace(result.find("/*JS*/"), 6, script);
+  return result;
+}
+
+Json demo()
+{
+  return eda::execute(Json::parse(example));
+}
+
+Json dispatch(const Json& request)
+{
+  const auto& name = request.at("tool");
+  const auto& args = request.at("arguments");
+  if (!args.is_object() || request.size() != 2 || args.contains("output") || args.contains("path"))
+    throw std::invalid_argument("Expected a tool and inline arguments only");
+  if (name == "studio") {
+    const auto action = args.value("action", "demo");
+    if (action == "demo" && !args.contains("project") && args.size() <= 1) return demo();
+    if (action == "open" && args.size() == 2)
+      return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
+    throw std::invalid_argument("Choose demo or open with inline project");
+  }
+  if (name == "editor") return eda::editor(args);
+  if (name == "routing") return eda::routing(args);
+  if (name == "catalog") return eda::catalog(args);
+  if (name == "mechanical") return eda::mechanical(args);
+  if (name == "nonlinear") return eda::nonlinear(args);
+  if (name == "eda") return eda::execute(args);
+  throw std::invalid_argument("Unknown Studio tool");
+}
+}  // namespace scadagent::studio

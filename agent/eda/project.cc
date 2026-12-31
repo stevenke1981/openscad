@@ -5,6 +5,7 @@
 #include "rules/rules.h"
 
 #include <algorithm>
+#include <cmath>
 #include <initializer_list>
 #include <set>
 #include <stdexcept>
@@ -24,6 +25,19 @@ Json units()
 void require(bool ok, const std::string& what)
 {
   if (!ok) throw std::invalid_argument(what);
+}
+
+void checkSchematicPosition(const Json& item, const std::string& context)
+{
+  const bool hasX = item.contains("x"), hasY = item.contains("y");
+  require(hasX == hasY, context + " must provide x and y together");
+  if (!hasX) return;
+  for (const auto *axis : {"x", "y"}) {
+    require(item.at(axis).is_number(), context + " " + axis + " must be numeric");
+    const double value = item.at(axis).get<double>();
+    require(std::isfinite(value) && std::abs(value) <= 1'000'000.0,
+            context + " " + axis + " must be finite and within +/-1000000");
+  }
 }
 
 void fields(const Json& object, std::initializer_list<std::string_view> names)
@@ -126,9 +140,14 @@ void checkIds(const Json& design)
       require(ids.insert(identifier(item)).second, "Duplicate ID in " + std::string(key));
   };
   for (const auto *name : {"sheets", "parts", "wires", "junctions", "netClasses"}) check(design, name);
-  for (const auto& item : design.at("parts"))
-    fields(item, {"id", "name", "sheet", "type", "value", "ac", "phase", "waveform"});
-  for (const auto& item : design.at("junctions")) fields(item, {"id", "name", "sheet"});
+  for (const auto& item : design.at("parts")) {
+    fields(item, {"id", "name", "sheet", "type", "value", "ac", "phase", "waveform", "x", "y"});
+    checkSchematicPosition(item, "part '" + identifier(item) + "'");
+  }
+  for (const auto& item : design.at("junctions")) {
+    fields(item, {"id", "name", "sheet", "x", "y"});
+    checkSchematicPosition(item, "junction '" + identifier(item) + "'");
+  }
   for (const auto& item : design.at("wires")) fields(item, {"id", "sheet", "from", "to"});
   for (const auto& item : design.at("sheets")) {
     fields(item, {"id", "name", "parent", "ports"});
@@ -231,7 +250,10 @@ Json inspect(const Json& design)
 {
   checkIds(design);
   auto report = connectivity(design);
-  report["erc"] = erc({{"components", report.at("components")}});
+  // An empty sheet is a valid editing base but cannot pass electrical checks.
+  if (report.at("components").empty())
+    report["erc"] = {{"valid", false}, {"violations", Json::array({Json{{"type", "empty_circuit"}}})}};
+  else report["erc"] = erc({{"components", report.at("components")}});
   bool valid = report.at("valid").get<bool>() && report.at("erc").at("valid").get<bool>();
   if (design.contains("board")) {
     std::set<std::string> nets;

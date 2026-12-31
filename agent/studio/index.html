@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>EDA Studio · OpenSCAD</title>
+    <style>
+      /*CSS*/
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+          <path
+            d="M3 8h9l8 16h9M3 24h9l8-16h9"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="3"
+          />
+          <circle cx="4" cy="8" r="3" />
+          <circle cx="28" cy="24" r="3" />
+        </svg>
+        EDA Studio
+      </h1>
+      <span id="project"></span>
+      <div class="row">
+        <button id="open">Open</button><button id="new">New sheet</button
+        ><input id="file" type="file" accept=".json" hidden />
+        <button id="save">Save project</button>
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button
+        ><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
+      </div>
+    </header>
+    <nav aria-label="Workspace">
+      <button data-tab="Schematic">Schematic</button><button data-tab="PCB">PCB layout</button
+      ><button data-tab="Library">Library</button><button data-tab="Analysis">Analysis</button
+      ><button data-tab="Mechanical">Mechanical</button>
+    </nav>
+    <main>
+      <aside id="tree" aria-label="Design explorer"></aside>
+      <section aria-label="Design workspace">
+        <div id="tools" class="row"></div>
+        <div id="canvas"></div>
+        <div id="hint"></div>
+      </section>
+      <aside id="inspector" aria-label="Inspector">
+        <div id="properties"></div>
+        <div id="review">
+          <h3>Change review</h3>
+          <div id="delta">No pending edits</div>
+          <div class="row">
+            <button id="cancel" disabled>Discard</button
+            ><button class="primary" id="apply" disabled>Apply</button>
+          </div>
+        </div>
+      </aside>
+    </main>
+    <footer>
+      <strong id="health"></strong
+      ><span id="message" role="status" aria-live="polite">Connecting to local engine…</span>
+    </footer>
+    <script>
+      /*JS*/
+    </script>
+  </body>
+</html>

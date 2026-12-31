@@ -173,7 +173,7 @@ private:
                       {"capabilities",
                        {{"tools", {{"listChanged", false}}},
                         {"resources", {{"subscribe", true}, {"listChanged", false}}}}},
-                      {"serverInfo", {{"name", server_name}, {"version", "1.3.0"}}}});
+                      {"serverInfo", {{"name", server_name}, {"version", "1.4.0"}}}});
       return;
     }
     if (!initialized_) {

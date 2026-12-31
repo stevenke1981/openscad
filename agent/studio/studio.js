@@ -1,0 +1,798 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+const token = location.hash.slice(1);
+const esc = (value) =>
+  String(value).replace(
+    /[&<>"']/g,
+    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+  );
+const fmt = (n) => Number(n.toPrecision(6));
+const units = { R: "Ω", L: "H", C: "F", I: "A", V: "V" };
+const val = (item) => fmt(item.value) + " " + units[item.type];
+let state,
+  layout,
+  board,
+  tab = "Schematic",
+  selected,
+  pin,
+  trace,
+  points = [],
+  pending,
+  library;
+let working = false,
+  drag,
+  zoom = 1;
+const directions = {
+  Schematic: "Drag a symbol to move it. Click two terminal dots to wire them.",
+  PCB: "Select a trace or start on a pad. Click bends, then a pad to finish.",
+  Library: "Changes to the library do not modify existing project instances.",
+  Analysis: "DC results use SI units. The optional diode is local to this analysis.",
+  Mechanical: "Solid envelopes represent clearance volumes. All dimensions are in mm.",
+};
+function note(text, error = false) {
+  $("message").textContent = text;
+  $("message").className = error ? "bad" : "";
+}
+async function run(fn) {
+  if (working) return;
+  working = true;
+  document.body.setAttribute("aria-busy", "true");
+  try {
+    await fn();
+  } catch (e) {
+    note(e.message, true);
+  } finally {
+    working = false;
+    document.body.removeAttribute("aria-busy");
+  }
+}
+function on(id, fn) {
+  $(id).onclick = () => run(fn);
+}
+async function api(tool, args) {
+  const res = await fetch("/api", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Studio-Token": token },
+    body: JSON.stringify({ tool, arguments: args }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error || "Local engine unavailable");
+  return data;
+}
+function download(name, text) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/octet-stream" }));
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const saveJson = (name, value) => download(name + ".json", JSON.stringify(value, null, 2));
+const head = (title) => `<h3>${esc(title)}</h3>`;
+const button = (id, title, style = "") =>
+  `<button id="${id}" class="${style}">${esc(title)}</button>`;
+const field = (id, label, value, type = "number") =>
+  `<label>${esc(label)}<input type="${type}" step="any" id="${id}" value="${esc(value)}"></label>`;
+function read(id) {
+  const n = $(id).valueAsNumber;
+  if (!Number.isFinite(n)) throw Error("Enter a numeric value");
+  return n;
+}
+function revision() {
+  return { project: state.project, expectedRevision: state.revision };
+}
+function historyDepth() {
+  let active = 0,
+    redo = 0;
+  for (const e of state.project.events) {
+    if (e.action === "apply") {
+      active++;
+      redo = 0;
+    }
+    if (e.action === "undo") {
+      active--;
+      redo++;
+    }
+    if (e.action === "redo") {
+      active++;
+      redo--;
+    }
+  }
+  return { active, redo };
+}
+function review(result) {
+  pending = result;
+  const report = (result || state).report;
+  const issues = [
+    ...report.violations,
+    ...report.erc.violations,
+    ...(report.drc?.violations || []),
+  ];
+  const targets = result?.changes.map((c) => c.collection + " / " + c.id).join(", ");
+  $("delta").textContent = targets || (issues.length ? "" : "No pending edits");
+  if (result?.valid) $("delta").append(" · Checks passed");
+  for (const issue of issues) {
+    const detail = document.createElement("div");
+    const fields = Object.entries(issue)
+      .filter(([k]) => k !== "type")
+      .map(([k, v]) => k + " " + (typeof v === "object" ? JSON.stringify(v) : v));
+    detail.textContent = [issue.type, ...fields].join(" · ");
+    $("delta").append(detail);
+  }
+  $("delta").className = issues.length ? "bad" : "";
+  $("apply").disabled = !result?.valid;
+  $("cancel").disabled = !result;
+  $("undo").disabled = !!result || !historyDepth().active;
+  $("redo").disabled = !!result || !historyDepth().redo;
+  $("save").disabled = !!result;
+  $("open").disabled = !!result;
+  $("new").disabled = !!result;
+  const valid = (result || state).valid;
+  $("health").textContent = valid ? "✓  Checks passed · ERC/DRC" : "Review findings";
+  $("health").className = valid ? "" : "bad";
+  if (result)
+    note(
+      result.valid ? "Preview ready. Apply or discard." : "Resolve findings before applying.",
+      !result.valid,
+    );
+}
+async function refresh(next = state) {
+  const project = next.project;
+  const view = await api("editor", { action: "view", project });
+  const pcb = next.design.board ? (await api("routing", { action: "view", project })).board : null;
+  state = next;
+  layout = view.layout;
+  board = pcb;
+  pin = null;
+  points = [];
+  trace = null;
+  drag = null;
+  selected = layout.parts.find((p) => p.id === selected?.id) || layout.parts[0];
+  $("project").textContent = project.id + "   /   Rev " + state.revision;
+  review(null);
+  await show(tab);
+}
+function tree() {
+  const items = layout.parts
+    .map(
+      (p, i) =>
+        `<button class="${selected === p ? "active" : ""}" data-item="${i}"><b>${esc(p.name)}</b><small>${esc(val(p))}</small></button>`,
+    )
+    .join("");
+  $("tree").innerHTML =
+    head("Components") +
+    items +
+    head("Nets") +
+    state.report.nets
+      .map((n) => `<p>${esc(n.name || n.id)} · ${n.nodes.length} terminals</p>`)
+      .join("") +
+    head("Board") +
+    `<p>${board ? fmt(board.width) + " × " + fmt(board.height) + " mm<br>" + (board.layers || 1) + " copper layer(s)" : "Schematic only"}</p>`;
+  for (const b of $("tree").querySelectorAll("button"))
+    b.onclick = () =>
+      run(async () => {
+        if (pending && tab !== "Schematic") throw Error("Finish the pending edit first");
+        selected = layout.parts[b.dataset.item];
+        await show("Schematic");
+      });
+}
+async function show(name) {
+  if (pending && name !== tab) throw Error("Apply or discard the current preview first");
+  if (name !== tab) {
+    note(directions[name]);
+    pin = null;
+    points = [];
+    trace = null;
+    zoom = 1;
+  }
+  tab = name;
+  for (const b of document.querySelectorAll("[data-tab]"))
+    b.setAttribute("aria-current", String(b.dataset.tab === name));
+  $("tools").innerHTML = "";
+  $("properties").innerHTML = "";
+  $("hint").textContent = directions[name];
+  $("canvas").replaceChildren();
+  tree();
+  if (name === "Schematic") drawSheet();
+  if (name === "PCB") drawBoard();
+  if (name === "Library") await catalog();
+  if (name === "Analysis") analysis();
+  if (name === "Mechanical") await mechanical();
+}
+function mapPoint(svg, event) {
+  const { x, y } = new DOMPoint(event.clientX, event.clientY).matrixTransform(
+    svg.getScreenCTM().inverse(),
+  );
+  return [x, y];
+}
+function art(x, y, w, h, content) {
+  const box = [x + (w * (1 - 1 / zoom)) / 2, y + (h * (1 - 1 / zoom)) / 2, w / zoom, h / zoom];
+  $("canvas").innerHTML =
+    `<svg id="art" viewBox="${box.join(" ")}" aria-label="${tab} diagram">${content}</svg>`;
+  $("tools").innerHTML = button("minus", "−") + button("fit", "Fit") + button("plus", "+");
+  const resize = (v) => {
+    zoom = Math.min(3, Math.max(0.5, v));
+    tab === "PCB" ? drawBoard() : drawSheet();
+  };
+  on("minus", () => resize(zoom / 1.2));
+  on("fit", () => resize(1));
+  on("plus", () => resize(zoom * 1.2));
+  return $("art");
+}
+function symbol(p) {
+  if (p.type === "R") return '<path d="M0 -13L-4 -10L4 -6L-4 -2L4 2L-4 6L4 10L0 13"/>';
+  if (p.type === "C") return '<path d="M0 -13V-2M-8 -2H8M-8 2H8M0 2V13"/>';
+  if (p.type === "L") return '<path d="M0 -13Q12 -10 0 -6Q12 -3 0 0Q12 3 0 6Q12 10 0 13"/>';
+  return (
+    '<circle r="12"/><path d="M0 -13v1M0 12v1' +
+    (p.type === "I" ? "M0 6V-6l-3 4M0 -6l3 4" : "M-3 -5h6M0 -8v6M-3 5h6") +
+    '"/>'
+  );
+}
+async function edit(op) {
+  const ops = structuredClone(pending?.operations || []);
+  const key = (o) => (o.collection || "wires") + ":" + (o.id || o.item.id);
+  const i = ops.findIndex((o) => key(o) === key(op));
+  if (i < 0) ops.push(op);
+  else if (op.op === "move" && ops[i].op === "put")
+    ops[i].item = { ...ops[i].item, x: op.x, y: op.y };
+  else ops[i] = op;
+  const r = await api("editor", { ...revision(), action: "preview", operations: ops });
+  r.operations = ops;
+  layout = r.layout;
+  selected = layout.parts.find((p) => p.id === selected?.id) || layout.parts[0];
+  review(r);
+  tree();
+  drawSheet();
+}
+function drawSheet() {
+  const locations = new Map();
+  const coords = [...layout.parts, ...layout.junctions];
+  const x0 = Math.min(30, ...coords.map((p) => p.x - 40)),
+    x1 = Math.max(345, ...coords.map((p) => p.x + 65));
+  const y0 = Math.min(0, ...coords.map((p) => p.y - 35)),
+    y1 = Math.max(242, ...coords.map((p) => p.y + 35));
+  let foreground = "";
+  const terminal = (id, x, y, r = 2.3) => {
+    locations.set(id, [x, y]);
+    return `<circle data-pin="${esc(id)}" cx="${x}" cy="${y}" r="${r}" fill="${pin === id ? "#ffb064" : "#69e6c1"}" stroke="#10212a" stroke-width=".6"><title>${esc(id)}</title></circle>`;
+  };
+  for (const [i, p] of layout.parts.entries()) {
+    const active = p === selected;
+    foreground += `<g transform="translate(${p.x} ${p.y})" data-pick="${i}" stroke="${active ? "#ffc376" : "#dbe7ee"}" stroke-width="1.25" fill="none" stroke-linejoin="round">
+      <rect x="-17" y="-19" width="34" height="38" rx="4" fill="${active ? "#253038" : "transparent"}" stroke-width=".5" stroke="${active ? "#ba905c" : "none"}" stroke-dasharray="2 2"/>
+      <path d="M0 -23V-13M0 13V23"/>${symbol(p)}
+      <text x="21" y="-1" class="label" stroke="none">${esc(p.name)}</text><text x="21" y="8" stroke="none">${esc(val(p))}</text></g>`;
+    foreground +=
+      terminal("pin:" + p.id + ".1", p.x, p.y - 23) + terminal("pin:" + p.id + ".2", p.x, p.y + 23);
+  }
+  for (const j of layout.junctions) {
+    foreground +=
+      terminal("junction:" + j.id, j.x, j.y, 2.5) +
+      `<text x="${j.x + 5}" y="${j.y - 5}" class="label">${esc(j.name || j.id)}</text>`;
+    if (j.name === "0")
+      foreground += `<path d="M${j.x} ${j.y + 2}v6m-7 0h14m-12 3h10m-8 3h6" stroke="#6de4bf" fill="none"/>`;
+  }
+  let wires = "",
+    unmapped = 0;
+  for (const w of layout.wires) {
+    const a = locations.get(w.from),
+      b = locations.get(w.to);
+    if (!a || !b) {
+      unmapped++;
+      continue;
+    }
+    const bend = w.from.startsWith("pin:") ? "V" + b[1] + "H" + b[0] : "H" + b[0] + "V" + b[1];
+    wires += `<path d="M${a.join(" ")}${bend}" fill="none" stroke="#66d9ba" stroke-width="1.1" stroke-linejoin="round"/>`;
+  }
+  const svg = art(x0, y0, x1 - x0, y1 - y0, wires + foreground);
+  if (unmapped)
+    $("hint").textContent =
+      unmapped + " port wires hidden in flat view. Inspect project JSON for hierarchy.";
+  $("tools").insertAdjacentHTML(
+    "beforeend",
+    button("addPart", "＋ Part") +
+      button("newNode", "＋ Junction") +
+      button("wire", "Wires · " + layout.wires.length),
+  );
+  on("addPart", () => {
+    $("properties").innerHTML =
+      head("New component") +
+      '<label>Type<select id="kind"><option>R</option><option>V</option><option>C</option><option>I</option><option>L</option></select></label>' +
+      field("newRef", "Reference", "R" + (layout.parts.length + 1), "text") +
+      field("newValue", "Value (SI)", 1000) +
+      button("putPart", "Add to preview");
+    $("kind").onchange = () => {
+      const kind = $("kind").value;
+      $("newRef").value = kind + (layout.parts.length + 1);
+      $("newValue").value = { R: 1000, V: 5, I: 0.001, C: 1e-6, L: 0.001 }[kind];
+    };
+    on("putPart", async () => {
+      const name = $("newRef").value;
+      if (layout.parts.some((p) => p.id === name || p.name === name))
+        throw Error("Use a new reference");
+      const i = layout.parts.length;
+      await edit({
+        op: "put",
+        collection: "parts",
+        item: {
+          id: name,
+          sheet: selected?.sheet || layout.sheets[0].id,
+          name,
+          type: $("kind").value,
+          value: read("newValue"),
+          x: 80 + 100 * (i % 3),
+          y: 95 + 80 * Math.floor(i / 3),
+        },
+      });
+    });
+  });
+  on("newNode", () => {
+    const id = "j" + (state.revision + 1) + "_" + layout.junctions.length;
+    const ground = !layout.junctions.some((j) => j.name === "0");
+    return edit({
+      op: "put",
+      collection: "junctions",
+      item: {
+        id,
+        sheet: selected?.sheet || layout.sheets[0].id,
+        ...(ground ? { name: "0" } : {}),
+        x: 130 + 30 * (layout.junctions.length % 5),
+        y: ground ? 190 : 40 + Math.floor(layout.junctions.length / 5) * 24,
+      },
+    });
+  });
+  on("wire", () => {
+    $("properties").innerHTML =
+      head("Remove wire") +
+      layout.wires
+        .map(
+          (w, i) => `<button class="list" data-wire="${i}">${esc(w.from)} → ${esc(w.to)}</button>`,
+        )
+        .join("");
+    for (const b of document.querySelectorAll("[data-wire]"))
+      b.onclick = () =>
+        run(() => edit({ op: "delete", collection: "wires", id: layout.wires[b.dataset.wire].id }));
+  });
+  svg.onpointerdown = (e) => {
+    const group = e.target.closest("[data-pick]");
+    if (!group || working) return;
+    const p = layout.parts[group.dataset.pick];
+    drag = { group, p, start: mapPoint(svg, e) };
+    svg.setPointerCapture(e.pointerId);
+  };
+  svg.onpointermove = (e) => {
+    if (!drag) return;
+    const [x, y] = mapPoint(svg, e);
+    drag.x = Math.round(drag.p.x + x - drag.start[0]);
+    drag.y = Math.round(drag.p.y + y - drag.start[1]);
+    drag.group.setAttribute("transform", "translate(" + drag.x + " " + drag.y + ")");
+  };
+  svg.onpointercancel = () => {
+    drag = null;
+    drawSheet();
+  };
+  svg.onpointerup = () =>
+    run(async () => {
+      if (!drag) return;
+      const { p, x, y } = drag;
+      drag = null;
+      selected = p;
+      tree();
+      drawSheet();
+      if (x != null && (x !== p.x || y !== p.y))
+        await edit({ op: "move", collection: "parts", id: p.id, x, y });
+    });
+  svg.onclick = (e) =>
+    run(async () => {
+      const id = e.target.dataset.pin;
+      if (!id) return;
+      if (!pin) {
+        pin = id;
+        note("Connect " + id + " to another dot");
+        drawSheet();
+        return;
+      }
+      const from = pin;
+      pin = null;
+      drawSheet();
+      if (from !== id)
+        await edit({
+          op: "connect",
+          id: "w_" + (state.revision + 1) + "_" + layout.wires.length,
+          sheet: selected?.sheet || layout.sheets[0].id,
+          from,
+          to: id,
+        });
+    });
+  const p = selected;
+  if (!p) {
+    $("properties").innerHTML =
+      head("No selection") +
+      "Add a component to start. The first junction on a new sheet is ground.";
+    return;
+  }
+  $("properties").innerHTML =
+    head("Inspector") +
+    `<h2>${esc(p.name)} · ${esc(val(p))}</h2><p>${esc(p.sheet)} / ${esc(p.id)}</p>` +
+    field("ref", "Reference", p.name, "text") +
+    field("value", "Value (" + units[p.type] + ")", p.value) +
+    field("posX", "Symbol X", p.x) +
+    field("posY", "Symbol Y", p.y) +
+    button("preview", "Preview edit");
+  on("preview", () => {
+    const item = {
+      ...p,
+      name: $("ref").value,
+      value: read("value"),
+      x: read("posX"),
+      y: read("posY"),
+    };
+    delete item.positionGenerated;
+    return edit({ op: "put", collection: "parts", item });
+  });
+}
+function drawBoard() {
+  if (!board) {
+    $("canvas").textContent = "This project has no board.";
+    return;
+  }
+  const { width: w, height: h } = board;
+  const traces = state.design.board.traces || [];
+  const draft = pending?.trace;
+  const poly = (pts, width, color, attr = "") =>
+    `<polyline points="${pts.map(([x, y]) => x + "," + (h - y)).join(" ")}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none" ${attr}/>`;
+  let body = `<rect width="${w}" height="${h}" rx=".4" stroke="#54b79f" stroke-width=".16" fill="#143933"/>`;
+  for (const [i, t] of traces.entries()) {
+    if (draft?.id === t.id) continue;
+    body += poly(
+      t.points,
+      t.width,
+      t.id === trace?.id ? "#ffca7a" : t.layer > 1 ? "#85baff" : "#e99562",
+      'data-trace="' + i + '"',
+    );
+  }
+  if (draft) body += poly(draft.points, draft.width, pending.valid ? "#7af3cd" : "#ff7272");
+  if (points.length && !draft) body += poly(points, 0.24, "#fff");
+  for (const p of board.placements) {
+    body += `<text style="font-size:1.2px" text-anchor="middle" x="${p.x}" y="${h - p.y - 2.5}">${esc(p.name)}</text>`;
+  }
+  for (const [i, p] of board.pads.entries()) {
+    body += `<g data-pad="${i}"><title>${esc(p.name)} · ${esc(p.net)}</title><circle cx="${p.x}" cy="${h - p.y}" r="${p.diameter / 2}" fill="#ffc777"/><circle cx="${p.x}" cy="${h - p.y}" r="${(p.drill || 0.5) / 2}" fill="#101c20"/></g>`;
+  }
+  for (const v of board.vias)
+    body += `<circle cx="${v.x}" cy="${h - v.y}" r="${v.diameter / 2}" fill="#78bed7"/>`;
+  const svg = art(-3, -3, w + 6, h + 6, body);
+  const current = trace ||
+    traces[0] || { net: board.pads[0]?.net || "", width: 0.5, id: "track_" + state.revision };
+  $("tools").insertAdjacentHTML(
+    "beforeend",
+    button("start", "Start route") + button("back", "Back one point"),
+  );
+  $("properties").innerHTML =
+    head("Route inspector") +
+    field("track", "Trace ID", current.id, "text") +
+    field("net", "Net", current.net, "text") +
+    field("width", "Width (mm)", current.width) +
+    field("layer", "Copper layer", current.layer || 1) +
+    '<label>Bends<select id="mode"><option value="45">45 degrees</option><option value="orthogonal">Orthogonal</option><option value="direct">Direct</option></select></label><label>XY waypoints (mm)<textarea id="points"></textarea></label>' +
+    button("preview", "Preview route");
+  const write = () => {
+    $("points").value = JSON.stringify(points.length ? points : current.points || []);
+  };
+  write();
+  const preview = async () => {
+    const input = {
+      ...revision(),
+      action: "preview",
+      id: $("track").value,
+      net: $("net").value,
+      width: read("width"),
+      points: JSON.parse($("points").value),
+      mode: $("mode").value,
+    };
+    if (board.layers || read("layer") !== 1) input.layer = read("layer");
+    const r = await api("routing", input);
+    trace = r.trace;
+    points = [];
+    review(r);
+    drawBoard();
+    $("mode").value = input.mode;
+  };
+  on("preview", preview);
+  on("start", () => {
+    review(null);
+    points = [];
+    trace = { id: "route_" + state.revision, net: current.net, width: current.width };
+    drawBoard();
+    note("Pick a starting pad, then choose bends and a target pad.");
+  });
+  const markers = () => {
+    svg.querySelector("[data-draft]")?.remove();
+    svg.insertAdjacentHTML(
+      "beforeend",
+      `<g data-draft="1" pointer-events="none">${poly(points, 0.24, "#fff")}${points.map(([x, y]) => `<circle cx="${x}" cy="${h - y}" r=".4" fill="#fff"/>`).join("")}</g>`,
+    );
+    write();
+  };
+  on("back", () => {
+    points.pop();
+    markers();
+  });
+  svg.onclick = (e) =>
+    run(async () => {
+      if (pending) throw Error("Apply or discard the route preview first");
+      const t = e.target.closest("[data-trace]"),
+        pad = e.target.closest("[data-pad]");
+      if (t && !points.length) {
+        trace = traces[t.dataset.trace];
+        drawBoard();
+        note("Editing " + trace.id);
+        return;
+      }
+      if (pad) {
+        const p = board.pads[pad.dataset.pad];
+        if (!points.length) {
+          if (!trace) {
+            const match = traces.find((t) => t.net === p.net);
+            $("track").value = match?.id || "route_" + state.revision;
+          }
+          $("net").value = p.net;
+        }
+        if ($("net").value !== p.net) throw Error("Target belongs to another net");
+        points.push([p.x, p.y]);
+        markers();
+        if (points.length > 1) await preview();
+      } else {
+        const [x, y] = mapPoint(svg, e);
+        points.push([Math.round(2 * x) / 2, Math.round(2 * (h - y)) / 2]);
+        markers();
+      }
+    });
+}
+function panel(title, content) {
+  $("canvas").innerHTML = `<div class="panel"><h2>${esc(title)}</h2>${content}</div>`;
+}
+async function catalog(query = "") {
+  const data = await api("catalog", { action: "search", library, query });
+  library = data.library;
+  $("tools").innerHTML =
+    button("export", "Save library") +
+    button("load", "Open library") +
+    '<input type="file" id="libfile" accept=".json" hidden>';
+  panel(
+    "Component library",
+    field("query", "Search name, model or footprint", query, "text") +
+      button("search", "Search") +
+      head("Revision " + library.revision) +
+      (data.components
+        .map(
+          (p, i) =>
+            `<button class="list" data-record="${i}"><b>${esc(p.name)}</b><span>${esc(p.model || val(p))} · ${esc(p.footprint || "No package")}</span></button>`,
+        )
+        .join("") || "<p>No matching components</p>"),
+  );
+  const select = (p) => {
+    $("properties").innerHTML =
+      head("Library record") +
+      '<label>Component JSON<textarea id="record" rows="10"></textarea></label><div class="row">' +
+      button("store", "Upsert", "primary") +
+      button("remove", "Remove") +
+      "</div>" +
+      head("Add to schematic") +
+      field("reference", "New reference", p.type + (layout.parts.length + 1), "text") +
+      button("insert", "Place component");
+    $("record").value = JSON.stringify(p, null, 2);
+    const modify = async (fields) => {
+      const next = await api("catalog", { library, expectedRevision: library.revision, ...fields });
+      library = next.library;
+      await catalog();
+      note("Library revision " + library.revision + " · Save library to keep changes");
+    };
+    on("store", () => modify({ action: "upsert", component: JSON.parse($("record").value) }));
+    on("remove", () => modify({ action: "remove", id: p.id }));
+    on("insert", async () => {
+      const name = $("reference").value;
+      if (layout.parts.some((p) => p.id === name || p.name === name))
+        throw Error("Use a new reference");
+      const result = await api("catalog", {
+        action: "instantiate",
+        library,
+        id: p.id,
+        expectedRevision: library.revision,
+        project: state.project,
+        part: { name, id: name, sheet: selected?.sheet || layout.sheets[0].id },
+      });
+      await show("Schematic");
+      await edit({
+        op: "put",
+        collection: "parts",
+        item: { ...result.changes[0].after, x: 120, y: 120 },
+      });
+    });
+  };
+  for (const b of document.querySelectorAll("[data-record]"))
+    b.onclick = () => select(data.components[b.dataset.record]);
+  select(
+    data.components[0] || {
+      id: "r1k",
+      type: "R",
+      symbol: "R",
+      name: "1k resistor",
+      footprint: "AXIAL_10",
+      value: 1000,
+    },
+  );
+  on("search", () => catalog($("query").value));
+  on("export", () => saveJson("components", library));
+  on("load", () => $("libfile").click());
+  $("libfile").onchange = (e) =>
+    run(async () => {
+      const next = await api("catalog", {
+        action: "list",
+        library: await readFile(e.target.files[0]),
+      });
+      library = next.library;
+      await catalog();
+      note("Library loaded");
+    });
+}
+function analysis() {
+  $("properties").innerHTML =
+    head("DC analysis") +
+    '<label>Analysis<select id="analysis"><option value="op">Operating point</option><option value="dc">DC sweep</option></select></label>' +
+    field("source", "Sweep source", "V1", "text") +
+    field("stop", "Stop", 5) +
+    field("step", "Step", 0.1) +
+    head("Optional diode to ground") +
+    field("node", "Anode net (blank for none)", "", "text") +
+    field("isat", "Saturation current (A)", 1e-12) +
+    button("solve", "Run analysis", "primary");
+  panel(
+    "DC operating point",
+    "Run the solver on the current project. Add a diode by entering its anode net.",
+  );
+  on("solve", async () => {
+    panel("DC analysis", "Solving…");
+    try {
+      const components = state.report.components.slice(),
+        node = $("node").value.trim();
+      if (node && !components.some((c) => c.a === node || c.b === node))
+        throw Error("Choose an existing anode net");
+      if (node) components.push({ type: "D", name: "D1", a: node, b: "0", is: read("isat"), n: 1 });
+      const input = { components };
+      if ($("analysis").value === "dc")
+        input.sweep = {
+          type: "dc",
+          source: $("source").value,
+          start: 0,
+          stop: read("stop"),
+          step: read("step"),
+        };
+      const result = await api("nonlinear", input);
+      const last = result.samples.at(-1);
+      panel(
+        "DC results",
+        `<p>${result.samples.length} sample(s) · Final point · V</p>` +
+          Object.entries(last.voltages)
+            .map(([key, v]) => `<h2>${esc(key)} &nbsp; <strong>${fmt(v)} V</strong></h2>`)
+            .join("") +
+          head("Residuals") +
+          `<p>KCL ${fmt(result.residuals.maxKcl)} A · KVL ${fmt(result.residuals.maxKvl)} V</p>` +
+          button("export", "Save samples"),
+      );
+      on("export", () => saveJson("dc", result));
+      note("DC analysis complete");
+    } catch (e) {
+      panel("Analysis stopped", esc(e.message));
+      throw e;
+    }
+  });
+}
+async function mechanical() {
+  const status = await api("mechanical", { action: "status" });
+  panel(
+    "Mechanical fit",
+    status.available
+      ? "Check the board and component envelopes, then verify the STEP round trip."
+      : "OCCT solid modeling is unavailable in this build.",
+  );
+  if (!status.available) return;
+  if (!board) {
+    panel("Mechanical fit", "This project has no board.");
+    return;
+  }
+  $("properties").innerHTML =
+    head("Enclosure") +
+    field("outerX", "Outer width", board.width + 8) +
+    field("outerY", "Outer height", board.height + 8) +
+    field("outerZ", "Depth", 24) +
+    button("check", "Check fit + STEP", "primary");
+  on("check", async () => {
+    panel("Mechanical fit", "Checking solid intersections and STEP import…");
+    try {
+      const r = await api("mechanical", {
+        project: state.project,
+        housing: { width: read("outerX"), height: read("outerY"), depth: read("outerZ") },
+        stepRoundtrip: true,
+      });
+      const { step, ...report } = r;
+      panel(
+        r.valid ? "Fit verified" : "Mechanical conflict",
+        head("STEP round trip") +
+          `<h2><strong>${r.step_roundtrip.solid_count}</strong> solids · ${fmt(r.step_roundtrip.volume_mm3)} mm³</h2>
+         <p>Volume difference ${fmt(r.step_roundtrip.volume_error_mm3)} mm³</p>
+         <p>${r.components_checked} component envelopes · ${r.drills.length} drill keepouts</p>` +
+          (r.valid ? "" : `<pre class="bad">${esc(JSON.stringify(r.violations, null, 2))}</pre>`) +
+          `<details><summary>Inspection data</summary><pre>${esc(JSON.stringify(report, null, 2))}</pre></details>` +
+          (r.valid && step ? button("export", "Save STEP") : ""),
+      );
+      if (r.valid && step) on("export", () => download(state.project.id + ".step", step));
+      note(r.valid ? "STEP readback complete" : "Inspect the clearance findings", !r.valid);
+    } catch (e) {
+      panel("Check stopped", esc(e.message));
+      throw e;
+    }
+  });
+}
+async function readFile(file) {
+  if (!file || file.size > 1048576) throw Error("Choose a JSON file up to 1 MiB");
+  return JSON.parse(await file.text());
+}
+for (const b of document.querySelectorAll("[data-tab]"))
+  b.onclick = () => run(() => show(b.dataset.tab));
+on("new", async () => {
+  if (!confirm("Replace the in-memory project with an empty schematic? Save any changes first."))
+    return;
+  const next = await api("eda", {
+    action: "create",
+    id: "untitled",
+    design: { sheets: [{ id: "main" }], parts: [], wires: [], junctions: [] },
+  });
+  tab = "Schematic";
+  zoom = 1;
+  await refresh(next);
+  note("Add parts and a junction for ground. Connect the terminal dots.");
+});
+on("open", () => $("file").click());
+$("file").onchange = (e) =>
+  run(async () => {
+    const file = e.target.files[0];
+    e.target.value = "";
+    const next = await api("studio", { action: "open", project: await readFile(file) });
+    tab = "Schematic";
+    await refresh(next);
+    note("Project loaded");
+  });
+on("save", () => saveJson(state.project.id + ".r" + state.revision, state.project));
+on("cancel", async () => {
+  await refresh();
+  note("Preview discarded");
+});
+for (const action of ["apply", "undo", "redo"])
+  on(action, async () => {
+    const request = { action, ...revision() };
+    if (action === "apply") request.changes = pending.changes;
+    await refresh(await api("eda", request));
+    note("Project revision " + state.revision + " · Save project to keep your work");
+  });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    pin = null;
+    if (pending) $("cancel").click();
+    else run(() => refresh());
+    return;
+  }
+  if (e.target.matches("input,textarea,select") || !(e.ctrlKey || e.metaKey)) return;
+  const id = { z: e.shiftKey ? "redo" : "undo", y: "redo", Enter: "apply", s: "save", o: "open" }[
+    e.key
+  ];
+  if (id) {
+    e.preventDefault();
+    $(id).click();
+  }
+});
+run(async () => {
+  if (!token) throw Error("Open the complete URL printed by openscad-eda-studio");
+  await refresh(await api("studio", { action: "demo" }));
+  note("Local project · Select a component or edit its properties");
+});

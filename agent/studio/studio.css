@@ -1,0 +1,409 @@
+* {
+  box-sizing: border-box;
+}
+:root {
+  color-scheme: dark;
+  --line: #2b3946;
+  --muted: #9aafc1;
+  --accent: #6de4bf;
+  --ink: #e3ebf2;
+  --amber: #ffc376;
+  font:
+    14px/1.5 "Segoe UI",
+    sans-serif;
+  color: var(--ink);
+  background: #111921;
+}
+body {
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+}
+header,
+nav,
+.row,
+footer,
+h1 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+header,
+nav,
+footer {
+  padding: 12px 20px;
+  background: #18232e;
+  border-bottom: 1px solid var(--line);
+}
+h1 {
+  font-size: 18px;
+  letter-spacing: -0.4px;
+  margin: 0 16px 0 0;
+  white-space: nowrap;
+}
+h1 svg {
+  width: 30px;
+  color: var(--accent);
+  fill: currentColor;
+}
+#project {
+  color: var(--muted);
+  margin-right: auto;
+  overflow-wrap: anywhere;
+}
+nav {
+  gap: 18px;
+  padding: 0 20px;
+  background: #131d27;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  background: #1e2b37;
+  border: 1px solid #394a5a;
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 6px 11px;
+}
+button {
+  cursor: pointer;
+  font-weight: 500;
+  white-space: nowrap;
+}
+button:hover:enabled {
+  background: #2a3b4a;
+}
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+:focus-visible {
+  outline: 2px solid var(--amber);
+  outline-offset: 2px;
+}
+button.primary:enabled {
+  color: #0b2a24;
+  background: var(--accent);
+  border-color: var(--accent);
+  font-weight: 650;
+}
+button.primary:enabled:hover {
+  background: #9af7d9;
+}
+nav button {
+  color: var(--muted);
+  padding: 10px 3px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+nav button[aria-current="true"] {
+  color: var(--accent);
+  border-color: currentColor;
+}
+main {
+  display: grid;
+  grid-template-columns: 205px minmax(0, 1fr) 268px;
+  min-height: 0;
+}
+aside {
+  padding: 17px;
+  background: #16212c;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#tree {
+  border-right: 1px solid var(--line);
+}
+#inspector {
+  border-left: 1px solid var(--line);
+}
+#tree button,
+.list {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid transparent;
+  text-align: left;
+  padding: 8px;
+  margin: 2px 0;
+  background: transparent;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#tree button.active,
+.list.active {
+  background: #1c3c3c;
+  border-color: #325d58;
+  color: var(--accent);
+}
+h2 {
+  font-size: 19px;
+  margin: 0 0 10px;
+}
+h3 {
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+  margin: 20px 0 9px;
+}
+h3:first-child {
+  margin-top: 2px;
+}
+small,
+label,
+#hint,
+#delta,
+p {
+  color: var(--muted);
+  font-size: 13px;
+}
+label {
+  display: block;
+  margin: 8px 0;
+}
+input:not([type="file"]),
+select,
+textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  margin: 3px 0;
+  background: #101b25;
+}
+textarea {
+  resize: vertical;
+  min-height: 145px;
+  font:
+    13px/1.5 Consolas,
+    monospace;
+}
+#points {
+  min-height: 48px;
+  height: 56px;
+}
+#review {
+  background: #16212c;
+  padding-bottom: 12px;
+  margin-top: 15px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+#delta {
+  max-height: 170px;
+  overflow: auto;
+  margin: 10px 0;
+}
+#apply {
+  flex: 1;
+}
+.bad {
+  color: #ffac97 !important;
+}
+strong,
+.good {
+  color: var(--accent);
+}
+section {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 460px;
+}
+#tools,
+#hint {
+  padding: 12px 16px;
+  background: #131e28;
+}
+#tools {
+  min-height: 59px;
+  border-bottom: 1px solid var(--line);
+}
+#hint {
+  border-top: 1px solid var(--line);
+}
+#canvas {
+  flex: 1;
+  display: grid;
+  position: relative;
+  align-items: center;
+  background:
+    radial-gradient(#293744 1px, transparent 1px) 50% 50%/18px 18px,
+    #0e171f;
+  min-width: 0;
+  min-height: 340px;
+}
+#canvas > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  user-select: none;
+  touch-action: none;
+}
+svg text {
+  font:
+    6.5px "Segoe UI",
+    sans-serif;
+  fill: var(--ink);
+  pointer-events: none;
+}
+svg .muted {
+  font-size: 5.8px;
+  fill: var(--muted);
+}
+svg .label {
+  fill: var(--amber);
+  font-weight: 600;
+}
+[data-pick],
+[data-pin],
+[data-pad],
+[data-trace] {
+  cursor: pointer;
+}
+[data-pick]:hover,
+[data-pin]:hover,
+[data-pad]:hover,
+[data-trace]:hover {
+  filter: brightness(1.4);
+}
+.panel {
+  background: #111d27;
+  align-self: start;
+  margin: 22px;
+  padding: 20px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.panel .row {
+  margin: 12px 0;
+}
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+footer {
+  padding: 9px 18px;
+  border-top: 1px solid var(--line);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+#health {
+  padding-right: 15px;
+  margin-right: 6px;
+  border-right: 1px solid #445464;
+}
+#message {
+  flex: 1;
+  min-width: 0;
+}
+@media (min-width: 1001px) and (min-height: 660px) {
+  body {
+    height: 100dvh;
+  }
+  aside,
+  #canvas {
+    overflow: auto;
+  }
+}
+@media (max-width: 1000px) {
+  main {
+    grid-template-columns: minmax(0, 1fr) 235px;
+  }
+  #tree {
+    grid-column: 1/-1;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    overflow: auto;
+    padding: 6px;
+  }
+  #tree h3,
+  #tree button {
+    margin: 0;
+    width: auto;
+    white-space: nowrap;
+  }
+  #tree button {
+    border-color: var(--line);
+  }
+  #tree h3:not(:first-child),
+  #tree p {
+    display: none;
+  }
+}
+@media (max-width: 690px) {
+  main {
+    display: block;
+  }
+  section {
+    min-height: 420px;
+  }
+  #canvas {
+    min-height: 280px;
+  }
+  nav {
+    gap: 7px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  header {
+    padding: 8px 10px;
+  }
+  button {
+    padding: 6px 8px;
+  }
+  footer {
+    position: static;
+  }
+  #tree h3 {
+    display: none;
+  }
+  #art text {
+    font-size: 10px;
+  }
+}
+#inspector {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+#properties {
+  overflow: auto;
+  min-height: 0;
+  padding: 3px;
+}
+#review {
+  flex-shrink: 0;
+}
+details {
+  margin: 14px 0;
+}
+summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+@media (max-width: 1000px), (max-height: 659px) {
+  #properties {
+    overflow: visible;
+  }
+  #inspector {
+    display: block;
+  }
+}
+@media (min-width: 691px) and (max-width: 1000px) {
+  #art text {
+    font-size: 8px;
+  }
+}

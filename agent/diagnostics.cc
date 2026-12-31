@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "studio/studio.h"
 #include "eda/mna.h"
 #include "eda/project.h"
 #include "eda/samples.h"
@@ -40,6 +41,37 @@ Json diagnoseElectronics()
     const auto state = eda::execute(request);
     return state.at("valid") == true && state.at("report").at("nets").size() == 2;
   });
+  const auto probe = [](const std::string& name, const Json& args) {
+    return studio::dispatch({{"tool", name}, {"arguments", args}});
+  };
+  check("studio",
+        [&] { return studio::demo().at("valid") == true && studio::page().contains("EDA Studio"); });
+  check("editor", [&] {
+    return probe("editor", {{"action", "view"}, {"project", studio::demo().at("project")}})
+             .at("layout")
+             .at("parts")
+             .size() == 3;
+  });
+  check("routing", [&] {
+    return probe("routing", {{"action", "view"}, {"project", studio::demo().at("project")}})
+             .at("board")
+             .at("pads")
+             .size() == 6;
+  });
+  check("catalog", [&] { return !probe("catalog", {{"action", "list"}}).at("components").empty(); });
+  check("nonlinear", [&] {
+    auto diode = circuit;
+    diode["components"][0]["value"] = 0.4;
+    diode["components"].push_back({{"name", "D1"}, {"type", "D"}, {"a", "in"}, {"b", "0"}});
+    const auto point = probe("nonlinear", diode).at("samples").at(0);
+    return point.at("currents").at("d1") > 0.0;
+  });
+  report["mechanical"] = probe("mechanical", {{"action", "status"}});
+  if (report.at("mechanical").value("available", false)) {
+    check("mechanicalFit", [&] {
+      return probe("mechanical", {{"project", studio::demo().at("project")}}).at("valid") == true;
+    });
+  }
   check("vendors", [&] {
     const auto n = vendorModels(Json::object()).at("models").size();
     report["vendorCount"] = n;

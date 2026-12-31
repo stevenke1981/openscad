@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "studio/studio.h"
 #include "eda/project.h"
 #include "eda/mna.h"
 #include "eda/samples.h"
@@ -138,11 +139,23 @@ Json Session::call(const std::string& name, const Json& args)
              "FILE|-] [--output NAME]"},
             {"mcp", "openscad-agent --root DIR mcp (stdio, openscad://session)"},
             {"examples",
-             {"openscad-agent doctor", "openscad-agent pcb --input divider.json --output board.scad",
-              "openscad-agent simulate --input divider.json", "openscad-agent models",
-              "openscad-agent footprints", "openscad-agent spice --input diode.cir",
-              "openscad-agent bom --input assembly.json --output parts.csv", "openscad-agent vendors",
-              "openscad-agent erc --input assembly.json", "openscad-agent drc --input multilayer.json",
+             {"openscad-agent doctor",
+              "openscad-eda-studio",
+              "openscad-agent studio --output divider.json",
+              R"(openscad-agent editor '{"action":"view","path":"divider.json"}')",
+              R"(openscad-agent routing '{"action":"view","path":"divider.json"}')",
+              "openscad-agent catalog",
+              "openscad-agent nonlinear --input nonlinear.json",
+              R"(openscad-agent mechanical '{"action":"status"}')",
+              "openscad-agent pcb --input divider.json --output board.scad",
+              "openscad-agent simulate --input divider.json",
+              "openscad-agent models",
+              "openscad-agent footprints",
+              "openscad-agent spice --input diode.cir",
+              "openscad-agent bom --input assembly.json --output parts.csv",
+              "openscad-agent vendors",
+              "openscad-agent erc --input assembly.json",
+              "openscad-agent drc --input multilayer.json",
               "openscad-agent schematic --input assembly.json --output divider.svg",
               "openscad-agent waveform --input ac.json --output bode.html",
               "openscad-agent eda --input eda-create.json --output divider.eda.json",
@@ -284,7 +297,8 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "eda") {
+  if (name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
+      name == "mechanical" || name == "nonlinear") {
     auto request = args;
     request.erase("output");
     if (request.contains("path")) {
@@ -295,6 +309,41 @@ Json Session::call(const std::string& name, const Json& args)
         if (depth > 64) throw std::invalid_argument("Project nesting exceeds 64 levels");
         return true;
       });
+    }
+    if (name != "eda") {
+      if (request.contains("libraryPath")) {
+        if (request.contains("library")) throw std::invalid_argument("Choose libraryPath or library");
+        request["library"] =
+          Json::parse(readSource(root / filename(request.at("libraryPath"), ".json")),
+                      [](int depth, Json::parse_event_t, Json&) {
+                        if (depth > 64) throw std::invalid_argument("Library nesting exceeds 64 levels");
+                        return true;
+                      });
+        request.erase("libraryPath");
+      }
+      auto result = studio::dispatch({{"tool", name}, {"arguments", request}});
+      if (!args.contains("output")) return result;
+      if (name == "mechanical") {
+        if (!result.value("valid", false) || !result.contains("step"))
+          throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
+        return document(std::move(result), "step", ".step");
+      }
+      if (name == "nonlinear") {
+        result["output"] = save(".json", result.dump() + "\n");
+        return result;
+      }
+      if (name == "catalog") {
+        if (request.value("action", "list") == "instantiate" ||
+            request.value("action", "list") == "search")
+          throw std::invalid_argument("Publish list, upsert or remove only");
+        result["output"] = save(".json", result.at("library").dump() + "\n");
+        return result;
+      }
+      if (name != "studio" && request.at("action") != "apply")
+        throw std::invalid_argument("Only apply can publish an edit");
+      result["output"] = save(".json", result.at("project").dump() + "\n");
+      result.erase("project");
+      return result;
     }
     if (request.contains("casePath")) {
       request["caseSource"] = readSource(root / filename(request.at("casePath"), ".scad"));

@@ -4,10 +4,31 @@
 
 ## 版本與架構
 
-- 基準為 [fork 2c87a4e](https://github.com/stevenke1981/openscad/commit/2c87a4ec4783098b93cf2ecfb0d528766d8b840f) 的 Agent 1.2.0，25/25。新版 Agent 1.3.0，原 25 項加 8 項，33/33。這是指定組態的 CTest 成績。整個路線圖仍有未驗證項目。
+- 本次基準為 [Agent 1.3.0 db67c0e](https://github.com/stevenke1981/openscad/commit/db67c0e07c9317301285cf46703590ba648eed78)，重跑 33/33。1.4.0 增加 7 項，Release 含 OCCT23 SDK 與原生無 SDK 兩組各通過 40/40。這是選定組態的 CTest 成績，沒有把未驗證的參考產品能力列入通過項目。
 - 既有 OpenSCADLibInternal 與 OpenSCADExe 使用 C++17，MSVC 設定為 C++20。Qt6 GUI 與 CSG 維持主線。新增功能限於獨立 [agent](agent/CMakeLists.txt) 的 C++23 目標。核心不連結 Qt。
 - 由 [專案快照](agent/EDA.md) 重播電路編輯，透過 [接線圖](agent/eda/connectivity.cc) 展開網路，再衍生 [PCB](agent/eda/layout.cc)、網表和求解資料。OpenSCAD 只處理幾何。顯示網格不回寫網路。CLI、MCP 共用 Session，外部 C++ 程式可直接連結 `OpenSCAD::EDA`。舊有單項工具繼續接受原格式。
-- 操作入口見 [範例](agent/examples/eda-create.json)、[預覽批次](agent/examples/eda-preview.json)、[完整操作](agent/EDA.md) 與 [Skill](agent/skills/openscad-eda/SKILL.md)。工具提供模型、檢查、編輯與匯出能力。沒有新增只能經 GUI 完成的設計操作。
+- 操作入口見 [範例](agent/examples/eda-create.json)、[預覽批次](agent/examples/eda-preview.json)、[完整操作](agent/EDA.md) 與 [Skill](agent/skills/openscad-eda/SKILL.md)。[Studio 操作](agent/STUDIO.md) 和 [Studio Skill](agent/skills/openscad-studio/SKILL.md) 說明新增六個工具。沒有新增只能經 GUI 完成的設計操作。
+
+## 1.4.0 的六項交付
+
+以下 PASS 只涵蓋列出的驗收案例，各項對標仍有缺口。GUI 是本機瀏覽器工作區，C++23 服務和命令列都呼叫同一套工具。用戶明確儲存快照後才能跨工作區交換變更。
+
+|模組及優先|參考能力|本次驗證及證據|仍缺少的功能|本次案例|
+|---|---|---|---|---|
+|Studio · P0|跨視圖工作區|[瀏覽器測試](agent/tests/studio-browser.cjs) 實際操作新建、拖曳、Apply、Undo、Redo、分析、封裝、機構及錯誤回復。[傳輸測試](agent/tests/studio-transport.cjs) 核對 30 個工具、12 組 CLI/MCP 請求、roots/list 與 5 次發布通知|未嵌入 Qt 或 Forma3D，無多人即時同步|PASS|
+|原理圖 · P1|KiCad 互動編輯|[editor](agent/tests/editor.cc) 檢查 XY 成對、座標限值與版本。空白頁放 V、R、接地和 3 條線後通過檢查。拖曳保留網路|扁平視圖，尚缺分頁、母線、任意折線及多腳符號編輯|PASS|
+|走線 · P2|KiCad、Altium 手動走線|[routing](agent/tests/routing.cc) 檢查正交、45°、格點。另用[真實核心](agent/tests/studio.cc) 和 GUI 修改 t2，0.1 mm 違反最小線寬時禁止 Apply|一次一條，缺推擠、互動換層放孔及覆銅顯示|PASS|
+|元件庫 · P2|KiCad 元件與封裝對應|[catalog](agent/tests/catalog.cc) 搜尋、版本化增改刪、驗證型別和模型、重複 ID、擺放提案，GUI 匯入範本後可接線|v1 專案僅可放 R/L/C/V/I，缺自由符號繪製及供應商同步|PASS|
+|進階 MNA · P1|ngspice 非線性 DC|[nonlinear](agent/tests/nonlinear.cc) 含奇異矩陣、迭代上限、電容開路、Shockley 參數。[實機比對](agent/tests/nonlinear_crosscheck.cc) 含 OP 與 0 至 5 V、0.5 V 間隔的 11 點掃描|27 °C 二極體，稠密矩陣。未驗證非線性暫態、AC 小訊號、MOS 或 BJT|PASS|
+|機構 · P3|FreeCAD 實體、Altium ECAD/MCAD|[mechanical](agent/tests/mechanical.cc) 旋轉零件相交、過孔禁入區及 SDK 缺席。完整 SDK 的 48 × 36 mm 分壓板、3 個元件包絡與 56 × 44 × 24 mm 殼體回讀 5 個有效實體，體積差 0 mm³。9 mm 殼深遭攔截|包絡約束。未切削實際鑽孔、建立焊銅及倒圓角，也未以第三方 CAD 交叉驗收|PASS|
+
+### 專項驗收
+
+- Windows 11 x64、GCC 16.2、Ninja、OpenSCAD 2021.01、ngspice 47。兩種組態皆有 40 項非空測試。無 SDK 時只驗證清楚回報 unavailable。完整建置另在安裝目錄執行瀏覽器和 CLI/MCP 測試。兩項皆 PASS。完整主線 Qt、Linux、macOS 與 MSVC 為 NOT_RUN。
+- 非線性 OP 與掃描比對容許 0.5 mV 加相對 3e-5。另以歐姆定律與 Shockley 方程核對電流，容許 3e-8 A 加相對 3e-5。求解器自身門檻為 KCL 1e-10 A、支路 KVL 1e-8 V。若無法收斂，整批失敗且不發布部分結果。
+- GUI 由 Playwright 使用 Chrome 驗證 1280 × 800、800 × 600 及 390 × 844。初版窄螢幕溢位和覆蓋已修正，次版重跑無橫向溢出。獨立覆核確認 45° 格點修正、衝突阻擋及小螢幕配置。畫面可由上述測試重建。
+- 視覺評估 94/100。構圖 5/5，圖面居中且檢查區獨立。文字 4/5，手機標籤較小。色彩 5/5，選取、銅箔及違規可區分。間距 4/5，窄視窗的設定區需捲動。互動 5/5，焦點、無結果、草稿、錯誤攔截及還原皆有測例。用途 5/5，圖面與明確節點及實際走線資料相符。權重依序為 20、15、20、15、15、15。
+- 效能以同一台機器、相同快照、同一 eda solve 指令和 2.5 V 結果核對。含啟動時間，各預熱一次後交替執行 20 次，P95 取第 19 筆。1.3.0 的中位數與 P95 為 14.25、14.99 ms，1.4.0 完整 SDK 版為 17.88、18.78 ms。中位數增加 3.63 ms，約 25.5%。這是命令整體延遲，尚未分離載入與求解開銷。新增 nonlinear 範例為 16.51、18.85 ms，含殼 STEP 回讀為 108.63、109.78 ms。後兩者無同功能舊版基準。
 
 ## 判讀
 
@@ -17,22 +38,22 @@ PASS 限表列條件。PARTIAL 表示有可執行子集且仍有缺口。NOT_RUN
 |---|---|---|---|---|---|
 |P0|共用 EDA 模型|版本 1、mm、度、電氣 SI、穩定物件 ID、來源與事件記錄|[project](agent/tests/project.cc) 拒絕版本與單位錯誤，重開檔核對|跨版本遷移與大型設計壓力資料尚缺|PARTIAL|
 |P0|可審閱批次編輯|副本預覽、同版次套用、Undo/Redo、分岔、拒絕過期與半套用|[project](agent/tests/project.cc) 變更 R2、同批故障、undo 後分岔|只保證指定快照與單一寫入者，多人合併另驗|PASS|
-|P0|無 GUI 整合|獨立 CMake 函式庫，JSON 值呼叫，24 個 MCP 工具與同名 CLI，help、doctor、session 訂閱|[API](agent/eda/project.h)、[MCP](agent/tests/mcp.cc)、project。外部 CMake consumer 輸出 2.5 V|尚無 ABI 相容承諾、Forma3D 外掛或 Qt 編輯器|PARTIAL|
+|P0|無 GUI 整合|獨立 CMake 函式庫，JSON 值呼叫，30 個 MCP 工具與同名 CLI，help、doctor、session 訂閱|[API](agent/eda/project.h)、[MCP](agent/tests/mcp.cc)、project。外部 CMake consumer 輸出 2.5 V|尚無 ABI 相容承諾、Forma3D 外掛或 Qt 編輯器|PARTIAL|
 |P0|既有應用相容|原 Agent renderer、模型、製圖、電子工具及 CLI 測試保留|[render](agent/tests/render.cc)、[P0](agent/tests/p0.cmake)、[P1](agent/tests/p1.cc)、[drawing](agent/tests/drawing.cc)|完整 OpenSCAD 主線 GUI 建置及測試未跑|PARTIAL|
 |P1|[KiCad 接點及階層](https://docs.kicad.org/9.0/en/eeschema/eeschema.html)|具名接點、導線、兩端腳位、子頁與明確父頁 port，跨頁展開|[connectivity](agent/tests/connectivity.cc) 含階層、名稱衝突與斷線|缺重複頁實例、匯流排、多腳元件專案編輯、分頁繪圖|PARTIAL|
 |P1|符號、網表、ERC|電路導出 SVG 和 .cir，重複參照、地、回路與短路檢查|[schematic](agent/tests/schematic.cc)、[erc](agent/tests/erc.cc)、[netlist](agent/tests/netlist.cc)|目前 SVG 是平面網路圖，缺自由佈線、引腳方向矩陣及規則豁免|PARTIAL|
-|P1|[ngspice 基礎線性分析](https://ngspice.sourceforge.io/docs.html)|獨立複數 MNA，R/L/C/V/I，OP、DC、AC、固定步長 backward Euler，奇異或殘差失敗即停止|[mna](agent/tests/mna.cc) 分壓、RC、RL、奇異網路，[crosscheck](agent/tests/crosscheck.cc) 實際 ngspice|以小電路為界，稀疏大型求解、非線性迭代和適應步長另驗|PASS|
+|P1|[ngspice 基礎線性分析](https://ngspice.sourceforge.io/docs.html)|獨立複數 MNA，R/L/C/V/I，OP、DC、AC、固定步長 backward Euler，奇異或殘差失敗即停止|[mna](agent/tests/mna.cc) 分壓、RC、RL、奇異網路，[crosscheck](agent/tests/crosscheck.cc) 實際 ngspice|以小電路為界，稀疏大型求解和適應步長另驗，非線性 DC 見下列專項|PASS|
 |P1|[LTspice 波形與分析](https://www.analog.com/en/resources/design-tools-and-calculators/ltspice-simulator.html)|游標、複數幅相、單位、CSV、JSON、離線互動 HTML|[samples](agent/tests/samples.cc)、[waveform](agent/tests/waveform.cc)，實測游標、縮放與鍵盤重設|沒有 LTspice 執行對照，缺雙游標、運算式及多軸比較|PARTIAL|
 |P2|[KiCad 封裝與元件庫](https://www.kicad.org/about/kicad/)|既有六個示範封裝、焊盤、幾何尺寸、符號類型與 placement 對應|[footprints](agent/tests/footprints.cc)、[layout](agent/tests/layout.cc)、[enclosure](agent/tests/enclosure.cc)|缺大規模料號管理、版本化自訂符號及供應商 3D 裝配模型|PARTIAL|
 |P2|[PCB 佈局與層疊](https://docs.kicad.org/9.0/en/pcbnew/pcbnew.html)|矩形板框、焊盤、貫孔、走線、矩形平面避空，單層或 2/4/6/8 層|[multilayer](agent/tests/multilayer.cc)、[pcb](agent/tests/pcb.cc)、四層製造回讀|缺自由多邊形、局部重灌、盲埋孔與介質層材料|PARTIAL|
 |P2|雙向同步|元件衍生焊盤網路，references 依 placement ID 反註記，上下游預覽與復原|[project](agent/tests/project.cc) R2 改 R7 保持網路，layout 拒絕另塞 nets|缺完整 ECO、差異合併、衝突 UI|PARTIAL|
-|P2|手動走線與 DRC|依 ID 增改折線，預覽 DRC，短路、未接、線寬、間距、孔徑、板邊、網路類別最小線寬|[drc](agent/tests/drc.cc)、[layout](agent/tests/layout.cc)、project 拒絕未知網路與過細走線|缺滑鼠互動、推擠、每類間距矩陣。先量測手動路徑，再做自動佈線|PARTIAL|
+|P2|手動走線與 DRC|依 ID 增改折線，預覽 DRC，短路、未接、線寬、間距、孔徑、板邊、網路類別最小線寬|[drc](agent/tests/drc.cc)、[layout](agent/tests/layout.cc)、project 拒絕未知網路與過細走線|已加入滑鼠操作，缺推擠及每類間距矩陣。先量測手動路徑，再做自動佈線|PARTIAL|
 |P3|[Altium ECAD/MCAD 變更交換](https://www.altium.com/documentation/altium-codesigner)|case 以安裝高度、壁厚和間隙產生 SCAD，fit 讀回數字欄位，給出板框提案|[enclosure](agent/tests/enclosure.cc)、[project](agent/tests/project.cc) 確認提案不改原檔，過低上蓋回報|支援生成檔的固定參數區。缺任意 CSG 追蹤、連接器開口與精確實體干涉。固定孔僅底層 enclosure API 測試，尚未貫穿專案製造流程|PARTIAL|
 |P3|[glTF 2.0 展示](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html)|OpenSCAD → STL → GLB，公尺、Y 朝上、邊界盒置中，單面板依高度著色|[render](agent/tests/render.cc) 與 Blender 5.2.1 回讀 6,200 面、48 × 36 × 6.42 mm|缺即時增量更新、精確材質與零件階層|PARTIAL|
-|P3|[FreeCAD 參數化實體與組裝](https://www.freecad.org/features/)|OCCT23Geometry 僅用於線段幾何，另有原生計算後端|[geometry](agent/tests/geometry.cc)、[CMake](agent/geometry.cmake)，兩種後端各跑 CTest|本機安裝未提供可驗證的 STEP 介面。須測 B-Rep 拓樸、體積、組裝位置及 STEP 回讀|BLOCKED|
+|P3|[FreeCAD 參數化實體與組裝](https://www.freecad.org/features/)|OCCT23Geometry 負責線段。另一套 SDK 執行實體布林運算、STEP 匯出與回讀|[mechanical](agent/tests/mechanical.cc)、[geometry](agent/tests/geometry.cc) 與下列機構測試|目前限矩形包絡，缺零件階層、公差裝配與詳細實體|PARTIAL|
 |P4|[Gerber](https://www.ucamco.com/en/gerber/downloads)、Excellon|解析自有輸出的公制 4.6 子集、光圈、平面輪廓、極性、鑽孔|[readback](agent/tests/readback.cc) 拒絕篡改及不支援指令，project 比對四層與平面|缺獨立 CAM 對照、阻焊、鋼網、絲印與實廠測試|PARTIAL|
 |P4|BOM、Pick & Place|參照、封裝、值、XY 與旋轉 CSV，整包發布和回讀|[project](agent/tests/project.cc) 末檔碰撞回滾，[readback](agent/tests/readback.cc) 數量與欄位|缺底面鏡像、DNP、料號替代與生產線座標校正|PARTIAL|
-|P4|半導體模型|既有獨立 spice 工具與 D/Q/M 模型、廠商參數擬合|[vendor](agent/tests/vendor.cc)、[來源與限制](agent/vendor/SOURCES.md)、[solver](agent/tests/solver.cc)|缺版本化專案中的多腳連接、模型曲線驗證。自研 MNA 只支援線性元件|PARTIAL|
+|P4|半導體模型|既有獨立 spice 工具與 D/Q/M 模型、廠商參數擬合|[vendor](agent/tests/vendor.cc)、[來源與限制](agent/vendor/SOURCES.md)、[solver](agent/tests/solver.cc)|缺版本化專案中的多腳連接、模型曲線驗證。自研 MNA 新增二極體 DC，尚無完整電晶體曲線|PARTIAL|
 |P4|容差、溫度、混合訊號|尚未建立分析批次與基準資料|無|逐一建立可重播角落條件、溫度模型、事件與類比時間對齊測試|NOT_RUN|
 |後續|差分線、阻抗、EMC、SI/PI、熱分析|未納入首版驗收|無|各自建立層疊、量測及場解算參考資料|NOT_RUN|
 |獨立路線|[IC、RTL、半導體製程](IC_EDA_ROADMAP.md)|與 PCB 分開規劃|無|先定義 RTL 模擬、綜合與等價性測試，再評估製程資料、晶片佈局及簽核工具|NOT_RUN|
@@ -42,12 +63,12 @@ PASS 限表列條件。PARTIAL 表示有可執行子集且仍有缺口。NOT_RUN
 在 Windows 11 x64、Ryzen 9 3900X、32 GiB、GCC 16.2、CMake 4.4.2、Ninja、OpenSCAD 2021.01、ngspice 47 執行。保留同一批原有案例的成功條件。先以基準 commit 建置，再在獨立建置目錄重跑新版。下列命令沿用本機設定，其他機器請代入對應絕對路徑。
 
 ```powershell
-cmake -S agent -B build/agent -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOPENSCAD_AGENT_OCCT23=ON "-DCMAKE_PREFIX_PATH=F:/OCCT23/build/installed-geometry" "-DOPENSCAD_TEST_EXECUTABLE=F:/openscad/build/runtime/openscad-2021.01/openscad.exe" "-DNGSPICE_TEST_EXECUTABLE=F:/openscad/build/p0/Spice64/bin/ngspice_con.exe"
+cmake -S agent -B build/agent -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON -DOPENSCAD_AGENT_OCCT23=ON "-DCMAKE_PREFIX_PATH=F:/OCCT23/build/installed-geometry;F:/OCCT23/build/sdk" "-DOpenCASCADE_DIR=F:/OCCT23/build/sdk" "-DOPENSCAD_TEST_EXECUTABLE=F:/openscad/build/runtime/openscad-2021.01/openscad.exe" "-DNGSPICE_TEST_EXECUTABLE=F:/openscad/build/p0/Spice64/bin/ngspice_con.exe"
 cmake --build build/agent -j 6
 ctest --test-dir build/agent --no-tests=error --output-on-failure
 ```
 
-確認清單包含 agent-crosscheck、agent-solver 和 agent-render。缺依賴時 CMake 會略過部分測試，請標記 NOT_RUN。切換至原生幾何後端時在另一個建置目錄設定 `-DOPENSCAD_AGENT_OCCT23=OFF`。
+確認清單包含 agent-nonlinear_crosscheck、agent-crosscheck、agent-solver 和 agent-render。缺依賴時 CMake 會略過部分測試，請標記 NOT_RUN。切換至原生幾何後端時在另一個建置目錄設定 `-DOPENSCAD_AGENT_OCCT23=OFF -DCMAKE_DISABLE_FIND_PACKAGE_OpenCASCADE=TRUE`。
 
 ### 誤差與失敗條件
 
@@ -55,7 +76,7 @@ ctest --test-dir build/agent --no-tests=error --output-on-failure
 - 求解器逐列檢查矩陣殘差，門檻為 1e−12 加 1e−9 乘上該列的量值尺度。矩陣奇異、非有限解或超出工作上限即回報錯誤。
 - ngspice 對照涵蓋分壓 OP、6 點 DC、5 點 RC AC 與 100 點 RC 暫態。OP 與 DC 電壓絕對誤差限 1e−10 V。AC 幅值門檻 1e−8 加相對 1e−8，相位絕對項 1e−6 度。脈衝採 1 ns 上升時間，適應步長輸出內插至 10 µs 固定網格。暫態對解析值容許 25 mV 加 1%，兩求解器之間容許 35 mV 加 1%。這些門檻只適用於上述試題。
 
-### 命令列延遲
+### 歷史命令列延遲（1.2.0 與 1.3.0）
 
 同一個 5 V、兩顆 1 kΩ 分壓器，交替順序，每組預熱 1 次後量 20 次，含程序啟動及 JSON 回傳，每次核對 2.5 V。P95 採排序第 19 筆。基準與新版沿用 simulate 的輸入相同。新增模式以同電路另列，不推論其他 EDA 產品或大型板的速度。
 

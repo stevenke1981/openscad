@@ -226,7 +226,7 @@ Json connectivity(const Json& design)
     for (const auto& [key, unused] : item.items()) {
       (void)unused;
       if (key != "id" && key != "sheet" && key != "name" && key != "type" && key != "value" &&
-          key != "ac" && key != "phase" && key != "waveform")
+          key != "ac" && key != "phase" && key != "waveform" && key != "x" && key != "y")
         throw std::invalid_argument("unsupported part field: " + key);
     }
     PinPart part;
@@ -323,7 +323,7 @@ Json connectivity(const Json& design)
 
   for (const auto& value : junctions_json) {
     if (!value.is_object()) throw std::invalid_argument("each junction must be an object");
-    rejectUnknown(value, {"id", "sheet", "name"}, "junction");
+    rejectUnknown(value, {"id", "sheet", "name", "x", "y"}, "junction");
     const std::string id = requiredString(value, "id");
     if (!junction_ids.insert(id).second) throw std::invalid_argument("duplicate junction ID: " + id);
     const std::string sheet = requiredString(value, "sheet");

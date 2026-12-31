@@ -2,6 +2,8 @@
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The module has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
 
+For the local GUI, manual schematic and trace editing, component library, nonlinear DC and optional solid STEP checks, start with [EDA Studio](STUDIO.md) and the [Studio skill](skills/openscad-studio/SKILL.md).
+
 For the versioned electrical project, in-memory C++23 API, undo/redo, MNA and readback, start with [EDA Core](EDA.md) and the [EDA skill](skills/openscad-eda/SKILL.md).
 
 See [P1 electronics](P1.md) for SVG schematics, AC/DC sweeps, transient sources, the vendor catalog, ERC/DRC, multilayer fabrication and the offline waveform viewer.
