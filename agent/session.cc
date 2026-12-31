@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "drawing/drawing.h"
 #include "vendor/vendor.h"
 #include "rules/rules.h"
 #include "schematic/schematic.h"
@@ -161,7 +162,8 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent bom --input assembly.json --output parts.csv", "openscad-agent vendors",
               "openscad-agent erc --input assembly.json", "openscad-agent drc --input multilayer.json",
               "openscad-agent schematic --input assembly.json --output divider.svg",
-              "openscad-agent waveform --input ac.json --output bode.html"}},
+              "openscad-agent waveform --input ac.json --output bode.html",
+              R"(openscad-agent drawing '{"path":"motor.scad","output":"motor.svg"}')"}},
             {"limits",
              "Trusted single-writer workspace. One top layer or 2/4/6/8 copper layers. simulate uses "
              "R/C/I/V. spice "
@@ -185,6 +187,24 @@ Json Session::call(const std::string& name, const Json& args)
         status = e.what();
       }
     }
+    Json projection{{"status", "Pass requireDrawing=true to test a complete sheet"}, {"stl", true}};
+    const bool requireDrawing = args.value("requireDrawing", false);
+    if (requireDrawing) {
+      try {
+        if (!ready)
+          throw std::runtime_error("Configure OpenSCAD to export SCAD. Existing STL works offline");
+        const Staging probe(root);
+        probe.write("part.scad", "cube([2,3,4]);");
+        render(executable, probe.dir / "part.scad", probe.dir / "part.stl");
+        const auto sheet = drawing(probe.dir / "part.stl", Json::object());
+        if (sheet.at("views").size() != 10 || sheet.at("size") != Json::array({2, 3, 4}))
+          throw std::runtime_error("Unexpected projection probe result");
+        projection = {{"ok", true}, {"stl", true}, {"status", "SCAD to STL and ten SVG views verified"}};
+      } catch (const std::exception& e) {
+        projection["ok"] = false;
+        projection["status"] = e.what();
+      }
+    }
     Json sp{{"ok", false}, {"status", "Set --ngspice or NGSPICE_BIN to the console executable"}};
     if (!ngspice.empty()) {
       try {
@@ -200,9 +220,11 @@ Json Session::call(const std::string& name, const Json& args)
     const auto modelCount = models(Json::object()).at("models").size();
     const auto packageCount = footprints(Json::object()).at("footprints").size();
     const auto modules = diagnoseElectronics();
-    return {{"ok", passed && modelCount && packageCount && modules.at("ok").get<bool>() &&
+    return {{"ok", passed && (!requireDrawing || projection.at("ok").get<bool>()) && modelCount &&
+                     packageCount && modules.at("ok").get<bool>() &&
                      (!args.value("requireSpice", false) || sp.at("ok").get<bool>())},
             {"ngspice", sp},
+            {"drawing", projection},
             {"electronics", modules},
             {"models", modelCount},
             {"footprints", packageCount},
@@ -353,6 +375,24 @@ Json Session::call(const std::string& name, const Json& args)
       board["output"] = file;
     }
     return board;
+  }
+  if (name == "drawing") {
+    const bool stl = args.at("path").get<std::string>().ends_with(".stl");
+    const auto input = filename(args.at("path"), stl ? ".stl" : ".scad");
+    if (args.contains("output")) {
+      const auto output = filename(args.at("output"), ".svg");
+      if (fs::symlink_status(root / output).type() != fs::file_type::not_found)
+        throw std::invalid_argument("Output already exists");
+    }
+    if (stl) return document(drawing(root / input, args), "svg", ".svg");
+    if (!ready) throw std::runtime_error("Configure OpenSCAD for SCAD input or supply an STL");
+    (void)readSource(root / input);
+    const Staging stage(root);
+    const auto mesh = stage.dir / "model.stl";
+    const auto exported = render(executable, root / input, mesh);
+    auto sheet = drawing(mesh, args);
+    sheet["diagnostics"] = exported.at("diagnostics");
+    return document(std::move(sheet), "svg", ".svg");
   }
   const auto file = filename(args.at("path"), ".scad");
   if (name == "read") return {{"path", file}, {"scad", readSource(root / file)}};

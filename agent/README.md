@@ -6,6 +6,47 @@ See [P1 electronics](P1.md) for SVG schematics, AC/DC sweeps, transient sources,
 
 Start with the [assembly and SPICE walkthrough](P0.md), [model catalog](skills/openscad-models/SKILL.md), [footprint guide](skills/openscad-footprints/SKILL.md) and [SPICE skill](skills/openscad-spice/SKILL.md). See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
 
+## Engineering drawings
+
+The standalone C++23 [drawing library](drawing) generates a landscape A3 or A4 SVG from one
+3D SCAD model or ASCII/binary STL. It shares the same `drawing` tool in the CLI and MCP.
+For an example from the checkout, configure `OPENSCAD_BIN` as below and run in PowerShell.
+
+```powershell
+$agent = "./build/agent/openscad-agent.exe"
+$dir = (New-Item -ItemType Directory ("sheet-" + [guid]::NewGuid())).FullName
+Copy-Item agent/examples/motor.scad $dir
+& $agent --root $dir doctor '{"requireDrawing":true}'
+& $agent --root $dir drawing '{"path":"motor.scad","paper":"A4","title":"雙接頭馬達總成","output":"motor.svg"}'
+```
+
+For multiple variants, first use `render` with `{"path":"motor.scad","output":"motor.stl"}`.
+Then pass `{"path":"motor.stl","view":"right","hidden":true,"output":"side.svg"}` to
+`drawing`. Existing STL inputs work offline even if the renderer is unavailable.
+Only run trusted SCAD. Outputs must be new flat .svg filenames under the workspace.
+Omitting `output` returns inline SVG. Publishing updates `openscad://session`.
+
+| Option | Behavior |
+| --- | --- |
+| `paper` | `A3` (default) or `A4`, landscape |
+| `view` | `sheet` (default) or `front`, `rear`, `left`, `right`, `top`, `bottom`, `isoLeft`, `isoRight`, `isoBelowLeft`, `isoBelowRight` |
+| `title` | 1–48 UTF-8 bytes |
+| `guides` | Projection marks on the full sheet, default true |
+| `hidden` | Dashed occluded edges, default false |
+| `scale` | Printed mm per model mm, e.g. 0.5 for 1:2. Auto-fit chooses a common 1, 2 or 5 times a power of ten. Print at 100% on the selected paper size with no extra margins. |
+
+Third-angle layout uses front facing −Y, right +X and top +Z. The return value includes
+`size` in XYZ order, `facets`, `scale`, and per-view unscaled projected extents and segment
+counts. STLs are assumed to use millimeters. The drawing uses mesh edges, silhouettes
+and creases above 25 degrees with projected triangle occlusion. Use consistently wound,
+closed solids and adequate tessellation for curves. Sharp features below the crease
+threshold, intersecting meshes and damaged STL topology may give incomplete linework.
+The example is an illustrative motor. Extents do not specify tolerances or hole locations.
+
+Limits include 32 MiB per STL, 100,000 facets, bounded visibility work per view and
+16 MiB SVG output. Reduce mesh resolution where necessary. See the
+[drawing skill](skills/openscad-drawing/SKILL.md) for the agent workflow.
+
 ## Build requirements
 
 - CMake and Ninja
@@ -26,7 +67,7 @@ cmake --build build/agent
 
 Enable the optional backend by adding `-DOPENSCAD_AGENT_OCCT23=ON -DCMAKE_PREFIX_PATH="$env:OCCT23GEOMETRY_PREFIX"`. For segment interior projections it evaluates degree-one curves. Native distance calculations handle endpoints, crossings and fallback. Both builds use the same board format.
 
-With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all eleven skills.
+With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all twelve skills.
 
 ## CLI
 

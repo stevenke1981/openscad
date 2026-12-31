@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(OpenSCADAgent VERSION 1.1.0 LANGUAGES CXX)
+project(OpenSCADAgent VERSION 1.2.0 LANGUAGES CXX)
 
 if(PROJECT_IS_TOP_LEVEL)
   include(CTest)
@@ -37,6 +37,7 @@ function(agent_library target)
   endif()
 endfunction()
 
+agent_library(openscad-agent-drawing drawing/drawing.cc drawing/mesh.cc drawing/project.cc)
 agent_library(openscad-agent-process process.cc)
 agent_library(openscad-agent-vendor vendor/vendor.cc)
 agent_library(openscad-agent-models models/models.cc)
@@ -64,7 +65,7 @@ target_link_libraries(openscad-agent-spice PUBLIC openscad-agent-models openscad
 agent_library(openscad-agent-core session.cc diagnostics.cc schema.cc mcp.cc pcb.cc simulate.cc fabricate.cc render.cc)
 target_link_libraries(openscad-agent-core PUBLIC openscad-agent-spice openscad-agent-footprints
                       openscad-agent-multilayer openscad-agent-schematic openscad-agent-rules
-                      openscad-agent-waveform PRIVATE openscad-agent-process)
+                      openscad-agent-waveform openscad-agent-drawing PRIVATE openscad-agent-process)
 
 add_executable(openscad-agent main.cc)
 if(MINGW)
@@ -80,7 +81,7 @@ install(DIRECTORY skills examples
 if(BUILD_TESTING)
   find_program(OPENSCAD_TEST_EXECUTABLE NAMES openscad.exe openscad)
   find_program(NGSPICE_TEST_EXECUTABLE NAMES ngspice_con.exe ngspice)
-  foreach(test IN ITEMS erc drc schematic solver vendor analysis multilayer factory waveform p1 models footprints netlist import electronics geometry pcb simulate fabricate session mcp render)
+  foreach(test IN ITEMS drawing erc drc schematic solver vendor analysis multilayer factory waveform p1 models footprints netlist import electronics geometry pcb simulate fabricate session mcp render)
     if(test STREQUAL "solver" AND NOT NGSPICE_TEST_EXECUTABLE)
       message(STATUS "Set NGSPICE_TEST_EXECUTABLE to run real sweep tests")
       continue()

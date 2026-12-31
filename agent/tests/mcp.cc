@@ -99,7 +99,7 @@ int main()
   assert(response(22).at("result").at("structuredContent").at("models").size() == 1);
   assert(response(23).at("result").at("structuredContent").at("output") == "plot.html");
   assert(fs::file_size(root / "plot.html") > 1000);
-  for (const auto *tool : {"vendors", "schematic", "erc", "drc", "waveform"}) {
+  for (const auto *tool : {"vendors", "schematic", "erc", "drc", "waveform", "drawing"}) {
     assert(std::ranges::any_of(response(12).at("result").at("tools"),
                                [&](const Json& entry) { return entry.at("name") == tool; }));
   }

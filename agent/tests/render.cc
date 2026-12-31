@@ -67,6 +67,17 @@ int main(int argc, char *const *argv)
     const auto rendered = scadagent::render(executable, stack, directory / "stack.csg");
     assert(!rendered.at("diagnostics").get<std::string>().contains("WARNING:"));
 
+    scadagent::Session session(directory, executable);
+    std::ofstream(directory / "block.scad") << "cube([14,20,7]);";
+    const auto sheet = session.call("drawing", {{"path", "block.scad"}, {"guides", false}});
+    const auto& views = sheet.at("views");
+    assert(views.size() == 10);
+    assert(views[0].at("visibleSegments") == 4);
+    assert(views[6].at("visibleSegments") == 9);
+    assert(!sheet.at("svg").get<std::string>().contains("class=\"guide\""));
+    assert(sheet.at("size") == scadagent::Json::array({14, 20, 7}));
+    assert(session.call("doctor", {{"requireDrawing", true}}).at("drawing").at("ok") == true);
+
     bool rejected_existing_output = false;
     try {
       (void)scadagent::render(executable, source, directory / "render.svg");

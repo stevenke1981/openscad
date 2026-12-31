@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "drawing/drawing.h"
 #include <initializer_list>
 #include <utility>
 #include <string>
@@ -28,9 +29,9 @@ Json Session::tools() const
   const auto empty = object(Json::object());
   add("help", "Discover commands, input schemas and examples.", empty);
   add("doctor",
-      "Probe OpenSCAD, electronics modules, catalogs and ngspice. Enable requireSpice for strict "
-      "readiness.",
-      object({{"requireSpice", {{"type", "boolean"}}}}));
+      "Probe OpenSCAD, engineering drawings, electronics modules, catalogs and ngspice. Enable "
+      "requireDrawing to verify a ten-view SCAD sheet and requireSpice for strict ngspice readiness.",
+      object({{"requireSpice", {{"type", "boolean"}}}, {"requireDrawing", {{"type", "boolean"}}}}));
   add("state", "Read the session revision and last published file.", empty);
   const Json text{{"type", "string"}};
   const Json number{{"type", "number"}};
@@ -43,6 +44,11 @@ Json Session::tools() const
   add("render",
       "Run OpenSCAD on trusted source. Choose a new .stl, .png, .csg, .dxf, .svg or .echo output.",
       object({{"path", path}, {"output", text}}, {"path", "output"}));
+
+  add("drawing",
+      "Create an A3 or A4 third-angle SVG from trusted SCAD or STL. Six orthographic and four isometric "
+      "views, or select one view. Set hidden for dashed hidden edges and guides for projection marks.",
+      drawingSchema());
 
   const auto pad = object({{"name", text},
                            {"net", text},

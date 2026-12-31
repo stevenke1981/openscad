@@ -39,7 +39,7 @@ openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [--input FI
 openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND JSON
 ```
 
-Commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `pcb`, `simulate`, `fabricate`, `models`, `footprints`, `bom`, `netlist`, `spice`, `vendors`, `erc`, `drc`, `schematic` and `waveform`. Use `models`, `footprints` and `netlist` before `spice` to confirm terminal order and the normalized deck. Use `--input` for a JSON payload file or stdin (`-`). The flag `--output NAME` inserts an `output` field into that payload. A trusted CLI input file may be outside the agent root. MCP also exposes the `openscad://session` resource for current session state.
+Commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `drawing`, `pcb`, `simulate`, `fabricate`, `models`, `footprints`, `bom`, `netlist`, `spice`, `vendors`, `erc`, `drc`, `schematic` and `waveform`. Use `models`, `footprints` and `netlist` before `spice` to confirm terminal order and the normalized deck. Use `--input` for a JSON payload file or stdin (`-`). The flag `--output NAME` inserts an `output` field into that payload. A trusted CLI input file may be outside the agent root. MCP also exposes the `openscad://session` resource for current session state.
 
 Example MCP server configuration (adjust paths to the built executable and desired workspace root):
 
@@ -54,6 +54,8 @@ Example MCP server configuration (adjust paths to the built executable and desir
   }
 }
 ```
+
+For third-angle engineering sheets use the [drawing skill](../openscad-drawing/SKILL.md). Pass `requireDrawing` true to `doctor` for a ten-view probe.
 
 Run `openscad-agent --root F:/openscad/workspace doctor` before configuring an MCP client. `doctor` exits `2` when the executable is absent or its temporary CSG probe fails. It checks `--openscad`, then `OPENSCAD_BIN`, then `PATH`. For SPICE, run `doctor '{"requireSpice":true}'` to require a successful ngspice 1 V probe as well. By default inspect `ngspice.ok` separately. Set `NGSPICE_BIN` or pass `--ngspice` for the console executable. Other command errors exit `1`. A `pcb`, `erc` or `drc` check exits `3` when a no-output preview finds violations.
 
