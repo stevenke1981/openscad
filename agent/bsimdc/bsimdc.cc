@@ -39,15 +39,16 @@ double number(const Json& object, const char *key, double fallback, bool require
 const std::set<std::string>& keys()
 {
   static const std::set<std::string> value{
-    "level",  "version", "vth0",    "u0",      "tox",     "toxe",    "k1",      "k2",     "phi",
-    "ua",     "ub",      "uc",      "vsat",    "at",      "ute",     "tnom",    "eta0",   "rdsw",
-    "lint",   "wint",    "dlc",     "dwc",     "pclm",    "pdiblc1", "pdiblc2", "cgso",   "cgdo",
-    "cgbo",   "cbd",     "cbs",     "nfactor", "voff",    "kt1",     "kt2",     "lambda", "nch",
-    "js",     "jsw",     "jswg",    "jss",     "jssw",    "jsswg",   "jsd",     "jsws",   "jswd",
-    "jswgs",  "jswgd",   "cj",      "cjd",     "cjs",     "cjsw",    "cjswg",   "mj",     "mjd",
-    "mjs",    "mjsw",    "mjswg",   "pb",      "pbsw",    "pbswg",   "fc",      "xti",    "tt",
-    "dvt0",   "dvt1",    "dvt2",    "dvt0w",   "dvt1w",   "dvt2w",   "k3",      "k3b",    "xj",
-    "igbmod", "aigbacc", "aigbinv", "bigbacc", "bigbinv", "n"};
+    "level",  "version", "vth0",  "u0",      "tox",     "toxe",    "k1",      "k2",     "phi",
+    "ua",     "ub",      "uc",    "vsat",    "at",      "ute",     "tnom",    "eta0",   "rdsw",
+    "lint",   "wint",    "dlc",   "dwc",     "pclm",    "pdiblc1", "pdiblc2", "cgso",   "cgdo",
+    "cgbo",   "cbd",     "cbs",   "nfactor", "voff",    "kt1",     "kt2",     "lambda", "nch",
+    "js",     "jsw",     "jswg",  "jss",     "jssw",    "jsswg",   "jsd",     "jsws",   "jswd",
+    "jswgs",  "jswgd",   "cj",    "cjd",     "cjs",     "cjsw",    "cjswg",   "mj",     "mjd",
+    "mjs",    "mjsw",    "mjswg", "pb",      "pbsw",    "pbswg",   "fc",      "xti",    "tt",
+    "dvt0",   "dvt1",    "dvt2",  "dvt0w",   "dvt1w",   "dvt2w",   "k3",      "k3b",    "xj",
+    "igbmod", "gidlmod", "egidl", "aigbacc", "aigbinv", "bigbacc", "bigbinv", "agidl",  "bgidl",
+    "cgidl",  "agisl",   "bgisl", "cgisl",   "egisl",   "n"};
   return value;
 }
 
@@ -119,9 +120,10 @@ Model parse(const Json& args)
     throw std::invalid_argument(std::string("model requires positive ") + oxide + " and U0, plus VTH0");
   m.tnom = get(m, "tnom", 27);
   if (m.tnom < -100 || m.tnom > 300) throw std::invalid_argument("TNOM outside supported range");
-  for (const char *key : {"js",   "jsw",   "jswg",  "jss",     "jssw",    "jsswg",   "jsd",
-                          "jsws", "jswd",  "jswgs", "jswgd",   "cj",      "cjd",     "cjs",
-                          "cjsw", "cjswg", "tt",    "aigbacc", "aigbinv", "bigbacc", "bigbinv"})
+  for (const char *key :
+       {"js",      "jsw",   "jswg",  "jss",   "jssw",  "jsswg", "jsd",   "jsws",    "jswd",    "jswgs",
+        "jswgd",   "cj",    "cjd",   "cjs",   "cjsw",  "cjswg", "tt",    "aigbacc", "aigbinv", "bigbacc",
+        "bigbinv", "agidl", "bgidl", "cgidl", "agisl", "bgisl", "cgisl", "egidl",   "egisl"})
     if (get(m, key) < 0)
       throw std::invalid_argument(std::string("parameter '") + key + "' cannot be negative");
   for (const char *key : {"mj", "mjd", "mjs", "mjsw", "mjswg"})
@@ -131,6 +133,8 @@ Model parse(const Json& args)
     throw std::invalid_argument("FC must be between zero and one");
   if (m.p.contains("igbmod") && get(m, "igbmod") != 0 && get(m, "igbmod") != 1)
     throw std::invalid_argument("only IGBMOD=0 or 1 is supported");
+  if (m.p.contains("gidlmod") && get(m, "gidlmod") != 0 && get(m, "gidlmod") != 1)
+    throw std::invalid_argument("only GIDLMOD=0 or 1 is supported");
   if (get(m, "xj") < 0) throw std::invalid_argument("XJ cannot be negative");
 
   const std::set<std::string> channelKeys{
@@ -167,7 +171,7 @@ Model parse(const Json& args)
 struct Value {
   std::array<double, 4> current{};  // D, G, S, B, positive into device.
   std::array<double, 4> charge{};   // D, G, S, B, charge-conserving.
-  double drainJunction = 0, sourceJunction = 0, gateLeakage = 0;
+  double drainJunction = 0, sourceJunction = 0, gateLeakage = 0, gidl = 0, gisl = 0;
 };
 
 Value evaluate(const Model& m, double tempC, const std::array<double, 4>& v)
@@ -202,6 +206,13 @@ Value evaluate(const Model& m, double tempC, const std::array<double, 4>& v)
     out.current[1] += out.gateLeakage;
     out.current[3] -= out.gateLeakage;
   }
+
+  const auto fieldLeakage = bsimGidl(m.original, m.width, tox, m.polarity < 0, v[0], v[1], v[2], v[3]);
+  out.gidl = fieldLeakage.drain;
+  out.gisl = fieldLeakage.source;
+  out.current[0] += out.gidl;
+  out.current[2] += out.gisl;
+  out.current[3] -= out.gidl + out.gisl;
 
   // Depletion charge uses the integrated nonlinear C(V) law and remains finite
   // above FC by linearly continuing the capacitance at the forward-bias limit.
@@ -316,7 +327,9 @@ Json bsimdc(const Json& args)
        {"leakage",
         {{"junctionDrain", value.drainJunction},
          {"junctionSource", value.sourceJunction},
-         {"gateBody", value.gateLeakage}}}});
+         {"gateBody", value.gateLeakage},
+         {"gidl", value.gidl},
+         {"gisl", value.gisl}}}});
   }
   return {
     {"analysis", "dc"},
@@ -336,11 +349,14 @@ Json bsimdc(const Json& args)
          "m. Omitted geometry defaults to W*L and 2*(W+L)."),
         ("Junction depletion charge integrates CJ/CJSW/CJSWG with grading coefficients and FC "
          "continuation; TT adds forward diffusion charge. Four-terminal charge sums are conserved."),
-        ("DVT0/1/2, DVT0W/1W/2W and K3/K3B add a reduced short/narrow-channel threshold "
-         "correction. IGBMOD=1 adds a reduced Fowler-Nordheim gate-to-body leakage term. GIDL, "
-         "NQS, noise and full BSIM3/4 parameter coverage are not implemented."),
+        ("DVT0/1/2, DVT0W/1W/2W and K3/K3B add reduced short/narrow-channel threshold terms. "
+         "IGBMOD=1 adds reduced Fowler-Nordheim gate-to-body leakage. GIDLMOD=1 enables reduced "
+         "field-assisted drain/source leakage with AGIDL/BGIDL/CGIDL/EGIDL and "
+         "AGISL/BGISL/CGISL/EGISL. NQS, noise, "
+         "gate-channel tunneling and full BSIM3/4 coverage are not implemented."),
         "W/L in m, U0 in cm^2/V/s, temperature in degC.",
-        ("Equation references: UC Berkeley BSIM3v3.3 MOSFET Model User Manual, sections 3.2-3.7; "
+        ("Equation references: UC Berkeley BSIM3v3.3/BSIM4 MOSFET Model User Manuals, sections "
+         "3.2-3.7 and 6.2; "
          "https://ngspice.sourceforge.io/external-documents/models/bsim330_manual.pdf")})}};
 }
 

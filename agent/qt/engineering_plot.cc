@@ -109,6 +109,21 @@ void routeMap(QGraphicsScene& scene, const Json& data)
                   QPen(QColor(copper[layer - 1]), std::max(1.7, trace.at("width").get<double>() * scale),
                        Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
   }
+  if ((data.contains("cutoffHz") || data.contains("changes")) && board.contains("pads")) {
+    for (const auto& p : board.at("pads")) {
+      const double px = x + p.at("x").get<double>() * scale, py = y - p.at("y").get<double>() * scale;
+      const double d = std::max(3., p.at("diameter").get<double>() * scale),
+                   hole = p.value("drill", 0.) * scale;
+      scene.addEllipse(px - d / 2, py - d / 2, d, d, Qt::NoPen, QColor("#ffd18c"));
+      if (hole > 0)
+        scene.addEllipse(px - hole / 2, py - hole / 2, hole, hole, Qt::NoPen, QColor("#102332"));
+      if (data.contains("cutoffHz") && p.at("name").get<std::string>().ends_with(".1"))
+        label(scene, QString::fromStdString(p.at("name").get<std::string>().substr(0, 2)), px - 10,
+              py - 34);
+    }
+    if (data.contains("cutoffHz"))
+      label(scene, "J1  IN      J2  OUT      Pin 2 of both headers = GND", 25, 221);
+  }
   if (data.contains("pads") && data.contains("summary")) {
     // Draw the pad at each physical ball centre. The blind drill remains hollow.
     const auto& pads = data.at("pads");
@@ -591,10 +606,18 @@ void zoneMap(QGraphicsScene& scene, const Json& result)
                                Qt::RoundCap, Qt::RoundJoin));
     }
     for (const auto& flash : art.at("flashes")) {
-      const double d = scale * flash.at("diameter").get<double>();
-      scene.addEllipse(left + scale * (flash.at("x").get<double>() - xmin) - d / 2,
-                       bottom - scale * (flash.at("y").get<double>() - ymin) - d / 2, d, d, Qt::NoPen,
-                       color);
+      const double w = scale * flash.value("width", flash.value("diameter", 0.0)),
+                   h = scale * flash.value("height", flash.value("diameter", 0.0));
+      const QPointF center(left + scale * (flash.at("x").get<double>() - xmin),
+                           bottom - scale * (flash.at("y").get<double>() - ymin));
+      const QRectF bounds(center.x() - w / 2, center.y() - h / 2, w, h);
+      QPainterPath mark;
+      if (flash.value("shape", "C") == "R") mark.addRect(bounds);
+      else mark.addRoundedRect(bounds, std::min(w, h) / 2, std::min(w, h) / 2);
+      const double hole = scale * flash.value("hole", 0.) / 2;
+      if (hole > 0) mark.addEllipse(center, hole, hole);
+      scene.addPath(mark, Qt::NoPen,
+                    flash.value("polarity", "dark") == "clear" ? QColor("#132c39") : color);
     }
     if (result.value("kind", "") == "profile")
       scene.addRect(left, bottom - ymax * scale, xmax * scale, ymax * scale, QPen(color, 1.5));

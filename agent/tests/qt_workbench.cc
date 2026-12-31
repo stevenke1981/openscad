@@ -93,12 +93,12 @@ int main(int argc, char **argv)
       return !status->text().startsWith("Error");
     };
     for (const auto *name :
-         {"impedance", "meander", "reroute",  "assembly", "vias",    "delay",       "field",
-          "dense",     "bsim",    "copper",   "maxwell",  "compact", "pdk",         "escape",
-          "zones",     "stackup", "hdi",      "fdtd",     "fem",     "mos",         "process",
-          "fanout",    "planes",  "finish",   "boardem",  "gpufdtd", "sparsefem",   "bsimdc",
-          "bga",       "motion",  "multigpu", "cam",      "foundry", "globalroute", "x2",
-          "dfm",       "ecadfit"}) {
+         {"impedance",   "meander",     "reroute",   "assembly", "vias",    "delay",     "field",
+          "dense",       "bsim",        "copper",    "maxwell",  "compact", "pdk",       "escape",
+          "zones",       "stackup",     "hdi",       "fdtd",     "fem",     "mos",       "process",
+          "fanout",      "planes",      "finish",    "boardem",  "gpufdtd", "sparsefem", "bsimdc",
+          "filterboard", "wholeboard",  "partition", "bga",      "motion",  "multigpu",  "cam",
+          "foundry",     "globalroute", "x2",        "dfm",      "ecadfit"}) {
       const int index = tool->findData(name);
       require(index >= 0, name);
       tool->setCurrentIndex(index);
@@ -115,6 +115,14 @@ int main(int argc, char **argv)
         continue;
       }
       require(success, std::string(name) + " failed: " + status->text().toStdString());
+      if (tool->currentData() == "filterboard")
+        require(summary->text().contains("AC gain") && summary->text().contains("-45") &&
+                  !summary->text().contains("expanded components"),
+                "RC gain and phase summary");
+      if (tool->currentData() == "wholeboard")
+        require(summary->text().contains("1 removed") && summary->text().contains("added") &&
+                  summary->text().contains("Checks passed"),
+                "Reroute summary must count actual changes");
       bool backendAvailable = true;
       if (tool->currentData() == "copper" || tool->currentData() == "stackup" ||
           tool->currentData() == "motion" || tool->currentData() == "finish" ||

@@ -1,6 +1,7 @@
 #include "gpufdtd.h"
 #include "../fdtd/fdtd.h"
 #include "../absorber/absorber.h"
+#include "../cpml/cpml.h"
 #include "agent.h"
 
 #include <algorithm>
@@ -213,18 +214,15 @@ struct Runtime {
 const char *kernel_source = R"CLC(
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 inline int at(int i,int j,int k,int nx,int ny){return (k*ny+j)*nx+i;}
-__kernel void hstep(__global double* ex,__global double* ey,__global double* ez,__global double* hx,__global double* hy,__global double* hz,int nx,int ny,int nz,double dx,double dy,double dz,double dt){
- int q=get_global_id(0), n=nx*ny*nz;if(q>=n)return;int i=q%nx,j=(q/nx)%ny,k=q/(nx*ny);
- if(j<ny-1&&k<nz-1)hx[q]+=dt/1.25663706212e-6*((ey[at(i,j,k+1,nx,ny)]-ey[q])/dz-(ez[at(i,j+1,k,nx,ny)]-ez[q])/dy);
- if(i<nx-1&&k<nz-1)hy[q]+=dt/1.25663706212e-6*((ez[at(i+1,j,k,nx,ny)]-ez[q])/dx-(ex[at(i,j,k+1,nx,ny)]-ex[q])/dz);
- if(i<nx-1&&j<ny-1)hz[q]+=dt/1.25663706212e-6*((ex[at(i,j+1,k,nx,ny)]-ex[q])/dy-(ey[at(i+1,j,k,nx,ny)]-ey[q])/dx);
+inline double corr(double d,int q,int cp,__global const double* b,__global const double* c,__global const double* kap,__global double* psi){if(!cp)return d;psi[q]=b[q]*psi[q]+c[q]*d;return d/kap[q]+psi[q];}
+__kernel void hstep(__global double* ex,__global double* ey,__global double* ez,__global double* hx,__global double* hy,__global double* hz,int nx,int ny,int nz,double dx,double dy,double dz,double dt,int cp,__global const double* bx,__global const double* cx,__global const double* kx,__global const double* by,__global const double* cy,__global const double* ky,__global const double* bz,__global const double* cz,__global const double* kz,__global double* p0,__global double* p1,__global double* p2,__global double* p3,__global double* p4,__global double* p5){
+ int q=get_global_id(0),n=nx*ny*nz;if(q>=n)return;int i=q%nx,j=(q/nx)%ny,k=q/(nx*ny);double d0=0,d1=0,d2=0,d3=0,d4=0,d5=0;if(j<ny-1&&k<nz-1){d0=corr((ey[at(i,j,k+1,nx,ny)]-ey[q])/dz,q,cp,bz,cz,kz,p0);d1=corr((ez[at(i,j+1,k,nx,ny)]-ez[q])/dy,q,cp,by,cy,ky,p1);}if(i<nx-1&&k<nz-1){d2=corr((ez[at(i+1,j,k,nx,ny)]-ez[q])/dx,q,cp,bx,cx,kx,p2);d3=corr((ex[at(i,j,k+1,nx,ny)]-ex[q])/dz,q,cp,bz,cz,kz,p3);}if(i<nx-1&&j<ny-1){d4=corr((ex[at(i,j+1,k,nx,ny)]-ex[q])/dy,q,cp,by,cy,ky,p4);d5=corr((ey[at(i+1,j,k,nx,ny)]-ey[q])/dx,q,cp,bx,cx,kx,p5);}
+ if(j<ny-1&&k<nz-1)hx[q]+=dt/1.25663706212e-6*(d0-d1);if(i<nx-1&&k<nz-1)hy[q]+=dt/1.25663706212e-6*(d2-d3);if(i<nx-1&&j<ny-1)hz[q]+=dt/1.25663706212e-6*(d4-d5);
 }
-__kernel void estep(__global double* ex,__global double* ey,__global double* ez,__global double* hx,__global double* hy,__global double* hz,__global const double* er,__global const double* sig,__global const uchar* pec,int nx,int ny,int nz,double dx,double dy,double dz,double dt,int src,int sc,double wave){
- int q=get_global_id(0), n=nx*ny*nz;if(q>=n)return;int i=q%nx,j=(q/nx)%ny,k=q/(nx*ny);double s=sig[q]*dt/(2*8.8541878128e-12*er[q]),ca=(1-s)/(1+s),cb=(dt/(8.8541878128e-12*er[q]))/(1+s);
- if(k>0&&k<nz-1&&j>0&&j<ny-1){if(pec[q])ex[q]=0;else ex[q]=ca*ex[q]+cb*((hz[q]-hz[at(i,j-1,k,nx,ny)])/dy-(hy[q]-hy[at(i,j,k-1,nx,ny)])/dz);}
- if(k>0&&k<nz-1&&i>0&&i<nx-1){if(pec[q])ey[q]=0;else ey[q]=ca*ey[q]+cb*((hx[q]-hx[at(i,j,k-1,nx,ny)])/dz-(hz[q]-hz[at(i-1,j,k,nx,ny)])/dx);}
- if(j>0&&j<ny-1&&i>0&&i<nx-1){if(pec[q])ez[q]=0;else ez[q]=ca*ez[q]+cb*((hy[q]-hy[at(i-1,j,k,nx,ny)])/dx-(hx[q]-hx[at(i,j-1,k,nx,ny)])/dy);}
- if(q==src){if(sc==0)ex[q]+=wave;else if(sc==1)ey[q]+=wave;else ez[q]+=wave;}
+__kernel void estep(__global double* ex,__global double* ey,__global double* ez,__global double* hx,__global double* hy,__global double* hz,__global const double* er,__global const double* sig,__global const uchar* pec,int nx,int ny,int nz,double dx,double dy,double dz,double dt,int src,int sc,double wave,int cp,__global const double* bx,__global const double* cx,__global const double* kx,__global const double* by,__global const double* cy,__global const double* ky,__global const double* bz,__global const double* cz,__global const double* kz,__global double* p6,__global double* p7,__global double* p8,__global double* p9,__global double* p10,__global double* p11){
+ int q=get_global_id(0),n=nx*ny*nz;if(q>=n)return;int i=q%nx,j=(q/nx)%ny,k=q/(nx*ny);double s=sig[q]*dt/(2*8.8541878128e-12*er[q]),ca=(1-s)/(1+s),cb=(dt/(8.8541878128e-12*er[q]))/(1+s);
+ double d6=0,d7=0,d8=0,d9=0,d10=0,d11=0;if(k>0&&k<nz-1&&j>0&&j<ny-1){d6=corr((hz[q]-hz[at(i,j-1,k,nx,ny)])/dy,q,cp,by,cy,ky,p6);d7=corr((hy[q]-hy[at(i,j,k-1,nx,ny)])/dz,q,cp,bz,cz,kz,p7);}if(k>0&&k<nz-1&&i>0&&i<nx-1){d8=corr((hx[q]-hx[at(i,j,k-1,nx,ny)])/dz,q,cp,bz,cz,kz,p8);d9=corr((hz[q]-hz[at(i-1,j,k,nx,ny)])/dx,q,cp,bx,cx,kx,p9);}if(j>0&&j<ny-1&&i>0&&i<nx-1){d10=corr((hy[q]-hy[at(i-1,j,k,nx,ny)])/dx,q,cp,bx,cx,kx,p10);d11=corr((hx[q]-hx[at(i,j-1,k,nx,ny)])/dy,q,cp,by,cy,ky,p11);}
+ if(k>0&&k<nz-1&&j>0&&j<ny-1){if(pec[q])ex[q]=0;else ex[q]=ca*ex[q]+cb*(d6-d7);}if(k>0&&k<nz-1&&i>0&&i<nx-1){if(pec[q])ey[q]=0;else ey[q]=ca*ey[q]+cb*(d8-d9);}if(j>0&&j<ny-1&&i>0&&i<nx-1){if(pec[q])ez[q]=0;else ez[q]=ca*ez[q]+cb*(d10-d11);}if(q==src){if(sc==0)ex[q]+=wave;else if(sc==1)ey[q]+=wave;else ez[q]+=wave;}
 }
 __kernel void probe(__global const double* ex,__global const double* ey,__global const double* ez,__global double* out,int q,int comp,int step){if(get_global_id(0)==0)out[step]=comp==0?ex[q]:comp==1?ey[q]:ez[q];}
 )CLC";
@@ -379,6 +377,8 @@ Json gpufdtd(const Json& input)
                cycles = number(so, "pulseWidthCycles", 2.0);
   if (!(sf > 0 && sf < 0.5 / dt) || std::abs(amp) > 1e9 || cycles <= 0 || cycles > 20)
     throw std::invalid_argument("source frequency/pulse is invalid");
+  auto cpmlState =
+    cpml::configure(args, cpml::Grid{.nx = sx, .ny = sy, .nz = sz}, dx, dy, dz, dt, sf, er[0]);
   if (pec[static_cast<std::size_t>(src)]) throw std::invalid_argument("source may not be placed in PEC");
   if (!args.contains("frequenciesHz") || !args.at("frequenciesHz").is_array() ||
       args.at("frequenciesHz").empty() || args.at("frequenciesHz").size() > 512)
@@ -403,7 +403,7 @@ Json gpufdtd(const Json& input)
                      {"sampleCount", (steps + stride - 1) / stride},
                      {"materialBoxCount", ma.value("boxes", Json::array()).size()},
                      {"cflSafety", safety}}},
-    {"boundary", absorber::describe(boundary)}};
+    {"boundary", cpmlState.enabled ? cpml::describe(cpmlState) : absorber::describe(boundary)}};
   ci err = 0;
   rt.ctx = rt.createContext(nullptr, 1, &rt.dev, nullptr, nullptr, &err);
   rt.check(err, "clCreateContext");
@@ -430,11 +430,29 @@ Json gpufdtd(const Json& input)
   std::array<std::vector<double>, 6> host;
   for (auto& a : host) a.assign(n, 0.0);
   std::array<mem, 6> dev{};
-  for (int i = 0; i < 6; ++i) dev[i] = rt.buffer(mem_readwrite, n * sizeof(double));
+  for (std::size_t i = 0; i < dev.size(); ++i)
+    dev[i] = rt.buffer(mem_readwrite | mem_copy, n * sizeof(double), host[i].data());
   mem der = rt.buffer(mem_readonly | mem_copy, n * sizeof(double), er.data()),
       dsig = rt.buffer(mem_readonly | mem_copy, n * sizeof(double), sig.data()),
       dpec = rt.buffer(mem_readonly | mem_copy, n * sizeof(unsigned char), pec.data()),
       dprobe = rt.buffer(mem_readwrite, steps * sizeof(double));
+  std::array<mem, 9> dcp{};
+  std::array<mem, 12> dpsi{};
+  if (cpmlState.enabled) {
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      dcp[axis * 3] = rt.buffer(mem_readonly | mem_copy, n * sizeof(double), cpmlState.b[axis].data());
+      dcp[axis * 3 + 1] =
+        rt.buffer(mem_readonly | mem_copy, n * sizeof(double), cpmlState.c[axis].data());
+      dcp[axis * 3 + 2] =
+        rt.buffer(mem_readonly | mem_copy, n * sizeof(double), cpmlState.kappa[axis].data());
+    }
+    for (auto& state : dpsi)
+      state = rt.buffer(mem_readwrite | mem_copy, n * sizeof(double), host.front().data());
+  } else {
+    // Valid placeholder bindings for unused kernel parameters when CPML is off.
+    dcp.fill(der);
+    dpsi.fill(dev.front());
+  }
   const std::size_t global = n;
   std::vector<double> probe_values(steps);
   const std::size_t sample_count = (steps + stride - 1) / stride;
@@ -448,6 +466,10 @@ Json gpufdtd(const Json& input)
     rt.arg(rt.kh, a++, dy);
     rt.arg(rt.kh, a++, dz);
     rt.arg(rt.kh, a++, dt);
+    int const cpflag = cpmlState.enabled ? 1 : 0;
+    rt.arg(rt.kh, a++, cpflag);
+    for (auto b : dcp) rt.arg(rt.kh, a++, b);
+    for (std::size_t i = 0; i < 6; ++i) rt.arg(rt.kh, a++, dpsi[i]);
     rt.run(rt.kh, global);
     const double t = (step + 1) * dt, center = 3 * cycles / sf, width = cycles / sf,
                  u = (t - center) / width,
@@ -467,6 +489,9 @@ Json gpufdtd(const Json& input)
     rt.arg(rt.ke, a++, src);
     rt.arg(rt.ke, a++, sc);
     rt.arg(rt.ke, a++, wave);
+    rt.arg(rt.ke, a++, cpflag);
+    for (auto b : dcp) rt.arg(rt.ke, a++, b);
+    for (std::size_t i = 6; i < 12; ++i) rt.arg(rt.ke, a++, dpsi[i]);
     rt.run(rt.ke, global);
     a = 0;
     rt.arg(rt.kp, a++, dev[0]);

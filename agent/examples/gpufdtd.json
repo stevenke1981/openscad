@@ -9,7 +9,7 @@
   "steps": 120,
   "sampleStride": 2,
   "cflSafety": 0.92,
-  "boundary": {"type": "gradedLoss", "thicknessCells": 4, "targetReflection": 0.02, "order": 3},
+  "boundary": {"type": "cpml", "thicknessCells": 6, "targetReflection": 0.00001, "order": 3, "kappaMax": 5},
   "materials": {
     "backgroundEr": 1.0,
     "boxes": [

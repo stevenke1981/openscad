@@ -17,8 +17,10 @@ std::string applyBinning(std::map<std::string, double>& params, double width, do
   params.erase("BINUNIT");
   const double scale = unit == 1 ? 1e-6 : 1.;
   const double le = length - 2 * lookup("LINT"), we = width - 2 * lookup("WINT");
-  for (const std::string key : {"VTH0", "U0", "K1", "K2", "VSAT", "UA", "UB", "UC", "RDSW", "ETA0",
-                                "PCLM", "DVT0", "DVT1", "DVT2", "NFACTOR", "VOFF"}) {
+  for (const std::string key :
+       {"VTH0",  "U0",    "K1",    "K2",    "VSAT",  "UA",    "UB",      "UC",
+        "RDSW",  "ETA0",  "PCLM",  "DVT0",  "DVT1",  "DVT2",  "NFACTOR", "VOFF",
+        "AGIDL", "BGIDL", "CGIDL", "EGIDL", "AGISL", "BGISL", "CGISL",   "EGISL"}) {
     const std::string lk = "L" + key, wk = "W" + key, pk = "P" + key;
     if (!params.contains(lk) && !params.contains(wk) && !params.contains(pk)) continue;
     if (!params.contains(key) || !(le > 0 && we > 0))

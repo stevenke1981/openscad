@@ -12,8 +12,10 @@ class ResponseCache
   };
   std::list<Frame> frames;
   std::size_t used = 0;
+  const std::size_t capacity;
 
 public:
+  explicit ResponseCache(std::size_t entries = 8) : capacity(entries) {}
   const std::string *find(const std::string& request)
   {
     for (auto it = frames.begin(); it != frames.end(); ++it) {
@@ -27,8 +29,8 @@ public:
   {
     const auto bytes = request.size() + response.size();
     constexpr auto limit = 8uz * 1024 * 1024;
-    if (bytes > limit) return;
-    while (frames.size() >= 8 || used > limit - bytes) {
+    if (!capacity || bytes > limit) return;
+    while (frames.size() >= capacity || used > limit - bytes) {
       used -= frames.back().request.size() + frames.back().response.size();
       frames.pop_back();
     }

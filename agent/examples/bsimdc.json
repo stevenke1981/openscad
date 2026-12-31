@@ -27,7 +27,16 @@
       "pb": 0.8,
       "fc": 0.5,
       "xti": 3,
-      "tt": 1e-9
+      "tt": 1e-9,
+      "gidlmod": 1,
+      "egidl": 0.8,
+      "agidl": 0.0002,
+      "bgidl": 2.1e9,
+      "cgidl": 0.0002,
+      "agisl": 0.0002,
+      "bgisl": 2.1e9,
+      "cgisl": 0.0002,
+      "egisl": 0.8
     }
   },
   "w": 1e-5,

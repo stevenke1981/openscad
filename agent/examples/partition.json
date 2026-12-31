@@ -1,0 +1,10 @@
+{
+  "backend": "cpu",
+  "nx": 20,
+  "ny": 16,
+  "nz": 18,
+  "iterations": 1200,
+  "tolerance": 0.000001,
+  "slabs": 2,
+  "source": {"index": [10, 8, 9], "value": 1.0}
+}

@@ -16,7 +16,7 @@ int streamBatches(std::istream const& in, std::ostream& out, Session& session)
   // One bounded line and one response at a time. Discard an oversized frame
   // through its delimiter so that the next request stays synchronized.
   std::string line;
-  ResponseCache cache;
+  ResponseCache cache(32);
   // Reuse only byte-identical inline frames and always issue a fresh sequence.
   const auto emit = [&](std::size_t id, const std::string& encoded) {
     out << "{\"result\":" << encoded << ",\"sequence\":" << std::to_string(id) << "}\n" << std::flush;

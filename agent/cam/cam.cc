@@ -6,11 +6,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
+#include <vector>
 namespace scadagent::eda {
 namespace {
 using Text = std::string_view;
@@ -39,16 +41,22 @@ void attr(Text s)
           "invalid attribute character");
 }
 struct Aperture {
-  double diameter = 0;
+  std::string shape;
+  double width = 0, height = 0, hole = 0;
   std::string function;
+  Json attributes = Json::object();
 };
 struct Reader {
   std::map<std::int64_t, Aperture> apertures;
   std::string file, polarity, role, net, pin;
+  std::string interpolation = "linear", layerPolarity = "dark";
+  Json fileAttributes = Json::object(), apertureAttributes = Json::object(),
+       objectAttributes = Json::object();
   Json flashes = Json::array(), strokes = Json::array(), regions = Json::array(), points = Json::array(),
        attributes = Json::array();
   std::int64_t selected = 0;
-  bool format = false, mm = false, dark = false, linear = false, region = false, ended = false;
+  bool format = false, mm = false, dark = false, linear = false, region = false, ended = false,
+       multiQuadrant = false;
   std::size_t index = 0;
   double xmin = 10000, ymin = 10000, xmax = -10000, ymax = -10000;
   void bounds(const Point& p, double r)
@@ -68,7 +76,12 @@ struct Reader {
     else check(net.empty() && pin.empty(), "unexpected net or pin on non-copper artwork");
     check(pin.empty() || (flash && function != "ViaPad"), "unexpected pin on non-pad");
     if (file == "Profile,NP") check(function == "Profile" && !flash, "profile must be a path");
-    attributes.push_back({{"net", net}, {"pin", pin}, {"role", function}});
+    attributes.push_back({{"net", net},
+                          {"pin", pin},
+                          {"role", function},
+                          {"polarity", layerPolarity},
+                          {"apertureAttributes", apertureAttributes},
+                          {"objectAttributes", objectAttributes}});
     check(attributes.size() <= 32768, "object limit exceeded");
   }
   void flush()
@@ -79,7 +92,16 @@ struct Reader {
     if (file == "Profile,NP")
       check(points.size() >= 4 && points.front() == points.back(), "open board profile");
     record(a.function, false);
-    strokes.push_back({{"points", std::move(points)}, {"width", a.diameter}});
+    strokes.push_back({{"points", std::move(points)},
+                       {"width", a.width},
+                       {"aperture",
+                        {{"code", selected},
+                         {"shape", a.shape},
+                         {"width", a.width},
+                         {"height", a.height},
+                         {"hole", a.hole},
+                         {"attributes", a.attributes}}},
+                       {"polarity", layerPolarity}});
     points = Json::array();
   }
   void parameter(Text s)
@@ -90,15 +112,27 @@ struct Reader {
       net.clear();
       pin.clear();
       role.clear();
+      apertureAttributes = Json::object();
+      objectAttributes = Json::object();
       return;
     }
     if (s.starts_with("TF.GenerationSoftware,")) {
       check(!linear, "late software attribute");
+      const auto value = s.substr(22);
+      Text fields(value);
+      while (!fields.empty()) {
+        const auto comma = fields.find(',');
+        attr(fields.substr(0, comma));
+        if (comma == Text::npos) break;
+        fields.remove_prefix(comma + 1);
+      }
+      fileAttributes["GenerationSoftware"] = value;
       return;
     }
     if (s.starts_with("TF.FileFunction,")) {
       check(file.empty() && !linear, "duplicate/late FileFunction");
       file = s.substr(16);
+      fileAttributes["FileFunction"] = file;
       if (file.starts_with("Copper,L")) {
         const auto sep = file.find(',', 8);
         check(sep != std::string::npos, "missing layer side");
@@ -114,38 +148,63 @@ struct Reader {
     } else if (s.starts_with("TF.FilePolarity,")) {
       check(polarity.empty() && !linear, "duplicate/late polarity");
       polarity = s.substr(16);
+      fileAttributes["FilePolarity"] = polarity;
     } else if (s == "FSLAX46Y46") {
       check(!format && !linear, "duplicate/late format");
       format = true;
     } else if (s == "MOMM") {
       check(!mm && !linear, "duplicate/late units");
       mm = true;
-    } else if (s == "LPD") {
-      check(!dark && !linear, "unexpected layer polarity");
+    } else if (s == "LPD" || s == "LPC") {
+      if (linear && !region) flush();
+      layerPolarity = s == "LPD" ? "dark" : "clear";
       dark = true;
     } else if (s.starts_with("TA.AperFunction,")) {
       check(role.empty(), "aperture function already active");
       role = s.substr(16);
       check(!role.empty(), "missing aperture function");
+      apertureAttributes["AperFunction"] = role;
     } else if (s.starts_with("ADD")) {
       check(mm && format && !linear, "unexpected aperture declaration");
-      const auto pos = s.find("C,");
-      check(pos != Text::npos && pos > 3, "only circular apertures supported");
-      const auto code = integer(s.substr(3, pos - 3));
-      const auto diameter = s.substr(pos + 2);
-      check(diameter.find_first_not_of("0123456789.") == Text::npos, "bad diameter");
-      double d = 0;
-      const auto r =
-        std::from_chars(diameter.data(), diameter.data() + diameter.size(), d, std::chars_format::fixed);
-      check(r.ec == std::errc{} && r.ptr == diameter.data() + diameter.size() && d > 0 && d < 10000,
-            "invalid diameter");
+      const auto comma = s.find(',');
+      check(comma != Text::npos && comma >= 5, "invalid aperture declaration");
+      const auto code = integer(s.substr(3, comma - 4));
+      const std::string shape(s.substr(comma - 1, 1));
+      check(shape == "C" || shape == "R" || shape == "O", "unsupported aperture shape");
+      Text rest = s.substr(comma + 1);
+      std::vector<double> dimensions;
+      while (!rest.empty()) {
+        const auto sep = rest.find('X');
+        const auto text = rest.substr(0, sep);
+        check(!text.empty() && text.size() <= 32, "invalid aperture dimension");
+        double value = 0;
+        const auto parsed =
+          std::from_chars(text.data(), text.data() + text.size(), value, std::chars_format::fixed);
+        check(parsed.ec == std::errc{} && parsed.ptr == text.data() + text.size() && value > 0 &&
+                value < 10000,
+              "invalid aperture dimension");
+        dimensions.push_back(value);
+        if (sep == Text::npos) break;
+        rest.remove_prefix(sep + 1);
+      }
+      check((shape == "C" && (dimensions.size() == 1 || dimensions.size() == 2)) ||
+              (shape != "C" && dimensions.size() == 2),
+            "unsupported aperture hole or dimension count");
+      Aperture aperture;
+      aperture.shape = shape;
+      aperture.width = dimensions[0];
+      aperture.height = shape == "C" ? dimensions[0] : dimensions[1];
+      if (dimensions.size() == 2 && shape == "C") aperture.hole = dimensions[1];
+      aperture.function = role;
+      aperture.attributes = apertureAttributes;
       check(code >= 10 && code <= 999999 && apertures.size() < 4096 &&
-              apertures.emplace(code, Aperture{.diameter = d, .function = role}).second,
+              apertures.emplace(code, std::move(aperture)).second,
             "invalid or repeated aperture");
     } else if (s.starts_with("TO.N,")) {
       check(linear && net.empty(), "invalid net scope");
       net = s.substr(5);
       attr(net);
+      objectAttributes["N"] = net;
     } else if (s.starts_with("TO.P,")) {
       check(linear && pin.empty() && !net.empty(), "invalid pin scope");
       pin = s.substr(5);
@@ -153,15 +212,101 @@ struct Reader {
       check(comma != Text::npos, "pin lacks component");
       attr(Text(pin).substr(0, comma));
       attr(Text(pin).substr(comma + 1));
+      objectAttributes["P"] = pin;
+    } else if (s.starts_with("TF.") || s.starts_with("TA.") || s.starts_with("TO.")) {
+      const auto comma = s.find(',');
+      check(comma != Text::npos && comma > 3, "incomplete extended attribute");
+      const std::string key(s.substr(3, comma - 3));
+      check(key.size() <= 64 &&
+              key.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") ==
+                std::string::npos,
+            "invalid extended attribute name");
+      Text fields = s.substr(comma + 1);
+      check(!fields.empty(), "empty extended attribute value");
+      Json values = Json::array();
+      while (!fields.empty()) {
+        const auto sep = fields.find(',');
+        const auto value = fields.substr(0, sep);
+        attr(value);
+        values.push_back(std::string(value));
+        if (sep == Text::npos) break;
+        fields.remove_prefix(sep + 1);
+      }
+      if (s.starts_with("TF.")) {
+        check(!linear, "late file attribute");
+        fileAttributes[key] = std::move(values);
+      } else if (s.starts_with("TA.")) apertureAttributes[key] = std::move(values);
+      else objectAttributes[key] = std::move(values);
     } else check(false, "unsupported extended command");
   }
+  void arc(const Point& end, double i, double j)
+  {
+    check(points.size() >= 1, "arc draw without start point");
+    const Point start = points.back().get<Point>();
+    const double cx = start[0] + i, cy = start[1] + j;
+    const double r0 = std::hypot(start[0] - cx, start[1] - cy);
+    const double r1 = std::hypot(end[0] - cx, end[1] - cy);
+    check(r0 > 1e-9 && std::abs(r0 - r1) <= std::max(2e-5, r0 * 1e-4), "arc radii disagree");
+    constexpr double pi = std::numbers::pi;
+    const double a0 = std::atan2(start[1] - cy, start[0] - cx);
+    const double a1 = std::atan2(end[1] - cy, end[0] - cx);
+    double sweep = a1 - a0;
+    if (interpolation == "cw") {
+      while (sweep >= 0) sweep -= 2 * pi;
+    } else {
+      while (sweep <= 0) sweep += 2 * pi;
+    }
+    const double maxAngle = std::min(pi / 12, 2 * std::acos(std::max(-1., 1. - 0.005 / r0)));
+    check(maxAngle > 0 && std::isfinite(maxAngle), "arc tessellation failed");
+    const auto count = static_cast<std::size_t>(std::ceil(std::abs(sweep) / maxAngle));
+    check(count > 0 && count <= 4096, "arc exceeds tessellation limit");
+    for (std::size_t n = 1; n < count; ++n) {
+      const double angle = a0 + sweep * static_cast<double>(n) / static_cast<double>(count);
+      const Point p{cx + r0 * std::cos(angle), cy + r0 * std::sin(angle)};
+      points.push_back(p);
+      if (!region) {
+        const auto& aperture = apertures.at(selected);
+        bounds(p, std::max(aperture.width, aperture.height) / 2);
+      }
+    }
+    points.push_back(end);
+    if (!region) {
+      const auto& aperture = apertures.at(selected);
+      bounds(end, std::max(aperture.width, aperture.height) / 2);
+    }
+  }
+
   void command(Text s)
   {
-    if (s == "G01") {
-      check(!linear && dark && format && mm && !file.empty() &&
-              polarity == (file.starts_with("Soldermask,") ? "Negative" : "Positive"),
-            "incomplete or conflicting X2 header");
-      linear = true;
+    if (s.starts_with("G04")) {
+      check(s.size() <= 1024, "comment too long");
+      for (const unsigned char c : s) check(c >= 32 && c <= 126, "invalid comment character");
+      return;
+    }
+    if (s == "G75") {
+      multiQuadrant = true;
+      return;
+    }
+    if (s.size() > 3 && (s.starts_with("G01") || s.starts_with("G02") || s.starts_with("G03"))) {
+      check(s[3] == 'X' || s[3] == 'Y', "expected coordinates after interpolation code");
+      command(s.substr(0, 3));
+      s.remove_prefix(3);
+    }
+    if (s == "G01" || s == "G02" || s == "G03") {
+      if (s == "G01" && !linear) {
+        check(dark && format && mm && !file.empty() &&
+                polarity == (file.starts_with("Soldermask,") ? "Negative" : "Positive"),
+              "incomplete or conflicting X2 header");
+        linear = true;
+      }
+      interpolation = s == "G01" ? "linear" : (s == "G02" ? "cw" : "ccw");
+      return;
+    }
+    if (s == "G36") {
+      check(linear, "missing linear interpolation");
+      flush();
+      check(!region && role == "Conductor", "unexpected region");
+      region = true;
       return;
     }
     check(linear, "missing linear interpolation");
@@ -170,12 +315,6 @@ struct Reader {
       check(!region && !attributes.empty() && role.empty() && net.empty() && pin.empty(),
             "unfinished or empty layer");
       ended = true;
-      return;
-    }
-    if (s == "G36") {
-      flush();
-      check(!region && role == "Conductor", "unexpected region");
-      region = true;
       return;
     }
     if (s == "G37") {
@@ -193,30 +332,63 @@ struct Reader {
       record(role, false);
       return;
     }
-    if (s.starts_with('D')) {
+    if (s.starts_with('D') && s.find_first_not_of("D0123456789") == Text::npos) {
       check(!region, "aperture change inside region");
       flush();
       selected = integer(s.substr(1));
       check(apertures.contains(selected), "undefined aperture");
       return;
     }
-    const auto y = s.find('Y');
-    check(s.starts_with('X') && y != Text::npos && y + 4 < s.size() && (region || selected > 0),
-          "invalid XY operation");
-    const Point p{coord(s.substr(1, y - 1)), coord(s.substr(y + 1, s.size() - y - 4))};
-    const auto op = s.substr(s.size() - 3);
-    bounds(p, region ? 0 : apertures.at(selected).diameter / 2);
-    if (op == "D02") {
+    std::map<char, std::string> fields;
+    for (std::size_t p = 0; p < s.size();) {
+      const char key = s[p++];
+      check(key == 'X' || key == 'Y' || key == 'I' || key == 'J' || key == 'D',
+            "unsupported interpolation field");
+      const auto begin = p;
+      while (p < s.size() && ((s[p] >= '0' && s[p] <= '9') || s[p] == '-')) ++p;
+      check(p > begin && fields.emplace(key, std::string(s.substr(begin, p - begin))).second,
+            "missing or repeated interpolation field");
+    }
+    check(
+      fields.contains('X') && fields.contains('Y') && fields.contains('D') && (region || selected > 0),
+      "invalid XY operation");
+    const Point p{coord(fields.at('X')), coord(fields.at('Y'))};
+    const auto op = integer(fields.at('D'));
+    if (op == 2) {
+      check(!fields.contains('I') && !fields.contains('J'), "offset on move operation");
       flush();
       points.push_back(p);
-    } else if (op == "D01") {
+    } else if (op == 1) {
       check(!points.empty(), "draw without move");
-      points.push_back(p);
-    } else if (op == "D03" && !region) {
+      if (!region) {
+        const auto& aperture = apertures.at(selected);
+        bounds(p, std::max(aperture.width, aperture.height) / 2);
+      }
+      if (interpolation == "linear") {
+        check(!fields.contains('I') && !fields.contains('J'), "offset on linear draw");
+        points.push_back(p);
+      } else {
+        check(multiQuadrant && (fields.contains('I') || fields.contains('J')),
+              "arc requires G75 and I/J center offset");
+        const double i = fields.contains('I') ? coord(fields.at('I')) : 0;
+        const double j = fields.contains('J') ? coord(fields.at('J')) : 0;
+        arc(p, i, j);
+      }
+    } else if (op == 3 && !region) {
+      check(!fields.contains('I') && !fields.contains('J'), "invalid flash interpolation");
       flush();
       const auto& a = apertures.at(selected);
+      bounds(p, std::max(a.width, a.height) / 2);
       record(a.function, true);
-      flashes.push_back({{"x", p[0]}, {"y", p[1]}, {"diameter", a.diameter}});
+      flashes.push_back({{"x", p[0]},
+                         {"y", p[1]},
+                         {"shape", a.shape},
+                         {"width", a.width},
+                         {"height", a.height},
+                         {"hole", a.hole},
+                         {"diameter", a.shape == "C" ? a.width : 0.0},
+                         {"polarity", layerPolarity},
+                         {"apertureAttributes", a.attributes}});
     } else check(false, "unsupported D operation");
   }
   void read(Text input)
@@ -253,7 +425,8 @@ Json cam(const Json& args)
       Reader ref;
       ref.read(args.at("reference").get_ref<const std::string&>());
       check(ref.file == r.file && ref.polarity == r.polarity, "layer identity mismatch");
-      check(ref.attributes == r.attributes, "attribute mismatch");
+      check(ref.fileAttributes == r.fileAttributes && ref.attributes == r.attributes,
+            "attribute mismatch");
       check(ref.strokes == r.strokes && ref.regions == r.regions && ref.flashes == r.flashes,
             "geometry mismatch");
     }
@@ -264,6 +437,7 @@ Json cam(const Json& args)
             {"compared", args.contains("reference")},
             {"fileFunction", r.file},
             {"filePolarity", r.polarity},
+            {"fileAttributes", std::move(r.fileAttributes)},
             {"objectCount", r.attributes.size()},
             {"attributes", std::move(r.attributes)},
             {"regions", std::move(r.regions)},

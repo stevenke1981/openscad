@@ -80,6 +80,9 @@ QString toolTitle(const QString& tool)
   if (tool == "cam") return "Gerber X2 readback";
   if (tool == "multigpu") return "Multi-GPU field sweep";
   if (tool == "motion") return "Motion and tolerance";
+  if (tool == "wholeboard") return "Whole-board reroute";
+  if (tool == "partition") return "Spatial field partitions";
+  if (tool == "filterboard") return "RC filter board";
   if (tool == "bga") return "BGA breakout";
   if (tool == "ecadfit") return "ECAD mechanical fit / STEP";
   if (tool == "pairroute") return "Differential pair route";
@@ -187,7 +190,14 @@ QString summarize(const Json& result)
                       metric(positive, "viaDelayPs"), metric(negative, "viaDelayPs"));
     }
   }
-  if (result.contains("changes"))
+  if (result.contains("changes") && result.at("changes").is_object() && result.contains("report") &&
+      result.at("report").contains("rolledBack")) {
+    const auto& changes = result.at("changes");
+    lines << QString("%1 removed · %2 added · %3")
+               .arg(changes.at("removed").size())
+               .arg(changes.at("addedTraces").size() + changes.at("addedVias").size())
+               .arg(result.at("report").at("rolledBack").get<bool>() ? "Rolled back" : "Checks passed");
+  } else if (result.contains("changes"))
     lines << QString("%1 changes · %2")
                .arg(result.at("changes").size())
                .arg(result.value("valid", false) ? "Checks passed" : "Check DRC before applying");
@@ -315,6 +325,17 @@ QString summarize(const Json& result)
     lines << QString("%1 poses · minimum %2 mm · allowance %3 mm")
                .arg(metric(result, "sampleCount"), metric(result, "minimumDistanceMm"),
                     metric(result, "uncertaintyMm"));
+  if (result.contains("cutoffHz"))
+    lines << QString("RC low-pass · %1 Hz · 8 plated holes\n%2 files · %3 DFM checks")
+               .arg(metric(result, "cutoffHz"))
+               .arg(result.at("files").size())
+               .arg(metric(result, "dfmChecks"));
+  if (result.contains("partitionAxis"))
+    lines << QString("Z slabs · %1 iterations · residual %2")
+               .arg(metric(result, "iterations"), metric(result, "residual"));
+  if (result.contains("continuousMotionProven"))
+    lines << (result.value("continuousMotionProven", false) ? "Continuous clearance verified"
+                                                            : "Continuous clearance unproven");
   if (result.contains("ordered"))
     lines << QString("%1 jobs · GPU count %2")
                .arg(result.at("results").size())
@@ -369,6 +390,10 @@ QString summarize(const Json& result)
       lines << QString("%1 DC samples").arg(result.at("samples").size());
   } else if (result.contains("subcircuits"))
     lines << QString("%1 subcircuits · review ordered pins").arg(result.at("subcircuits").size());
+  else if (result.contains("voltageAtCutoff"))
+    lines << QString("AC gain %1 dB · phase %2°")
+               .arg(metric(result.at("voltageAtCutoff"), "db"),
+                    metric(result.at("voltageAtCutoff"), "phase"));
   else if (result.contains("components"))
     lines << QString("%1 expanded components").arg(result.at("components").size());
   return lines.join('\n');
@@ -424,11 +449,12 @@ private:
     tool_ = new QComboBox(this);
     tool_->setObjectName("engineeringTool");
     for (const auto *name :
-         {"pairroute", "vias",    "delay",   "field",     "dense",   "bsim",    "copper",      "maxwell",
-          "compact",   "pdk",     "hdi",     "escape",    "zones",   "stackup", "fdtd",        "fem",
-          "mos",       "process", "fanout",  "planes",    "finish",  "cam",     "multigpu",    "bga",
-          "motion",    "boardem", "gpufdtd", "sparsefem", "bsimdc",  "foundry", "globalroute", "x2",
-          "dfm",       "ecadfit", "meander", "impedance", "reroute", "subckt",  "assembly"})
+         {"pairroute",  "vias",      "delay",       "field",     "dense",    "bsim",        "copper",
+          "maxwell",    "compact",   "pdk",         "hdi",       "escape",   "zones",       "stackup",
+          "fdtd",       "fem",       "mos",         "process",   "fanout",   "planes",      "finish",
+          "wholeboard", "partition", "filterboard", "cam",       "multigpu", "bga",         "motion",
+          "boardem",    "gpufdtd",   "sparsefem",   "bsimdc",    "foundry",  "globalroute", "x2",
+          "dfm",        "ecadfit",   "meander",     "impedance", "reroute",  "subckt",      "assembly"})
       tool_->addItem(toolTitle(QString::fromLatin1(name)), QString::fromLatin1(name));
     tool_->setMinimumWidth(190);
     liveProject_ = new QCheckBox("Use live project", this);
@@ -701,9 +727,10 @@ private:
         if (name == "compact" || name == "pdk" || name == "stackup" || name == "zones" ||
             name == "hdi" || name == "maxwell" || name == "escape" || name == "fdtd" || name == "fem" ||
             name == "mos" || name == "process" || name == "fanout" || name == "planes" ||
-            name == "finish" || name == "boardem" || name == "bga" || name == "multigpu" ||
-            name == "cam" || name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" ||
-            name == "foundry" || name == "globalroute" || name == "x2" || name == "dfm" ||
+            name == "finish" || name == "boardem" || name == "wholeboard" || name == "filterboard" ||
+            name == "partition" || name == "bga" || name == "multigpu" || name == "cam" ||
+            name == "gpufdtd" || name == "sparsefem" || name == "bsimdc" || name == "foundry" ||
+            name == "globalroute" || name == "x2" || name == "dfm" ||
             (name == "ecadfit" || name == "motion")) {
           if (request.at("arguments").contains("output"))
             throw std::invalid_argument("Use the export button for file output");
@@ -743,6 +770,9 @@ private:
       views_->setTabText(0, (tool() == "pdk" || tool() == "process" || tool() == "foundry")
                               ? "Parameters"
                             : (tool() == "stackup" || tool() == "finish") ? "Layers"
+                            : tool() == "filterboard"                     ? "PCB"
+                            : tool() == "partition"                       ? "Potential"
+                            : tool() == "wholeboard"                      ? "Routes"
                             : tool() == "motion"                          ? "Clearance"
                             : tool() == "cam"                             ? "Artwork"
                             : tool() == "multigpu"                        ? "Devices"

@@ -5,7 +5,7 @@ const {createInterface} = require("node:readline");
 const {performance} = require("node:perf_hooks");
 const [, , previous, current, root] = process.argv;
 assert.ok(root, "supply previous CLI, current CLI and existing workspace");
-const frames = Array.from({length:9}, (_,i) => {
+const frames = Array.from({length:33}, (_,i) => {
   const args = structuredClone(require("../examples/compact.json"));
   args.components[2].value += 100*i;
   return JSON.stringify({requests:[{name:"compact",arguments:args}]});
@@ -34,7 +34,7 @@ function client(exe) {
 async function main() {
   const workers = [previous,current].map(client);
   try {
-    for (const count of [1,4,9]) {
+    for (const count of [1,4,9,33]) {
       const times = [[],[]];
       for (let i=0;i<=20;i++) {
         const results = [[],[]];

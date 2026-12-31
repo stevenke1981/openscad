@@ -10,5 +10,9 @@ description: Validate OpenSCAD EDA model bins and four-terminal DC, run OpenCL f
 3. For devices, use foundry to select a corner and bin at the actual W/L. Stop on unsupported native parameters. Check bsimdc against an independent bias sweep. Do not generalize from a synthetic model.
 4. For fields, compare a CPU run with an explicit OpenCL run. Record device, residual or late-time probe response and grid. Check multigpu rows individually. A CPU fallback or a one-device run cannot demonstrate multi-device speedup.
 5. For layout, check bga pad and via counts, then validate globalroute connectivity and multilayer rules separately. For cam pass the expected fileFunction and an independent reference when available. Record compared and any failing command.
-6. For motion review every sampled pose, rejected pair and clearance lower bound. Reject invalid or unavailable results. Only request STEP output at an authorized workspace path. A passing sample set leaves continuous motion unresolved.
+6. For motion review every sampled pose, rejected pair and clearance lower bound. Reject invalid or unavailable results. Only request STEP output at an authorized workspace path. Require continuousMotionProven for a moving assembly and inspect any indeterminate interval.
 7. After a revision notification reload the live project before applying a reviewed edit. Preserve invalid results and diagnostics. Return evidence, units, limits and output paths.
+
+## Reproduce the filter board
+
+Run filterboard on examples/filterboard.json and compare cutoffHz and voltageAtCutoff with the unloaded RC transfer function. Use the [board builder](../../FILTER.md) in a fresh directory for fabrication artwork and independent readback. Use wholeboard with explicit locked and ripup IDs and check rollback, connectivity and design rules before approving changes. For spatial electrostatics use partition and compare the CPU and OpenCL residuals and mid-plane potentials. Check continuousMotionProven and every uncertainty term when requesting motion.continuous. Do not present an indeterminate interval as safe.

@@ -172,6 +172,58 @@ void test_graded_absorber()
     }
   }
 }
+void test_cpml_cpu_gpu_and_reflection()
+{
+  scadagent::Json cpArgs{{"boundary",
+                          {{"type", "cpml"},
+                           {"thicknessCells", 7},
+                           {"targetReflection", 0.01},
+                           {"order", 3},
+                           {"kappaMax", 5.0}}}};
+  auto a = fixture();
+  a["nx"] = 24;
+  a["ny"] = 24;
+  a["nz"] = 24;
+  a["steps"] = 1800;
+  a["source"]["index"] = {12, 12, 12};
+  a["probe"]["index"] = {12, 12, 12};
+  a["source"]["frequencyHz"] = 8e9;
+  a["frequenciesHz"] = {6e9, 8e9, 10e9};
+  a["boundary"] = cpArgs.at("boundary");
+  auto cp = scadagent::eda::fdtd(a);
+  a.erase("boundary");
+  auto pec = scadagent::eda::fdtd(a);
+  const double ratio = cp.at("energyJ").get<double>() / pec.at("energyJ").get<double>();
+  need(
+    cp.at("boundary").at("type") == "cpml" && ratio < 0.7,
+    "CPML recursive memory should reduce PEC-reflected cavity energy; ratio=" + std::to_string(ratio));
+  auto bad = a;
+  bad["boundary"] = {{"type", "cpml"}, {"thicknessCells", 100}};
+  bool rejected = false;
+  try {
+    (void)scadagent::eda::fdtd(bad);
+  } catch (const std::invalid_argument&) {
+    rejected = true;
+  }
+  need(rejected, "invalid CPML thickness must be rejected");
+  auto info = scadagent::eda::gpufdtd(scadagent::Json{{"action", "devices"}});
+  if (info.at("available").get<bool>()) {
+    a["boundary"] = cpArgs.at("boundary");
+    a["steps"] = 120;
+    a["backend"] = "opencl";
+    auto gpu = scadagent::eda::gpufdtd(a);
+    a.erase("backend");
+    auto cpu = scadagent::eda::fdtd(a);
+    const auto& x = cpu.at("samples");
+    const auto& y = gpu.at("samples");
+    need(x.size() == y.size(), "CPML GPU/CPU sample count mismatch");
+    for (std::size_t i = 0; i < x.size(); ++i) {
+      const double u = x[i].at("fieldVPerM").get<double>(), v = y[i].at("fieldVPerM").get<double>();
+      need(std::abs(u - v) <= 1e-7 + std::abs(u) * 3e-5,
+           "CPML convolution history differs between CPU and GPU");
+    }
+  }
+}
 }  // namespace
 int main()
 {
@@ -180,6 +232,7 @@ int main()
     test_device_listing_and_explicit_failure();
     test_gpu_input_bounds();
     test_graded_absorber();
+    test_cpml_cpu_gpu_and_reflection();
     std::cout << "GPU FDTD tests passed\n";
     return EXIT_SUCCESS;
   } catch (const std::exception& e) {

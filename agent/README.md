@@ -1,5 +1,7 @@
 # OpenSCAD Agent
 
+Build the [two-layer RC filter and fabrication set](FILTER.md) and follow the [verification skill](skills/openscad-validation/SKILL.md).
+
 For GPU field sweeps, device binning, BGA breakout, Gerber CAM comparison and sampled assembly motion, see [Validation](VALIDATION.md) and the [workflow skill](skills/openscad-validation/SKILL.md).
 
 For sparse FEM, OpenCL FDTD, PDK selection and DC, HDI routing, Gerber X2, DFM and STEP part fit, see [Fabrication and analysis](FABRICATION.md) and the [workflow skill](skills/openscad-production/SKILL.md).

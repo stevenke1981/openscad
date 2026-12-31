@@ -40,6 +40,11 @@
     "partId": "lid",
     "subdivisions": 8,
     "toleranceMm": 0.1,
+    "continuous": { "maxDepth": 8 },
+    "toleranceStack": [
+      { "id": "shell-clearance", "kind": "bilateral", "plusMm": 0.2, "minusMm": 0.2 },
+      { "id": "lid-position", "kind": "position", "zoneDiameterMm": 0.3 }
+    ],
     "samples": [
       { "id": "away", "transform": { "x": 30, "y": 10, "z": 8, "rotationZ": 0 } },
       { "id": "above-board", "transform": { "x": 10, "y": 10, "z": 4, "rotationZ": 90 } }

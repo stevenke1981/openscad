@@ -182,4 +182,37 @@ double bsimGateBodyLeakage(const Json& model, double w, double l, double tox, do
   return std::copysign(current, voltage);
 }
 
+BsimGidlResult bsimGidl(const Json& model, double w, double tox, bool pmos, double vd, double vg,
+                        double vs, double vb)
+{
+  const auto values = parameters(model);
+  if (!std::isfinite(w) || !std::isfinite(tox) || w <= 0 || tox <= 0)
+    throw std::invalid_argument("invalid GIDL geometry");
+  const double mode = p(values, "gidlmod");
+  if (mode == 0) return {};
+  if (mode != 1) throw std::invalid_argument("only GIDLMOD=0 or 1 is supported");
+  const double polarity = pmos ? -1.0 : 1.0;
+  const auto sideCurrent = [&](double diffusion, double gate, double bulk, const char *akey,
+                               const char *bkey, const char *ckey, const char *ekey) {
+    const double a = p(values, akey), b = p(values, bkey), c = p(values, ckey);
+    if (a < 0 || b < 0 || c < 0 || p(values, ekey) < 0)
+      throw std::invalid_argument("GIDL/GISL coefficients cannot be negative");
+    // BSIM4 GIDL/GISL core (manual section 6.2): A*W*Vdg/(3*Toxe) times
+    // exp(-3*Toxe*B/Vdg) and the body-bias factor Vdb^3/(C+Vdb^3).
+    const double reverseBias = std::max(0.0, polarity * (diffusion - gate) - p(values, ekey));
+    const double bodyBias = std::max(0.0, polarity * (diffusion - bulk));
+    if (reverseBias == 0 || bodyBias == 0 || a == 0) return 0.0;
+    const double bodyCube = bodyBias * bodyBias * bodyBias;
+    const double denominator = c + bodyCube;
+    if (denominator <= 0) return 0.0;
+    const double current = a * w * reverseBias / (3 * tox) *
+                           std::exp(std::clamp(-3 * tox * b / reverseBias, -100.0, 0.0)) * bodyCube /
+                           denominator;
+    if (!std::isfinite(current)) throw std::invalid_argument("GIDL/GISL current is non-finite");
+    return polarity * current;
+  };
+  return {.drain = sideCurrent(vd, vg, vb, "agidl", "bgidl", "cgidl", "egidl"),
+          .source = sideCurrent(vs, vg, vb, "agisl", "bgisl", "cgisl", "egisl")};
+}
+
 }  // namespace scadagent::eda

@@ -1,0 +1,30 @@
+{
+  "board": {
+    "width": 20,
+    "height": 10,
+    "thickness": 1.6,
+    "clearance": 0.2,
+    "layers": 4,
+    "pads": [
+      {"name":"A", "net":"N", "x":2, "y":5, "diameter":1, "layer":1},
+      {"name":"B", "net":"N", "x":18, "y":5, "diameter":1, "layer":1},
+      {"name":"K1", "net":"K", "x":10, "y":2, "diameter":1, "layer":1},
+      {"name":"K2", "net":"K", "x":10, "y":8, "diameter":1, "layer":1}
+    ],
+    "traces": [
+      {"id":"keep_n", "net":"N", "layer":1, "width":0.3, "points":[[2,5],[4,5]]},
+      {"id":"replace_n", "net":"N", "layer":1, "width":0.3, "points":[[18,5],[16,5]]},
+      {"id":"locked_k", "net":"K", "layer":1, "width":0.3, "points":[[10,2],[10,8]]}
+    ],
+    "vias": []
+  },
+  "ripup": ["replace_n"],
+  "locked": ["locked_k"],
+  "grid": 0.5,
+  "width": 0.3,
+  "diameter": 0.6,
+  "drill": 0.3,
+  "viaCost": 4,
+  "maxRipupPasses": 3,
+  "searchBudget": 200000
+}

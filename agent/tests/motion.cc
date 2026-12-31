@@ -43,7 +43,8 @@ scadagent::Json layers()
                       {{"name", "top-mask"}, {"kind", "soldermask"}, {"thicknessMm", 0.01}}});
 }
 
-scadagent::Json request(const scadagent::Json& project, scadagent::Json frames, double tolerance = 0)
+scadagent::Json request(const scadagent::Json& project, scadagent::Json frames, double tolerance = 0,
+                        scadagent::Json stack = scadagent::Json::array(), std::size_t maxDepth = 8)
 {
   using scadagent::Json;
   return {{"action", "step"},
@@ -54,7 +55,9 @@ scadagent::Json request(const scadagent::Json& project, scadagent::Json frames, 
            {{"partId", "moving"},
             {"samples", std::move(frames)},
             {"subdivisions", 4},
-            {"toleranceMm", tolerance}}}};
+            {"toleranceMm", tolerance},
+            {"toleranceStack", std::move(stack)},
+            {"continuous", {{"maxDepth", maxDepth}}}}}};
 }
 }  // namespace
 
@@ -80,10 +83,12 @@ int main()
               safe.at("samples").at(1).at("interpolated").get<bool>() &&
               safe.at("samples").at(4).at("id") == "clear-b",
             "motion must check interpolated samples and explicit endpoints");
-    require(!safe.at("continuousMotionProven").get<bool>() &&
+    require(safe.at("continuousMotionProven").get<bool>() &&
               safe.at("minimumDistanceMm").get<double>() > 0 &&
-              safe.at("samples").at(0).at("clearanceLowerBoundMm").get<double>() > 0,
-            "clearance report must retain a conservative lower bound without claiming continuity");
+              safe.at("samples").at(0).at("clearanceLowerBoundMm").get<double>() > 0 &&
+              safe.at("continuousIntervals").size() == 4 &&
+              safe.at("continuousIntervals").at(0).at("status") == "proven_clear",
+            "Lipschitz interval checks must prove clear remote motion safe");
 
     const auto hit = scadagent::eda::motion(request(
       project, Json::array({{{"id", "approach"}, {"transform", {{"x", 30}, {"y", 10}, {"z", 10}}}},
@@ -98,14 +103,37 @@ int main()
     require(hit.at("sampleCount").get<std::size_t>() == 5 &&
               hit.at("samples").at(2).at("minimumDistanceMm").get<double>() > 0,
             "intermediate translation and rotation samples must be evaluated");
+    require(!hit.at("continuousMotionProven").get<bool>() &&
+              hit.at("continuousIntervals").back().at("status") == "collision",
+            "adaptive interval proof must detect the end-pose collision");
 
-    const auto uncertain = scadagent::eda::motion(request(
-      project, Json::array({{{"id", "near"}, {"transform", {{"x", 10}, {"y", 10}, {"z", 2.4}}}}}), 1.0));
+    auto crossing = request(
+      project, Json::array({{{"id", "left"}, {"transform", {{"x", -16}, {"y", 6}, {"z", 0.1}}}},
+                            {{"id", "right"}, {"transform", {{"x", 32}, {"y", 6}, {"z", 0.1}}}}}));
+    crossing["motion"]["subdivisions"] = 1;
+    const auto transit = scadagent::eda::motion(crossing);
+    require(transit.at("samples").size() == 2 &&
+              transit.at("samples")[0].at("clearanceLowerBoundMm").get<double>() > 0 &&
+              transit.at("samples")[1].at("clearanceLowerBoundMm").get<double>() > 0 &&
+              transit.at("valid") == false && !transit.contains("step") &&
+              transit.at("continuousIntervals")[0].at("status") == "collision",
+            "a body passing through the PCB between two clear endpoints must block STEP");
+
+    const auto uncertain = scadagent::eda::motion(
+      request(project,
+              Json::array({{{"id", "near-a"}, {"transform", {{"x", 10}, {"y", 10}, {"z", 2.4}}}},
+                           {{"id", "near-b"}, {"transform", {{"x", 10}, {"y", 10}, {"z", 2.4}}}}}),
+              0.1,
+              Json::array({{{"id", "housing"}, {"kind", "bilateral"}, {"plusMm", 0.3}, {"minusMm", 0.2}},
+                           {{"id", "position"}, {"kind", "position"}, {"zoneDiameterMm", 0.4}}}),
+              0));
     require(!uncertain.at("valid").get<bool>() &&
               uncertain.at("samples").at(0).at("interferences").empty() &&
               uncertain.at("samples").at(0).at("clearanceLowerBoundMm").get<double>() < 0 &&
-              !uncertain.at("samples").at(0).at("uncertainPairs").empty(),
-            "tolerance uncertainty must reject a nominally clear pose with non-positive lower bound");
+              !uncertain.at("samples").at(0).at("uncertainPairs").empty() &&
+              uncertain.at("toleranceStackWorstCaseMm").get<double>() == 0.5 &&
+              uncertain.at("continuousIntervals").at(0).at("status") == "indeterminate",
+            "worst-case GD&T stack and max-depth exhaustion must fail closed");
     return EXIT_SUCCESS;
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

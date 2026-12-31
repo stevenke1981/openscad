@@ -10,6 +10,12 @@ namespace scadagent::eda::gpu {
 
 std::vector<std::string> openclDevices();
 
+struct OpenClSolveResult {
+  std::vector<std::complex<double>> x;
+  std::size_t iterations = 0;
+  double residual = 1;
+};
+
 class OpenClCsr
 {
 public:
@@ -21,6 +27,9 @@ public:
   OpenClCsr(const OpenClCsr&) = delete;
   OpenClCsr& operator=(const OpenClCsr&) = delete;
   std::vector<std::complex<double>> multiply(const std::vector<std::complex<double>>& x);
+  OpenClSolveResult solve(const std::vector<std::complex<double>>& rhs,
+                          const std::vector<std::complex<double>>& diagonal, double tolerance,
+                          std::size_t maxIterations);
   const std::string& deviceName() const;
 
 private:

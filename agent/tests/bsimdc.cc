@@ -122,6 +122,32 @@ int main(int argc, char *const *argv)
     require(std::abs(ccol) < 1e-12, "capacitance matrix columns conserve charge");
     require(scalar(np.at("leakage"), "junctionDrain") != 0 && scalar(np.at("leakage"), "gateBody") > 0,
             "junction and gate leakage are exposed");
+    Json gidlRequest = request(model(false, true), false);
+    gidlRequest["model"]["parameters"].update(Json{{"gidlmod", 1},
+                                                   {"egidl", 0.8},
+                                                   {"agidl", 2e-4},
+                                                   {"bgidl", 2.1e9},
+                                                   {"cgidl", 2e-4},
+                                                   {"agisl", 2e-4},
+                                                   {"bgisl", 2.1e9},
+                                                   {"cgisl", 2e-4}});
+    gidlRequest["sweep"] = {{"type", "vds"}, {"start", 0.0}, {"stop", 1.0}, {"step", 1.0}};
+    gidlRequest["bias"] = {{"vgs", 0.0}, {"vbs", 0.0}};
+    const auto gidl = bsimdc(gidlRequest).at("samples").back();
+    require(scalar(gidl.at("leakage"), "gidl") > 0 && scalar(gidl.at("leakage"), "gisl") == 0,
+            "drain field leakage is separately exposed");
+    require(std::abs(scalar(gidl.at("currents"), "d") + scalar(gidl.at("currents"), "g") +
+                     scalar(gidl.at("currents"), "s") + scalar(gidl.at("currents"), "b")) < 1e-12,
+            "field leakage terminal currents conserve KCL");
+    auto reverse = gidlRequest;
+    reverse["model"]["type"] = "pmos";
+    reverse["model"]["parameters"]["vth0"] = -0.5;
+    reverse["sweep"] = {{"type", "vds"}, {"start", 0.0}, {"stop", -1.0}, {"step", -1.0}};
+    const auto pLeak = bsimdc(reverse).at("samples").back();
+    const double nLeak = scalar(gidl.at("leakage"), "gidl");
+    const double opposite = scalar(pLeak.at("leakage"), "gidl");
+    require(opposite < 0 && std::abs(nLeak + opposite) < 1e-9 * nLeak,
+            "mirrored PMOS drain leakage must reverse polarity");
     const Json pm = bsimdc(request(model(true, true), true));
     require(pm.at("samples").size() == 16 && scalar(pm.at("samples").back(), "id") < 0,
             "PMOS level54 polarity");
@@ -246,6 +272,52 @@ int main(int argc, char *const *argv)
       };
       const double jn = junctionCrosscheck(false);
       const double jp = junctionCrosscheck(true);
+      const auto gidlScratch = root / "gidl";
+      std::filesystem::create_directories(gidlScratch);
+      Json fieldModel = model(false, false);
+      fieldModel["level"] = 54;
+      fieldModel["parameters"].erase("tox");
+      fieldModel["parameters"]["toxe"] = 3.5e-9;
+      fieldModel["parameters"].update(Json{{"gidlmod", 1},
+                                           {"egidl", 0.8},
+                                           {"agidl", 2e-4},
+                                           {"bgidl", 2.1e9},
+                                           {"cgidl", 2e-4},
+                                           {"agisl", 2e-4},
+                                           {"bgisl", 2.1e9},
+                                           {"cgisl", 2e-4},
+                                           {"egisl", 0.8}});
+      Json fieldRequest{{"model", fieldModel},
+                        {"w", 10e-6},
+                        {"l", 1e-6},
+                        {"sweep", {{"type", "vds"}, {"start", 0.0}, {"stop", 5.0}, {"step", 2.5}}},
+                        {"bias", {{"vgs", 0.0}, {"vbs", 0.0}}}};
+      const Json nativeField = bsimdc(fieldRequest);
+      const auto ngField = [&](bool enabled) {
+        const auto scratch = gidlScratch / (enabled ? "on" : "off");
+        std::filesystem::create_directories(scratch);
+        const std::string extras = enabled ? " GIDLMOD=1 EGIDL=.8 AGIDL=.0002 BGIDL=2.1e9 CGIDL=.0002 "
+                                             "AGISL=.0002 BGISL=2.1e9 CGISL=.0002 EGISL=.8"
+                                           : "";
+        const std::string deck =
+          ".title field leakage crosscheck\n.option filetype=ascii\n.save all\nVDS d 0 DC 0\n"
+          "VGS g 0 DC 0\nM1 d g 0 0 SIMREF L=1e-6 W=10e-6\n"
+          ".model SIMREF NMOS LEVEL=54 TOXE=3.5n VTH0=.5 U0=600 K1=.5 UA=1e-9 UB=1e-18 VSAT=1e5" +
+          extras + "\n.dc VDS 0 5 2.5\n.end\n";
+        return scadagent::solveSweep(
+          {{"analysis", "dc"},
+           {"sweep", {{"source", "VDS"}, {"start", 0.0}, {"stop", 5.0}, {"step", 2.5}}},
+           {"netlist", deck}},
+          exe, scratch);
+      };
+      const Json referenceField = ngField(true), referenceBase = ngField(false);
+      const double nativeLeak = scalar(nativeField.at("samples").back().at("leakage"), "gidl");
+      const double referenceLeak = -scalar(referenceField.at("samples").back().at("currents"), "vds") +
+                                   scalar(referenceBase.at("samples").back().at("currents"), "vds");
+      require(nativeLeak > 0 && referenceLeak > 0 &&
+                std::abs(nativeLeak - referenceLeak) < 1e-5 * referenceLeak,
+              "5 V GIDL current increment differs from ngspice");
+      std::cout << "GIDL delta native=" << nativeLeak << " A ngspice=" << referenceLeak << " A\n";
       std::filesystem::remove_all(root);
       std::cout << "ngspice max |Id delta| N=" << en << " A P=" << ep << " A; junction N=" << jn
                 << " A P=" << jp << " A\n";

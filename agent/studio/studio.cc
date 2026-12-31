@@ -1,3 +1,6 @@
+#include "partition/partition.h"
+#include "wholeboard/wholeboard.h"
+#include "filterboard/filterboard.h"
 #include "cam/cam.h"
 #include "bga/bga.h"
 #include "multigpu/multigpu.h"
@@ -66,6 +69,9 @@ std::string page()
 
 Json engineeringExample(const std::string& name)
 {
+  if (name == "partition") return Json::parse(partitionSample);
+  if (name == "wholeboard") return Json::parse(wholeboardSample);
+  if (name == "filterboard") return Json::parse(filterboardSample);
   if (name == "cam") return Json::parse(camSample);
   if (name == "bga") return Json::parse(bgaSample);
   if (name == "multigpu") return Json::parse(multigpuSample);
@@ -131,6 +137,9 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "partition") return eda::partition(args);
+  if (name == "wholeboard") return eda::wholeboard(args);
+  if (name == "filterboard") return eda::filterboard(args);
   if (name == "cam") return eda::cam(args);
   if (name == "bga") return eda::bga(args);
   if (name == "multigpu") return eda::multigpu(args);

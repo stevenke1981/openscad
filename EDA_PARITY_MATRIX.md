@@ -2,6 +2,26 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 1.13.0 實作板、場解、拆線重布與連續間隙
+
+以 fork 的 `a67ba2d7b95e95c56fca0eb92f706eac8200336d` 為基準，Release 重跑 105/105。C++23 模組位於 agent，OpenSCAD 主程式保留 C++17。下表的 PASS 僅指實測範圍。完整 BSIM、工業級 HDI、完整 CAM 與完整 GD&T 尚未達標。
+
+| 參考能力 | 本版實作及實測證據 | 缺口與優先順序 |
+|---|---|---|
+| 從電路設計到製造資料 | PASS。[RC-01 操作](agent/FILTER.md) 與 [產板程式](agent/examples/build-filter.cjs) 以同一份腳位網路驅動 32 × 18 mm 雙層板與電路。1 kΩ、100 nF，解析解與 MNA 截止點為 1591.54943 Hz、−3.01030 dB、−45°。ngspice 47 的 81 點複數傳遞函數最大絕對誤差 2.38×10⁻¹⁶ 以下。100 項內部 DFM 檢查、6 層 X2 回讀與 8 鑽孔比對通過。20 次各 19 個輸出檔一致。 | P0。只驗證理想無負載單一拓撲。獨立 CAM、實料尺寸、實際製板與量測 NOT_RUN。 |
+| BSIM3/4 與 PDK | PASS。[四端測試](agent/tests/bsimdc.cc) 驗證 GIDLMOD=1 的簡化 GIDL/GISL、鏡像 PMOS 電流極性與 KCL。5 V NMOS 合成卡與 ngspice 的漏電增量各約 4.19801 mA。本機另以 −5 V PMOS 核對合成卡，原生增量 −4.198008 mA，ngspice −4.198015 mA。[選模測試](agent/tests/foundry.cc) 驗證漏電參數 L/W/P 分箱。 | P0。完整模型、噪聲、NQS 及完整閘極漏電仍缺。真實廠商 PDK 驗證 BLOCKED，沒有授權測試資料。 |
+| 三維 GPU FEM | PASS。[OpenCL](agent/gpufem/gpufem.cc) 保留複數 CSR 與 BiCGSTAB 迭代向量，CPU 控制迭代並重算殘差。[測試](agent/tests/sparsefem.cc) 以相同容差比較 CPU/GPU，小案例峰值相對差 1.66×10⁻¹¹。 | P0。GPU 內積仍為序列歸約，逐次讀回純量。範例小網格 GPU 比 CPU 慢，大型網格未驗收。 |
+| FDTD 吸收邊界 | PASS。[CPML](agent/cpml/cpml.cc) 在 CPU 與 OpenCL 使用 12 個卷積歷史項，初始場和歷史明確清零。[測試](agent/tests/gpufdtd.cc) 比較 PEC 能量、探針及無效參數。 | P1。斜入射、寬頻與材料介面尚無獨立反射率驗證。 |
+| 多 GPU 分區 | PASS。[partition](agent/partition/partition.cc) 對同一靜電位網格做 Z 向分區、主機交換邊界。[測試](agent/tests/partition.cc) 比對 CPU 單區與多區、單張實體 GPU，含未收斂情況。 | P0。實體多卡 BLOCKED，僅一張 RTX 3060。每次迭代仍回讀分區。FEM 與 FDTD 跨卡分割未實作。 |
+| 整板連線、拆線重布 | PASS。[wholeboard](agent/wholeboard/wholeboard.cc) 合併同網銅箔，推導待連接焊盤群，依指定 ID 拆線、鎖定、重布並重驗導通及 DRC。[失敗測例](agent/tests/wholeboard.cc) 還原原板。RC-01 拆 track_IN 且保留 OUT 和 GND，三網各一個連通分量。 | P0。每次最多 64 條推導連線。未完成自動選擇拆線對象、大型 HDI 收斂與量產板基準。預覽不會自行改寫專案。 |
+| Gerber X2 CAM | PASS。[讀取器](agent/cam/cam.cc) 支援 mm 4.6、G75 雙向圓弧、C/R/O 光圈、極性及屬性。[回歸](agent/tests/cam.cc) 覆蓋屬性差異、錯誤半徑和不完整分隔符。參考 [Ucamco 規格](https://www.ucamco.com/files/downloads/file_en/456/gerber-layer-format-specification-revision-2024-05_en.pdf)。 | P0。圓弧折線近似。巨集、步進重複、完整極性布林合成和獨立製造 CAM 尚缺。 |
+| OCCT23 運動碰撞與公差 | PASS。[motion](agent/motion/motion.cc) 以位移上界及二分遞迴檢查 OCCT 精確距離與交集體積。[測例](agent/tests/motion.cc) 包含兩端安全但中間碰撞、深度耗盡時拒絕輸出與 STEP 回讀。[公差鏈](agent/tolerance/tolerance.cc) 合計雙邊、幾何和位置度半徑。 | P0。採單一剛體及 Euler 線性插值，僅支援最壞情況純量公差。多體、基準系、材料條件及精確首次接觸時刻尚缺。 |
+| Qt、CLI、雙向 MCP | PASS。[操作及限制](agent/VALIDATION.md)、[Skill](agent/skills/openscad-validation/SKILL.md)、help 與 doctor。Qt 離屏測試含鍵盤預覽、窄視窗、錯誤與過期修訂。安裝版 82 工具、87 跨介面請求、16 通知，含 STEP。無 OCCT 版本 80 請求、9 通知。 | P1。新工具提供預覽與 JSON，事件由既有專案提交觸發。未驗證所有主視窗平台及深色外觀。 |
+
+Windows x64、Ryzen 9 3900X、RTX 3060、GCC 16.2、Qt 6.12.1。Release Qt + OCCT23 CTest 110/110，無 GUI CTest 104/104。C++ deterministic full gate 與 JavaScript check 通過。38 個變更的 C++ 編譯單元經 clang-tidy 無診斷，beautify --check 使用 clang-format 23.1.7，未測 CI 的 22.1.8。以 [交錯測試](agent/tests/stream-alternating.cjs) 對照 1.12 和本版，長駐 stream 每組 36 幀，交錯執行各 20 次並逐筆核對結果。快取由 8 筆增為 32 筆，總量仍限 8 MiB。1、4、9、33 種輸入的中位耗時依序為 2.124→2.104、2.083→2.158、11.766→2.108、11.168→11.387 ms。9 種輸入的 P95 由 12.667 降為 2.467 ms，其他工作集沒有一致加速。
+
+以 examples/sparsefem.json 與 examples/gpufdtd.json 各啟動一次暖身，再交錯測量 CPU 與 OpenCL 各 5 次，含程序啟動的中位時間。三頻 FEM 為 264.6 / 3288.4 ms，CPML FDTD 為 757.3 / 259.7 ms。兩者採樣最大絕對差除以 CPU 峰值分別為 1.99×10⁻⁹ 與 2.89×10⁻¹²。
+
 ## 1.12.0 製程分箱、GPU 場解、HDI 佈線、CAM 與運動公差
 
 從 fork 的 `86c37982c54cdfc9a5ca7bf6fa2b959169d7b120` 重新建置基準並跑過 101/101。新增模組在 C++23 的 agent 目錄，保留 OpenSCAD 主程式的 C++17 設定。[操作說明](agent/VALIDATION.md) 和 [Skill](agent/skills/openscad-validation/SKILL.md) 列出輸入、結果判讀與邊界。PASS 僅涵蓋表內實測案例。

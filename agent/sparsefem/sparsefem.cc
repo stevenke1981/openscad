@@ -452,12 +452,23 @@ Json runSparse(const Json& args, bool useOpenCl, std::size_t deviceIndex)
       }
       gpuMatrix = std::make_unique<gpu::OpenClCsr>(rowOffsets, columns, real, imag, deviceIndex);
     }
-    const auto applyMatrix = [&](const std::vector<Complex>& vector) {
-      return gpuMatrix ? gpuMatrix->multiply(vector) : multiplyCpu(system, vector);
-    };
-    const auto solution = bicgstab(system, rhs, tolerance, maxIterations, applyMatrix);
+    IterativeResult solution;
+    if (gpuMatrix) {
+      std::vector<Complex> diagonal(edgeCount, 1.0);
+      for (std::size_t i = 0; i < edgeCount; ++i) {
+        const auto found = system[i].find(i);
+        if (found != system[i].end() && std::abs(found->second) > 1e-30) diagonal[i] = found->second;
+      }
+      const auto gpuSolution = gpuMatrix->solve(rhs, diagonal, tolerance, maxIterations);
+      solution = {
+        .x = gpuSolution.x, .iterations = gpuSolution.iterations, .residual = gpuSolution.residual};
+    } else {
+      solution =
+        bicgstab(system, rhs, tolerance, maxIterations,
+                 [&](const std::vector<Complex>& vector) { return multiplyCpu(system, vector); });
+    }
     auto field = solution.x;
-    const auto ax = applyMatrix(field);
+    const auto ax = multiplyCpu(system, field);
     double normResidual = 0, rhsNorm = 0, maxField = 0;
     for (std::size_t i = 0; i < edgeCount; ++i) {
       normResidual += std::norm(ax[i] - rhs[i]);
@@ -466,6 +477,9 @@ Json runSparse(const Json& args, bool useOpenCl, std::size_t deviceIndex)
     }
     const double residual = std::sqrt(normResidual / std::max(rhsNorm, 1e-30));
     need(std::isfinite(residual) && residual <= tolerance * 1.01, "FEM explicit residual check failed");
+    if (gpuMatrix)
+      need(std::abs(residual - solution.residual) <= std::max(1e-10, tolerance * 0.25),
+           "OpenCL residual disagrees with CPU validation");
     samples.push_back({{"frequencyHz", freq},
                        {"peakField", maxField},
                        {"residual", residual},

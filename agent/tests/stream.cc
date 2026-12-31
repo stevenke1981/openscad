@@ -18,6 +18,12 @@ int main()
   cache.remember("big", std::string(8uz * 1024 * 1024, 'b'));
   assert(!cache.find("big"));
   assert(!scadagent::repeatableAnalysis({{"name", "sparsefem"}, {"arguments", {{"backend", "auto"}}}}));
+  scadagent::ResponseCache workingSet(32);
+  for (int i = 0; i < 32; ++i) workingSet.remember(std::to_string(i), "ok");
+  assert(workingSet.find("0") && workingSet.find("9"));
+  workingSet.remember("33", "new");
+  assert(!workingSet.find("1") && workingSet.find("0"));
+  assert(!scadagent::repeatableAnalysis({{"name", "partition"}, {"arguments", {{"backend", "auto"}}}}));
   const auto initial = session.state();
   const std::string good =
     R"({"requests":[{"name":"impedance","arguments":{"action":"analyze","width":0.25,"height":0.18,"er":4.2,"thickness":0.035}}]})";

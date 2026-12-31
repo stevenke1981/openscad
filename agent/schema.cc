@@ -351,6 +351,40 @@ Json Session::tools() const
               {"escapeLength", number},
               {"output", text}},
              {"board", "bga", "via", "traceWidth", "escapeLength"}));
+  add("filterboard",
+      "Generate a two-layer RC filter PCB with MNA, CAM readback, X2, PTH drills and assembly files.",
+      object({{"resistanceOhm", number},
+              {"capacitanceNf", number},
+              {"inputV", number},
+              {"traceWidthMm", number},
+              {"output", text}}));
+  add("partition", "Solve a 3D potential grid in Z slabs with halo exchange on CPUs or OpenCL devices.",
+      object({{"backend", text},
+              {"nx", revision},
+              {"ny", revision},
+              {"nz", revision},
+              {"iterations", revision},
+              {"tolerance", number},
+              {"source", record},
+              {"slabs", revision},
+              {"deviceIndices", list(revision)},
+              {"output", text}},
+             {"nx", "ny", "nz", "iterations", "tolerance", "source"}));
+  add("wholeboard",
+      "Route disconnected pad groups, preserve locked copper and explicitly remove listed traces or "
+      "vias before rerouting.",
+      object({{"board", record},
+              {"ripup", list(text)},
+              {"locked", list(text)},
+              {"grid", number},
+              {"width", number},
+              {"diameter", number},
+              {"drill", number},
+              {"viaCost", number},
+              {"maxRipupPasses", revision},
+              {"searchBudget", revision},
+              {"output", text}},
+             {"board"}));
   add("cam",
       "Read a 4.6 mm Gerber X2 artwork, validate attributes and compare an optional reference. Supply "
       "gerber or workspace path.",
@@ -489,7 +523,8 @@ Json Session::tools() const
               {"output", text}},
              {"action", "layers", "parts"}));
   add("motion",
-      "Check sampled motion of a finished assembly using exact solid distances, tolerances and common "
+      "Check sampled or continuous motion of a finished assembly using exact solid distances, "
+      "tolerances and common "
       "volume.",
       object({{"action", text},
               {"project", record},
@@ -507,7 +542,8 @@ Json Session::tools() const
               {"output", text}},
              {"action", "layers", "parts", "motion"}));
   add("fdtd",
-      "3D Yee FDTD with optional graded loss and PEC walls, lossy media, time samples and probe DFT. "
+      "3D Yee FDTD with optional CPML or graded loss and PEC walls, lossy media, time samples and probe "
+      "DFT. "
       "Grid spacing in mm.",
       object({{"boundary", record},
               {"nx", revision},

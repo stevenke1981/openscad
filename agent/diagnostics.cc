@@ -65,11 +65,11 @@ Json diagnoseElectronics()
       return response.at("valid") == true && !response.at("changes").empty();
     });
   }
-  for (const auto *name :
-       {"cam",     "bga",         "multigpu", "motion", "gpufdtd", "sparsefem", "bsimdc",
-        "foundry", "globalroute", "x2",       "dfm",    "ecadfit", "fdtd",      "fem",
-        "boardem", "mos",         "process",  "fanout", "planes",  "finish",    "maxwell",
-        "compact", "pdk",         "hdi",      "escape", "zones",   "stackup"}) {
+  for (const auto *name : {"filterboard", "wholeboard", "partition", "cam",    "bga",     "multigpu",
+                           "motion",      "gpufdtd",    "sparsefem", "bsimdc", "foundry", "globalroute",
+                           "x2",          "dfm",        "ecadfit",   "fdtd",   "fem",     "boardem",
+                           "mos",         "process",    "fanout",    "planes", "finish",  "maxwell",
+                           "compact",     "pdk",        "hdi",       "escape", "zones",   "stackup"}) {
     bool available = true;
     check(name, [&] {
       const auto result = probe(name, studio::engineeringExample(name));
@@ -81,6 +81,9 @@ Json diagnoseElectronics()
       }
       if (!result.value("valid", true)) return false;
       if (tool == "dfm") return result.at("checks") > 0 && result.at("issues").empty();
+      if (tool == "partition") return result.at("converged") == true;
+      if (tool == "filterboard") return result.at("files").contains("PTH.drl");
+      if (tool == "wholeboard") return result.contains("board") && result.at("valid") == true;
       if (tool == "cam") return result.at("objectCount") > 0;
       if (tool == "multigpu") return result.at("ordered") == true && !result.at("results").empty();
       if (tool == "bga" || tool == "globalroute") return result.contains("board");

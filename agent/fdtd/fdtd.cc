@@ -1,5 +1,6 @@
 #include "fdtd.h"
 #include "../absorber/absorber.h"
+#include "../cpml/cpml.h"
 
 #include <algorithm>
 #include <array>
@@ -151,6 +152,8 @@ Json fdtd(const Json& args)
   if (!so.contains("frequencyHz") || sf >= 0.5 / dt)
     throw std::invalid_argument("source frequency must be below Nyquist");
   if (cycles > 20) throw std::invalid_argument("pulseWidthCycles must be <=20");
+  auto cpmlState =
+    cpml::configure(args, cpml::Grid{.nx = g.x, .ny = g.y, .nz = g.z}, dx, dy, dz, dt, sf, ber);
   if (si[0] == 0 || si[1] == 0 || si[2] == 0 || si[0] + 1 == g.x || si[1] + 1 == g.y ||
       si[2] + 1 == g.z || pec[at(g, si[0], si[1], si[2])])
     throw std::invalid_argument("source must be inside non-PEC cells");
@@ -199,22 +202,25 @@ Json fdtd(const Json& args)
       for (std::size_t j = 0; j + 1 < g.y; ++j)
         for (std::size_t i = 0; i < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          hx[q] +=
-            dt / mu0 * ((ey[at(g, i, j, k + 1)] - ey[q]) / dz - (ez[at(g, i, j + 1, k)] - ez[q]) / dy);
+          const double dzTerm = cpml::correct(cpmlState, 0, 2, q, (ey[at(g, i, j, k + 1)] - ey[q]) / dz);
+          const double dyTerm = cpml::correct(cpmlState, 1, 1, q, (ez[at(g, i, j + 1, k)] - ez[q]) / dy);
+          hx[q] += dt / mu0 * (dzTerm - dyTerm);
         }
     for (std::size_t k = 0; k + 1 < g.z; ++k)
       for (std::size_t j = 0; j < g.y; ++j)
         for (std::size_t i = 0; i + 1 < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          hy[q] +=
-            dt / mu0 * ((ez[at(g, i + 1, j, k)] - ez[q]) / dx - (ex[at(g, i, j, k + 1)] - ex[q]) / dz);
+          const double dxTerm = cpml::correct(cpmlState, 2, 0, q, (ez[at(g, i + 1, j, k)] - ez[q]) / dx);
+          const double dzTerm = cpml::correct(cpmlState, 3, 2, q, (ex[at(g, i, j, k + 1)] - ex[q]) / dz);
+          hy[q] += dt / mu0 * (dxTerm - dzTerm);
         }
     for (std::size_t k = 0; k < g.z; ++k)
       for (std::size_t j = 0; j + 1 < g.y; ++j)
         for (std::size_t i = 0; i + 1 < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          hz[q] +=
-            dt / mu0 * ((ex[at(g, i, j + 1, k)] - ex[q]) / dy - (ey[at(g, i + 1, j, k)] - ey[q]) / dx);
+          const double dyTerm = cpml::correct(cpmlState, 4, 1, q, (ex[at(g, i, j + 1, k)] - ex[q]) / dy);
+          const double dxTerm = cpml::correct(cpmlState, 5, 0, q, (ey[at(g, i + 1, j, k)] - ey[q]) / dx);
+          hz[q] += dt / mu0 * (dyTerm - dxTerm);
         }
     auto const update_e = [&](std::size_t q, std::size_t which, double curl) {
       auto& field = f[which];
@@ -229,19 +235,27 @@ Json fdtd(const Json& args)
       for (std::size_t j = 1; j + 1 < g.y; ++j)
         for (std::size_t i = 0; i < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          update_e(q, 0, (hz[q] - hz[at(g, i, j - 1, k)]) / dy - (hy[q] - hy[at(g, i, j, k - 1)]) / dz);
+          const double dyTerm = cpml::correct(cpmlState, 6, 1, q, (hz[q] - hz[at(g, i, j - 1, k)]) / dy);
+          const double dzTerm = cpml::correct(cpmlState, 7, 2, q, (hy[q] - hy[at(g, i, j, k - 1)]) / dz);
+          update_e(q, 0, dyTerm - dzTerm);
         }
     for (std::size_t k = 1; k + 1 < g.z; ++k)
       for (std::size_t j = 0; j < g.y; ++j)
         for (std::size_t i = 1; i + 1 < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          update_e(q, 1, (hx[q] - hx[at(g, i, j, k - 1)]) / dz - (hz[q] - hz[at(g, i - 1, j, k)]) / dx);
+          const double dzTerm = cpml::correct(cpmlState, 8, 2, q, (hx[q] - hx[at(g, i, j, k - 1)]) / dz);
+          const double dxTerm = cpml::correct(cpmlState, 9, 0, q, (hz[q] - hz[at(g, i - 1, j, k)]) / dx);
+          update_e(q, 1, dzTerm - dxTerm);
         }
     for (std::size_t k = 0; k < g.z; ++k)
       for (std::size_t j = 1; j + 1 < g.y; ++j)
         for (std::size_t i = 1; i + 1 < g.x; ++i) {
           auto const q = at(g, i, j, k);
-          update_e(q, 2, (hy[q] - hy[at(g, i - 1, j, k)]) / dx - (hx[q] - hx[at(g, i, j - 1, k)]) / dy);
+          const double dxTerm =
+            cpml::correct(cpmlState, 10, 0, q, (hy[q] - hy[at(g, i - 1, j, k)]) / dx);
+          const double dyTerm =
+            cpml::correct(cpmlState, 11, 1, q, (hx[q] - hx[at(g, i, j - 1, k)]) / dy);
+          update_e(q, 2, dxTerm - dyTerm);
         }
     const double t = (step + 1) * dt, center = 3 * cycles / sf, width = cycles / sf,
                  u = (t - center) / width;
@@ -297,6 +311,8 @@ Json fdtd(const Json& args)
   for (std::size_t q = 0; q < n; ++q)
     energy += 0.5 * eps0 * er[q] * (ex[q] * ex[q] + ey[q] * ey[q] + ez[q] * ez[q]) * dx * dy * dz +
               0.5 * mu0 * (hx[q] * hx[q] + hy[q] * hy[q] + hz[q] * hz[q]) * dx * dy * dz;
+  Json boundaryDescription =
+    cpmlState.enabled ? cpml::describe(cpmlState) : absorber::describe(boundary);
   if (!std::isfinite(energy))
     throw std::runtime_error("Non-finite FDTD energy, reduce excitation or adjust grid");
   return Json{{"valid", true},
@@ -320,7 +336,7 @@ Json fdtd(const Json& args)
                              {"units", "V/m"}}},
               {"maxAbsFieldVPerM", maxfield},
               {"energyJ", energy},
-              {"boundary", absorber::describe(boundary)},
+              {"boundary", std::move(boundaryDescription)},
               {"summary", Json{{"sourceFrequencyHz", sf},
                                {"sampleCount", times.size()},
                                {"materialBoxCount", ma.value("boxes", Json::array()).size()},

@@ -100,13 +100,17 @@ int main()
   assert(automatic.at("backend") == "cpu" || automatic.at("backend") == "opencl");
   const auto devices = scadagent::eda::gpu::openclDevices();
   if (!devices.empty()) {
-    auto gpuRequest = small;
+    auto gpuRequest = sparseRequest;
     gpuRequest["backend"] = "opencl";
     gpuRequest["deviceIndex"] = 0;
     const auto gpuResult = sparsefem(gpuRequest);
     assert(gpuResult.at("backend") == "opencl");
     const double gpuPeak = gpuResult.at("samples")[0].at("peakField").get<double>();
     assert(std::abs(gpuPeak - sparsePeak) / std::max(sparsePeak, 1e-30) < 1e-7);
+    const double cpuResidual = sparse.at("samples")[0].at("residual").get<double>();
+    const double gpuResidual = gpuResult.at("samples")[0].at("residual").get<double>();
+    assert(std::isfinite(gpuResidual));
+    assert(cpuResidual <= 1.01e-10 && gpuResidual <= 1.01e-10);
     for (std::size_t j = 0; j < sparse.at("fieldSlice").size(); ++j)
       for (std::size_t i = 0; i < sparse.at("fieldSlice")[j].size(); ++i) {
         const double cpuValue = sparse.at("fieldSlice")[j][i].get<double>();

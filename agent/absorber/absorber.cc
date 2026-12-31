@@ -38,7 +38,7 @@ Boundary configure(const Json& args, Grid grid, double dxM, double dyM, double d
   const Json& input = args.at("boundary");
   if (!input.is_object()) throw std::invalid_argument("boundary must be an object");
   const std::string type = input.value("type", std::string("pec"));
-  if (type == "pec") return result;
+  if (type == "pec" || type == "cpml") return result;
   if (type != "gradedLoss") throw std::invalid_argument("boundary.type must be pec or gradedLoss");
   result.absorbing = true;
   result.backgroundEr = backgroundEr;

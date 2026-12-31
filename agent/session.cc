@@ -165,6 +165,9 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent pairroute --input pairroute.json",
               "openscad-agent pairroute --input vias.json",
               "openscad-agent cam --input cam.json",
+              "openscad-agent filterboard --input filterboard.json",
+              "openscad-agent wholeboard --input wholeboard.json",
+              "openscad-agent partition --input partition.json",
               "openscad-agent bga --input bga.json",
               "openscad-agent multigpu --input multigpu.json",
               "openscad-agent motion --input motion.json",
@@ -452,7 +455,8 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "cam" || name == "bga" || name == "multigpu" || name == "gpufdtd" || name == "sparsefem" ||
+  if (name == "filterboard" || name == "partition" || name == "wholeboard" || name == "cam" ||
+      name == "bga" || name == "multigpu" || name == "gpufdtd" || name == "sparsefem" ||
       name == "bsimdc" || name == "foundry" || name == "globalroute" || name == "x2" || name == "dfm" ||
       name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" || name == "process" ||
       (name == "motion" || name == "ecadfit") || name == "fanout" || name == "planes" ||
@@ -533,13 +537,13 @@ Json Session::call(const std::string& name, const Json& args)
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "cam" || name == "bga" || name == "multigpu" || name == "gpufdtd" ||
-          name == "sparsefem" || name == "bsimdc" || name == "foundry" || name == "globalroute" ||
-          name == "x2" || name == "dfm" || name == "fdtd" || name == "fem" || name == "boardem" ||
-          name == "mos" || name == "process" || name == "fanout" || name == "nonlinear" ||
-          name == "transient" || name == "device" || name == "subckt" || name == "impedance" ||
-          name == "field" || name == "compact" || name == "maxwell" || name == "pdk" ||
-          name == "escape") {
+      if (name == "filterboard" || name == "partition" || name == "wholeboard" || name == "cam" ||
+          name == "bga" || name == "multigpu" || name == "gpufdtd" || name == "sparsefem" ||
+          name == "bsimdc" || name == "foundry" || name == "globalroute" || name == "x2" ||
+          name == "dfm" || name == "fdtd" || name == "fem" || name == "boardem" || name == "mos" ||
+          name == "process" || name == "fanout" || name == "nonlinear" || name == "transient" ||
+          name == "device" || name == "subckt" || name == "impedance" || name == "field" ||
+          name == "compact" || name == "maxwell" || name == "pdk" || name == "escape") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

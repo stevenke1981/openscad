@@ -15,5 +15,11 @@ BsimJunctionResult bsimJunction(const Json& model, double tempC, bool pmos, bool
                                 double perimeter, double gatePerimeter, double anodeCathodeVoltage);
 double bsimGateBodyLeakage(const Json& model, double w, double l, double tox, double vgate, double vbulk,
                            bool pmos);
+struct BsimGidlResult {
+  double drain = 0.0;
+  double source = 0.0;
+};
+BsimGidlResult bsimGidl(const Json& model, double w, double tox, bool pmos, double vd, double vg,
+                        double vs, double vb);
 
 }  // namespace scadagent::eda

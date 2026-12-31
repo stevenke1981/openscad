@@ -1,0 +1,6 @@
+{
+  "resistanceOhm": 1000,
+  "capacitanceNf": 100,
+  "inputV": 3.3,
+  "traceWidthMm": 0.4
+}

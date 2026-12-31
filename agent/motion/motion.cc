@@ -4,6 +4,7 @@
 #include "../finish/finish.h"
 #include "../precision/detail.h"
 #include "../streams.h"
+#include "../tolerance/tolerance.h"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #ifdef SCADAGENT_OCCT_AVAILABLE
@@ -52,6 +54,7 @@ constexpr std::size_t maxFrames = 32;
 constexpr std::size_t maxSubdivisions = 16;
 constexpr std::size_t maxStepBytes = 16uz * 1024u * 1024u;
 constexpr std::size_t maxPosePairChecks = 4096;
+constexpr std::size_t maxContinuousProofChecks = 16384;
 
 double number(const Json& value, const std::string& label, double low, double high)
 {
@@ -158,7 +161,8 @@ void checkArgs(const Json& args, const std::string& action)
   if (!request.is_object()) throw std::invalid_argument("motion must be an object");
   for (const auto& [key, value] : request.items()) {
     (void)value;
-    if (key != "partId" && key != "samples" && key != "subdivisions" && key != "toleranceMm")
+    if (key != "partId" && key != "samples" && key != "subdivisions" && key != "toleranceMm" &&
+        key != "continuous" && key != "toleranceStack")
       throw std::invalid_argument("unsupported motion field: " + key);
   }
   const std::string partId = idOf(request, "partId");
@@ -184,10 +188,31 @@ void checkArgs(const Json& args, const std::string& action)
   }
   if (request.contains("toleranceMm"))
     (void)number(request.at("toleranceMm"), "motion.toleranceMm", 0, 1000);
+  const Json continuous = request.value("continuous", Json::object());
+  if (!continuous.is_object()) throw std::invalid_argument("motion.continuous must be an object");
+  for (const auto& [key, value] : continuous.items()) {
+    (void)value;
+    if (key != "maxDepth") throw std::invalid_argument("unsupported motion.continuous field: " + key);
+  }
+  std::size_t depth = 8;
+  if (continuous.contains("maxDepth")) {
+    const auto& value = continuous.at("maxDepth");
+    if (!value.is_number_integer() || value < 0 || value > 12)
+      throw std::invalid_argument("motion.continuous.maxDepth must be an integer from 0 to 12");
+    depth = value.get<std::size_t>();
+  }
+  const Json stack = tolerance_detail::stack(request.value("toleranceStack", Json::array()));
+  (void)stack;
   const std::size_t sampleCount =
     1 + (samples.size() - 1) * request.value("subdivisions", std::size_t{4});
   if (sampleCount > maxPosePairChecks / args.at("parts").size())
     throw std::invalid_argument("motion sample and part count exceed the 4096 pose-pair budget");
+  const std::size_t treeNodes = (std::size_t{1} << (depth + 1)) - 1;
+  const std::size_t intervalCount = sampleCount > 0 ? sampleCount - 1 : 0;
+  if (intervalCount != 0 &&
+      (treeNodes > maxContinuousProofChecks / intervalCount ||
+       treeNodes * intervalCount > maxContinuousProofChecks / args.at("parts").size()))
+    throw std::invalid_argument("motion interval and depth exceed the 16384 continuous-proof budget");
 }
 
 #ifdef SCADAGENT_OCCT_AVAILABLE
@@ -195,6 +220,11 @@ struct Body {
   std::string id;
   TopoDS_Shape local;
   Pose nominal;
+};
+
+struct Environment {
+  std::string id;
+  TopoDS_Shape shape;
 };
 
 struct Bounds {
@@ -324,6 +354,84 @@ double maxTolerance(const TopoDS_Shape& shape)
   return tolerance;
 }
 
+double originRadius(const TopoDS_Shape& shape)
+{
+  const Bounds b = boundsOf(shape);
+  double radius = 0;
+  for (const double x : {b.x1, b.x2})
+    for (const double y : {b.y1, b.y2})
+      for (const double z : {b.z1, b.z2}) radius = std::max(radius, std::sqrt(x * x + y * y + z * z));
+  return radius;
+}
+
+double motionBound(const Pose& a, const Pose& b, double radius)
+{
+  const double translation =
+    std::sqrt((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z));
+  const double radians =
+    (std::abs(b.rx - a.rx) + std::abs(b.ry - a.ry) + std::abs(b.rz - a.rz)) * std::numbers::pi / 180;
+  return translation + radius * radians;
+}
+
+struct Proof {
+  std::string status;
+  double lowerBound;
+  std::size_t checks;
+  std::size_t depth;
+  double commonVolume;
+};
+
+Proof proveInterval(const TopoDS_Shape& local, const TopoDS_Shape& environment, const Pose& a,
+                    const Pose& b, double distanceA, double distanceB, double radius, double uncertainty,
+                    double volumeTolerance, std::size_t depth, std::size_t maxDepth, std::size_t& checks)
+{
+  const double nearZero = Precision::Confusion() * 16;
+  if (distanceA <= nearZero) {
+    const double overlap = commonVolume(placed(local, a), environment);
+    if (overlap > volumeTolerance)
+      return {
+        .status = "collision", .lowerBound = 0, .checks = 1, .depth = depth, .commonVolume = overlap};
+  }
+  if (distanceB <= nearZero) {
+    const double overlap = commonVolume(placed(local, b), environment);
+    if (overlap > volumeTolerance)
+      return {
+        .status = "collision", .lowerBound = 0, .checks = 1, .depth = depth, .commonVolume = overlap};
+  }
+  const double bound = motionBound(a, b, radius);
+  const double lower = std::max(distanceA - bound, distanceB - bound) - uncertainty;
+  if (lower > 0)
+    return {
+      .status = "proven_clear", .lowerBound = lower, .checks = 0, .depth = depth, .commonVolume = 0};
+  if (depth >= maxDepth)
+    return {
+      .status = "indeterminate", .lowerBound = lower, .checks = 0, .depth = depth, .commonVolume = 0};
+  const Pose middle = interpolate(a, b, 0.5);
+  const TopoDS_Shape moved = placed(local, middle);
+  const double distance = exactDistance(moved, environment);
+  ++checks;
+  const double overlap = commonVolume(moved, environment);
+  if (overlap > volumeTolerance)
+    return {
+      .status = "collision", .lowerBound = 0, .checks = 1, .depth = depth + 1, .commonVolume = overlap};
+  const auto left = proveInterval(local, environment, a, middle, distanceA, distance, radius,
+                                  uncertainty, volumeTolerance, depth + 1, maxDepth, checks);
+  if (left.status != "proven_clear")
+    return {.status = left.status,
+            .lowerBound = left.lowerBound,
+            .checks = left.checks + 1,
+            .depth = std::max(left.depth, depth + 1),
+            .commonVolume = left.commonVolume};
+  const auto right = proveInterval(local, environment, middle, b, distance, distanceB, radius,
+                                   uncertainty, volumeTolerance, depth + 1, maxDepth, checks);
+  return {.status = right.status,
+          .lowerBound = right.status == "proven_clear" ? std::min(left.lowerBound, right.lowerBound)
+                                                       : right.lowerBound,
+          .checks = left.checks + right.checks + 1,
+          .depth = std::max(left.depth, right.depth),
+          .commonVolume = right.commonVolume};
+}
+
 Json boxJson(const Bounds& b)
 {
   return {{"min", {b.x1, b.y1, b.z1}},
@@ -344,7 +452,9 @@ Json motion(const Json& args)
   const Json finished = finish(finishArgs);
   const Json& request = args.at("motion");
   const std::size_t subdivisions = request.value("subdivisions", std::size_t{4});
-  const double uncertainty = request.value("toleranceMm", 0.0);
+  const Json toleranceStack = tolerance_detail::stack(request.value("toleranceStack", Json::array()));
+  const double inputTolerance = request.value("toleranceMm", 0.0);
+  const double uncertainty = inputTolerance + toleranceStack.at("worstCaseMm").get<double>();
 #ifndef SCADAGENT_OCCT_AVAILABLE
   (void)subdivisions;
   (void)uncertainty;
@@ -417,19 +527,22 @@ Json motion(const Json& args)
   const double kernelAllowance = Precision::Confusion() * 16 + 2 * storedTolerance;
   const double volumeTolerance =
     Precision::Confusion() * Precision::Confusion() * Precision::Confusion();
+  std::vector<Environment> environments{{.id = "finished_board", .shape = board}};
+  for (std::size_t i = 0; i < bodies.size(); ++i)
+    if (i != movingIndex)
+      environments.push_back({.id = bodies[i].id, .shape = placed(bodies[i].local, bodies[i].nominal)});
   Json sampleReports = Json::array();
+  std::vector<std::vector<double> > sampleDistances;
   Json staticInterferences = Json::array();
   Json staticUncertainPairs = Json::array();
-  for (std::size_t i = 0; i < bodies.size(); ++i) {
-    if (i == movingIndex) continue;
-    const auto staticShape = placed(bodies[i].local, bodies[i].nominal);
-    const double distance = exactDistance(staticShape, board);
-    const double overlap = commonVolume(staticShape, board);
+  for (std::size_t e = 1; e < environments.size(); ++e) {
+    const double distance = exactDistance(environments[e].shape, board);
+    const double overlap = commonVolume(environments[e].shape, board);
     if (overlap > volumeTolerance)
       staticInterferences.push_back(
-        {{"first", "finished_board"}, {"second", bodies[i].id}, {"commonVolumeMm3", overlap}});
+        {{"first", "finished_board"}, {"second", environments[e].id}, {"commonVolumeMm3", overlap}});
     else if (distance <= uncertainty + kernelAllowance)
-      staticUncertainPairs.push_back({{"partId", bodies[i].id}, {"distanceMm", distance}});
+      staticUncertainPairs.push_back({{"partId", environments[e].id}, {"distanceMm", distance}});
   }
   Json minDistance = nullptr;
   bool safe = staticInterferences.empty() && staticUncertainPairs.empty();
@@ -437,27 +550,20 @@ Json motion(const Json& args)
     const auto moved = placed(bodies[movingIndex].local, sample.pose);
     Json collisions = Json::array();
     Json uncertainPairs = Json::array();
+    std::vector<double> distances;
     double closest = std::numeric_limits<double>::infinity();
-    const double boardDistance = exactDistance(moved, board);
-    closest = std::min(closest, boardDistance);
-    const double boardCommon = commonVolume(moved, board);
-    if (boardCommon > volumeTolerance)
-      collisions.push_back(
-        {{"other", "finished_board"}, {"commonVolumeMm3", boardCommon}, {"distanceMm", 0.0}});
-    else if (boardDistance <= uncertainty + kernelAllowance)
-      uncertainPairs.push_back({{"other", "finished_board"}, {"distanceMm", boardDistance}});
-    for (std::size_t i = 0; i < bodies.size(); ++i) {
-      if (i == movingIndex) continue;
-      const auto other = placed(bodies[i].local, bodies[i].nominal);
-      const double distance = exactDistance(moved, other);
+    for (const auto& environment : environments) {
+      const double distance = exactDistance(moved, environment.shape);
+      distances.push_back(distance);
       closest = std::min(closest, distance);
-      const double common = commonVolume(moved, other);
+      const double common = commonVolume(moved, environment.shape);
       if (common > volumeTolerance)
         collisions.push_back(
-          {{"other", bodies[i].id}, {"commonVolumeMm3", common}, {"distanceMm", 0.0}});
+          {{"other", environment.id}, {"commonVolumeMm3", common}, {"distanceMm", 0.0}});
       else if (distance <= uncertainty + kernelAllowance)
-        uncertainPairs.push_back({{"other", bodies[i].id}, {"distanceMm", distance}});
+        uncertainPairs.push_back({{"other", environment.id}, {"distanceMm", distance}});
     }
+    sampleDistances.push_back(std::move(distances));
     const double lowerBound = closest - uncertainty - kernelAllowance;
     if (collisions.size() != 0 || lowerBound <= 0) safe = false;
     minDistance =
@@ -475,20 +581,63 @@ Json motion(const Json& args)
                              {"interferences", collisions},
                              {"uncertainPairs", uncertainPairs}});
   }
+  const Json continuous = request.value("continuous", Json::object());
+  const std::size_t maxDepth = continuous.value("maxDepth", std::size_t{8});
+  const double radius = originRadius(bodies[movingIndex].local);
+  Json continuousIntervals = Json::array();
+  std::size_t proofChecks = 0;
+  bool continuousProven =
+    samples.size() > 1 && staticInterferences.empty() && staticUncertainPairs.empty();
+  for (std::size_t i = 1; i < samples.size(); ++i) {
+    Json obstacleProofs = Json::array();
+    std::string intervalStatus = "proven_clear";
+    double intervalLowerBound = std::numeric_limits<double>::infinity();
+    for (std::size_t e = 0; e < environments.size(); ++e) {
+      const Proof proof =
+        proveInterval(bodies[movingIndex].local, environments[e].shape, samples[i - 1].pose,
+                      samples[i].pose, sampleDistances[i - 1][e], sampleDistances[i][e], radius,
+                      uncertainty + kernelAllowance, volumeTolerance, 0, maxDepth, proofChecks);
+      intervalLowerBound = std::min(intervalLowerBound, proof.lowerBound);
+      if (proof.status == "collision") intervalStatus = "collision";
+      else if (proof.status == "indeterminate" && intervalStatus == "proven_clear")
+        intervalStatus = "indeterminate";
+      obstacleProofs.push_back({{"other", environments[e].id},
+                                {"status", proof.status},
+                                {"clearanceLowerBoundMm", proof.lowerBound},
+                                {"checks", proof.checks},
+                                {"depth", proof.depth},
+                                {"commonVolumeMm3", proof.commonVolume}});
+    }
+    if (intervalStatus != "proven_clear") {
+      continuousProven = false;
+      safe = false;
+    }
+    continuousIntervals.push_back({{"from", samples[i - 1].id},
+                                   {"to", samples[i].id},
+                                   {"status", intervalStatus},
+                                   {"clearanceLowerBoundMm", intervalLowerBound},
+                                   {"obstacles", obstacleProofs}});
+  }
   result["checksPerformed"] = true;
   result["valid"] = safe;
+  result["continuousMotionProven"] = continuousProven;
   result["sampleCount"] = samples.size();
   result["samples"] = sampleReports;
+  result["continuousIntervals"] = continuousIntervals;
+  result["continuousStatus"] = samples.size() > 1
+                                 ? (continuousProven ? "proven_clear" : "collision_or_indeterminate")
+                                 : "no_interval_to_prove";
   result["staticInterferences"] = staticInterferences;
   result["staticUncertainPairs"] = staticUncertainPairs;
   result["minimumDistanceMm"] = minDistance;
   result["uncertaintyMm"] = uncertainty + kernelAllowance;
-  result["inputToleranceMm"] = uncertainty;
+  result["inputToleranceMm"] = inputTolerance;
+  result["toleranceStack"] = toleranceStack;
+  result["toleranceStackWorstCaseMm"] = toleranceStack.at("worstCaseMm");
   result["kernelAllowanceMm"] = kernelAllowance;
-  result["sampling"] = {{"keyframeCount", keyframes.size()},
-                        {"subdivisionsPerSegment", subdivisions},
-                        {"translation", "linear"},
-                        {"rotation", "linear Euler degrees"}};
+  result["sampling"] = {{"keyframeCount", keyframes.size()}, {"subdivisionsPerSegment", subdivisions},
+                        {"adaptiveMaxDepth", maxDepth},      {"adaptiveProofChecks", proofChecks},
+                        {"translation", "linear"},           {"rotation", "linear Euler degrees"}};
   result["boardSolidCount"] = boardSolids;
   result["finishSummary"] = {{"maskOpeningCount", finished.value("maskOpeningCount", 0)},
                              {"silkStrokeCount", finished.value("silkStrokeCount", 0)},
@@ -496,10 +645,10 @@ Json motion(const Json& args)
   result["modelLimits"] =
     Json::array({"Each reported pose uses OCCT B-Rep distance and common-volume operations on finished "
                  "board and supplied part solids.",
-                 "Only explicit keyframes and configured linear interpolation samples were checked; "
-                 "motion between samples is not proven collision-free.",
-                 "The conservative clearance lower bound subtracts the supplied tolerance and OCCT "
-                 "confusion allowance; it does not include unknown manufacturing deviations."});
+                 "Each continuous interval is proven clear only when endpoint exact distances minus a "
+                 "rigid-motion Lipschitz bound and the worst-case tolerance chain stay positive.",
+                 "An interval unresolved at maxDepth fails closed as indeterminate; no claim is made "
+                 "beyond the declared tolerance contributors and B-Rep tolerances."});
   if (safe && action == "step") {
     TopoDS_Compound assembly;
     BRep_Builder().MakeCompound(assembly);

@@ -376,14 +376,16 @@ Json foundry(const Json& args)
   result["sourceDialect"] = "SPICE/BSIM3-4";
   Json diagnostics = result.value("warnings", Json::array());
   static const std::set<std::string> nativeKeys{
-    "vth0",   "u0",      "tox",     "toxe",    "k1",      "k2",   "phi",   "ua",    "ub",      "uc",
-    "vsat",   "at",      "ute",     "tnom",    "eta0",    "rdsw", "lint",  "wint",  "dlc",     "dwc",
-    "pclm",   "pdiblc1", "pdiblc2", "cgso",    "cgdo",    "cgbo", "cbd",   "cbs",   "nfactor", "voff",
-    "kt1",    "kt2",     "lambda",  "nch",     "dvt0",    "dvt1", "dvt2",  "dvt0w", "dvt1w",   "dvt2w",
-    "k3",     "k3b",     "xj",      "js",      "jsw",     "jswg", "jss",   "jssw",  "jsswg",   "jsd",
-    "jsws",   "jswd",    "jswgs",   "jswgd",   "cj",      "cjd",  "cjs",   "cjsw",  "cjswg",   "mj",
-    "mjd",    "mjs",     "mjsw",    "mjswg",   "pb",      "pbsw", "pbswg", "fc",    "xti",     "tt",
-    "igbmod", "aigbacc", "aigbinv", "bigbacc", "bigbinv", "n"};
+    "vth0",  "u0",      "tox",     "toxe",    "k1",      "k2",     "phi",   "ua",     "ub",
+    "uc",    "vsat",    "at",      "ute",     "tnom",    "eta0",   "rdsw",  "lint",   "wint",
+    "dlc",   "dwc",     "pclm",    "pdiblc1", "pdiblc2", "cgso",   "cgdo",  "cgbo",   "cbd",
+    "cbs",   "nfactor", "voff",    "kt1",     "kt2",     "lambda", "nch",   "dvt0",   "dvt1",
+    "dvt2",  "dvt0w",   "dvt1w",   "dvt2w",   "k3",      "k3b",    "xj",    "js",     "jsw",
+    "jswg",  "jss",     "jssw",    "jsswg",   "jsd",     "jsws",   "jswd",  "jswgs",  "jswgd",
+    "cj",    "cjd",     "cjs",     "cjsw",    "cjswg",   "mj",     "mjd",   "mjs",    "mjsw",
+    "mjswg", "pb",      "pbsw",    "pbswg",   "fc",      "xti",    "tt",    "igbmod", "gidlmod",
+    "egidl", "aigbacc", "aigbinv", "bigbacc", "bigbinv", "agidl",  "bgidl", "cgidl",  "agisl",
+    "bgisl", "cgisl",   "egisl",   "n"};
   auto& nativeModel = result["model"];
   auto& nativeParams = nativeModel["parameters"];
   std::string_view cardFields = result.at("normalizedCard").get_ref<const std::string&>();
