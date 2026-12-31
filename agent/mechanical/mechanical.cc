@@ -1,7 +1,7 @@
 #include "mechanical.h"
+#include "detail.h"
 #include "agent.h"
 #include <cstddef>
-#include <numbers>
 #include <system_error>
 #include <utility>
 
@@ -40,12 +40,10 @@
 #include <STEPControl_StepModelType.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
-#include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Trsf.hxx>
-#include <gp_Vec.hxx>
 #endif
 
 namespace scadagent::eda {
@@ -87,16 +85,6 @@ TopoDS_Shape box(double x, double y, double z, double width, double height, doub
   if (width <= 0 || height <= 0 || depth <= 0)
     throw std::invalid_argument("solid dimensions must be positive");
   return BRepPrimAPI_MakeBox(gp_Pnt(x, y, z), width, height, depth).Shape();
-}
-
-TopoDS_Shape rotatedBox(double x, double y, double z, double width, double height, double depth,
-                        double degrees)
-{
-  const auto shape = box(-width / 2, -height / 2, z, width, height, depth);
-  gp_Trsf transform;
-  transform.SetRotation(gp_Ax1(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), degrees * std::numbers::pi / 180.0);
-  transform.SetTranslationPart(gp_Vec(x, y, 0));
-  return BRepBuilderAPI_Transform(shape, transform, true).Shape();
 }
 
 double commonVolume(const TopoDS_Shape& first, const TopoDS_Shape& second)
@@ -223,7 +211,8 @@ Json mechanical(const Json& args)
   if (action != "check") throw std::invalid_argument("mechanical action must be status or check");
   for (const auto& [key, value] : args.items()) {
     (void)value;
-    if (key != "action" && key != "project" && key != "housing" && key != "stepRoundtrip")
+    if (key != "action" && key != "project" && key != "housing" && key != "stepRoundtrip" &&
+        key != "detailed" && key != "mountingHoles")
       throw std::invalid_argument("unsupported mechanical argument: " + key);
   }
   if (!args.contains("project")) throw std::invalid_argument("mechanical needs an EDA project file");
@@ -244,6 +233,15 @@ Json mechanical(const Json& args)
   const double thickness = field(board, "thickness", 1.6);
   if (width <= 0 || height <= 0 || thickness <= 0)
     throw std::invalid_argument("board dimensions must be positive");
+  const bool detailed = args.value("detailed", false);
+  const Json empty = Json::array();
+  const Json& mountingHoles = args.value("mountingHoles", empty);
+  if (!mountingHoles.is_array() || mountingHoles.size() > 256)
+    throw std::invalid_argument("mountingHoles must contain at most 256 entries");
+  for (const auto& hole : mountingHoles)
+    if (!hole.is_object() || !hole.contains("x") || !hole.contains("y") || !hole.contains("diameter") ||
+        number(hole.at("diameter"), "mountingHoles.diameter") <= 0)
+      throw std::invalid_argument("each mounting hole needs numeric x, y, and positive diameter");
   double offsetX = 0, offsetY = 0, offsetZ = 0;
   Json violations = Json::array();
   Json generated;
@@ -258,8 +256,7 @@ Json mechanical(const Json& args)
   TopoDS_Compound assembly;
   const BRep_Builder builder;
   builder.MakeCompound(assembly);
-  const TopoDS_Shape pcb = box(offsetX, offsetY, offsetZ, width, height, thickness);
-  builder.Add(assembly, pcb);
+  const TopoDS_Shape pcbBlock = box(offsetX, offsetY, offsetZ, width, height, thickness);
   TopoDS_Shape housingShell;
   if (args.contains("housing")) {
     const Json& dimensions = generated.at("constraint_preview").at("actual_outer");
@@ -284,8 +281,8 @@ Json mechanical(const Json& args)
     }
   }
   std::vector<PlacedBody> bodies;
+  std::vector<mechanical_detail::Drill> drillList;
   const Json all = footprints(Json::object()).at("footprints");
-  const Json empty = Json::array();
   const Json& placements = board.value("placements", empty);
   if (!placements.is_array() || placements.size() > 512)
     throw std::invalid_argument("board.placements must contain at most 512 items");
@@ -297,21 +294,16 @@ Json mechanical(const Json& args)
     const auto fp =
       std::ranges::find_if(all, [&](const Json& item) { return item.at("id") == footprintId; });
     if (fp == all.end()) throw std::invalid_argument("unknown footprint: " + footprintId);
-    const Json& body = fp->at("body");
-    const double bodyWidth = number(body.at("width"), "footprint body.width");
-    const double bodyHeight = number(body.at("height"), "footprint body.height");
-    const double bodyZ = number(body.at("mountedHeight"), "footprint body.mountedHeight");
     const double angle = field(place, "rotation", 0.0);
     if (angle < -360000 || angle > 360000)
       throw std::invalid_argument("placement rotation is out of range");
     const double x = number(place.at("x"), "placement.x") + offsetX;
     const double y = number(place.at("y"), "placement.y") + offsetY;
-    const double c = std::abs(std::cos(angle * std::numbers::pi / 180));
-    const double s = std::abs(std::sin(angle * std::numbers::pi / 180));
-    const double hx = (bodyWidth * c + bodyHeight * s) / 2;
-    const double hy = (bodyWidth * s + bodyHeight * c) / 2;
-    const TopoDS_Shape component =
-      rotatedBox(x, y, offsetZ + thickness, bodyWidth, bodyHeight, bodyZ, angle);
+    const auto built = mechanical_detail::component(*fp, place, x, y, offsetZ + thickness, detailed);
+    const TopoDS_Shape& component = built.shape;
+    const double hx = built.halfX;
+    const double hy = built.halfY;
+    drillList.insert(drillList.end(), built.drills.begin(), built.drills.end());
     builder.Add(assembly, component);
     bodies.push_back({.name = name,
                       .shape = component,
@@ -320,8 +312,8 @@ Json mechanical(const Json& args)
                       .halfX = hx,
                       .halfY = hy,
                       .bottom = offsetZ + thickness,
-                      .top = offsetZ + thickness + bodyZ});
-    if (intersects(pcb, component))
+                      .top = built.top});
+    if (intersects(pcbBlock, component))
       appendConflict(violations, "component_board_interference", {{"item", name}});
     if (!housingShell.IsNull() && intersects(housingShell, component))
       appendConflict(violations, "component_housing_interference", {{"item", name}});
@@ -331,11 +323,9 @@ Json mechanical(const Json& args)
       if (boundsOverlap(bodies[i], bodies[j]) && intersects(bodies[i].shape, bodies[j].shape))
         appendConflict(violations, "component_interference",
                        {{"first", bodies[i].name}, {"second", bodies[j].name}});
-  if (!housingShell.IsNull() && intersects(housingShell, pcb))
-    appendConflict(violations, "board_housing_interference");
-
   Json drills = Json::array();
   Json holeList = board.value("holes", empty);
+  if (!holeList.is_array()) throw std::invalid_argument("board.holes must be an array");
   if (board.contains("vias")) {
     if (!board.at("vias").is_array() || board.at("vias").size() > 512)
       throw std::invalid_argument("board.vias must contain at most 512 items");
@@ -345,16 +335,43 @@ Json mechanical(const Json& args)
     throw std::invalid_argument("board drill keepouts must contain at most 1024 items");
   for (std::size_t i = 0; i < holeList.size(); ++i) {
     const auto& hole = holeList[i];
-    const double diameter = hole.contains("diameter") ? number(hole.at("diameter"), "hole.diameter")
-                                                      : number(hole.at("drill"), "hole.drill");
+    // On vias diameter is the outer copper land. Only drill removes laminate.
+    const double diameter = hole.contains("drill") ? number(hole.at("drill"), "hole.drill")
+                                                   : number(hole.at("diameter"), "hole.diameter");
     if (diameter <= 0) throw std::invalid_argument("hole drill must be positive");
     const double x = number(hole.at("x"), "hole.x") + offsetX;
     const double y = number(hole.at("y"), "hole.y") + offsetY;
+    drillList.push_back({.x = x,
+                         .y = y,
+                         .diameter = diameter,
+                         .owner = hole.value("id", std::string("drill") + std::to_string(i))});
+  }
+  for (std::size_t i = 0; i < mountingHoles.size(); ++i) {
+    const auto& hole = mountingHoles[i];
+    const double x = number(hole.at("x"), "mountingHoles.x");
+    const double y = number(hole.at("y"), "mountingHoles.y");
+    const double diameter = number(hole.at("diameter"), "mountingHoles.diameter");
+    if (x - diameter / 2 < 0 || y - diameter / 2 < 0 || x + diameter / 2 > width ||
+        y + diameter / 2 > height)
+      appendConflict(violations, "mounting_hole_outside_board",
+                     {{"index", i}, {"x", x}, {"y", y}, {"diameter", diameter}});
+    drillList.push_back({.x = x + offsetX, .y = y + offsetY, .diameter = diameter, .owner = "mounting"});
+  }
+  for (std::size_t i = 0; i < drillList.size(); ++i) {
+    const auto& hole = drillList[i];
+    const double x = hole.x;
+    const double y = hole.y;
+    const double diameter = hole.diameter;
     const auto drill = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, offsetZ - 0.1), gp_Dir(0, 0, 1)),
                                                 diameter / 2, thickness + 0.2)
                          .Shape();
-    drills.push_back({{"index", i}, {"x", x - offsetX}, {"y", y - offsetY}, {"diameter", diameter}});
+    drills.push_back({{"index", i},
+                      {"x", x - offsetX},
+                      {"y", y - offsetY},
+                      {"diameter", diameter},
+                      {"owner", hole.owner}});
     for (const auto& body : bodies) {
+      if (hole.owner.starts_with(body.name + ".pin")) continue;
       const double dx = std::max(std::abs(body.x - x) - body.halfX, 0.0);
       const double dy = std::max(std::abs(body.y - y) - body.halfY, 0.0);
       if (dx * dx + dy * dy <= diameter * diameter / 4 + Precision::Confusion() &&
@@ -362,6 +379,10 @@ Json mechanical(const Json& args)
         appendConflict(violations, "drill_component_interference", {{"hole", i}, {"item", body.name}});
     }
   }
+  const TopoDS_Shape pcb = mechanical_detail::drilledBoard(pcbBlock, drillList, offsetZ, thickness);
+  builder.Add(assembly, pcb);
+  if (!housingShell.IsNull() && intersects(housingShell, pcb))
+    appendConflict(violations, "board_housing_interference");
   const bool solidValid = BRepCheck_Analyzer(assembly, true).IsValid();
   Json result{{"available", true},
               {"backend", "OpenCASCADE BRep boolean"},
@@ -370,7 +391,13 @@ Json mechanical(const Json& args)
               {"violations", violations},
               {"drills", drills},
               {"solid_valid", solidValid},
-              {"components_checked", bodies.size()}};
+              {"components_checked", bodies.size()},
+              {"detailed", detailed},
+              {"geometry_scope",
+               detailed ? "catalog footprint primitives and pad leads" : "footprint body envelopes"},
+              {"geometry_note",
+               "Nominal catalog-derived primitives; component internals and manufacturing tolerances "
+               "are not modeled."}};
   if (args.value("stepRoundtrip", false)) {
     const Json stepped = exportAndRead(assembly);
     result["step"] = stepped.at("text");

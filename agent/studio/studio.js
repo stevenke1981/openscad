@@ -1,6 +1,11 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 const token = location.hash.slice(1);
+const shared = document.body.hasAttribute("data-live");
+let dirty = false;
+document.addEventListener("input", () => {
+  dirty = true;
+});
 const esc = (value) =>
   String(value).replace(
     /[&<>"']/g,
@@ -26,12 +31,15 @@ const directions = {
   Schematic: "Drag a symbol to move it. Click two terminal dots to wire them.",
   PCB: "Select a trace or start on a pad. Click bends, then a pad to finish.",
   Library: "Changes to the library do not modify existing project instances.",
-  Analysis: "DC results use SI units. The optional diode is local to this analysis.",
+  Analysis: "SI units · Simulation edits stay local to this analysis.",
   Mechanical: "Solid envelopes represent clearance volumes. All dimensions are in mm.",
 };
 function note(text, error = false) {
   $("message").textContent = text;
   $("message").className = error ? "bad" : "";
+  const valid = !error && (pending || state)?.valid;
+  $("health").textContent = valid ? "✓  Checks passed · ERC/DRC" : "Review findings";
+  $("health").className = valid ? "" : "bad";
 }
 async function run(fn) {
   if (working) return;
@@ -40,6 +48,7 @@ async function run(fn) {
   try {
     await fn();
   } catch (e) {
+    $("apply").disabled = true;
     note(e.message, true);
   } finally {
     working = false;
@@ -124,8 +133,8 @@ function review(result) {
   $("undo").disabled = !!result || !historyDepth().active;
   $("redo").disabled = !!result || !historyDepth().redo;
   $("save").disabled = !!result;
-  $("open").disabled = !!result;
-  $("new").disabled = !!result;
+  $("open").disabled = shared || !!result;
+  $("new").disabled = shared || !!result;
   const valid = (result || state).valid;
   $("health").textContent = valid ? "✓  Checks passed · ERC/DRC" : "Review findings";
   $("health").className = valid ? "" : "bad";
@@ -140,6 +149,7 @@ async function refresh(next = state) {
   const view = await api("editor", { action: "view", project });
   const pcb = next.design.board ? (await api("routing", { action: "view", project })).board : null;
   state = next;
+  dirty = false;
   layout = view.layout;
   board = pcb;
   pin = null;
@@ -147,7 +157,8 @@ async function refresh(next = state) {
   trace = null;
   drag = null;
   selected = layout.parts.find((p) => p.id === selected?.id) || layout.parts[0];
-  $("project").textContent = project.id + "   /   Rev " + state.revision;
+  $("project").textContent =
+    (shared ? "Live · " : "") + project.id + "   /   Rev " + state.revision;
   review(null);
   await show(tab);
 }
@@ -437,7 +448,8 @@ function drawBoard() {
     return;
   }
   const { width: w, height: h } = board;
-  const traces = state.design.board.traces || [];
+  const renderedBoard = (pending?.design || state.design).board;
+  const traces = renderedBoard.traces || [];
   const draft = pending?.trace;
   const poly = (pts, width, color, attr = "") =>
     `<polyline points="${pts.map(([x, y]) => x + "," + (h - y)).join(" ")}" stroke="${color}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round" fill="none" ${attr}/>`;
@@ -459,14 +471,18 @@ function drawBoard() {
   for (const [i, p] of board.pads.entries()) {
     body += `<g data-pad="${i}"><title>${esc(p.name)} · ${esc(p.net)}</title><circle cx="${p.x}" cy="${h - p.y}" r="${p.diameter / 2}" fill="#ffc777"/><circle cx="${p.x}" cy="${h - p.y}" r="${(p.drill || 0.5) / 2}" fill="#101c20"/></g>`;
   }
-  for (const v of board.vias)
+  for (const v of renderedBoard.vias || [])
     body += `<circle cx="${v.x}" cy="${h - v.y}" r="${v.diameter / 2}" fill="#78bed7"/>`;
   const svg = art(-3, -3, w + 6, h + 6, body);
   const current = trace ||
     traces[0] || { net: board.pads[0]?.net || "", width: 0.5, id: "track_" + state.revision };
   $("tools").insertAdjacentHTML(
     "beforeend",
-    button("start", "Start route") + button("back", "Back one point"),
+    button("start", "Start route") +
+      button("back", "Back one point") +
+      button("shoveTool", "Shove") +
+      button("layerTool", "Layer change") +
+      button("autoTool", "Autoroute"),
   );
   $("properties").innerHTML =
     head("Route inspector") +
@@ -475,9 +491,20 @@ function drawBoard() {
     field("width", "Width (mm)", current.width) +
     field("layer", "Copper layer", current.layer || 1) +
     '<label>Bends<select id="mode"><option value="45">45 degrees</option><option value="orthogonal">Orthogonal</option><option value="direct">Direct</option></select></label><label>XY waypoints (mm)<textarea id="points"></textarea></label>' +
-    button("preview", "Preview route");
+    button("preview", "Preview route") +
+    head("Board stackup") +
+    '<label>Copper layers<select id="stackLayers">' +
+    [1, 2, 4, 6, 8]
+      .map(
+        (n) =>
+          `<option value="${n}" ${Number(board.layers || 1) === n ? "selected" : ""}>${n}</option>`,
+      )
+      .join("") +
+    "</select></label>" +
+    button("stackPreview", "Preview stackup");
   const write = () => {
-    $("points").value = JSON.stringify(points.length ? points : current.points || []);
+    if ($("points"))
+      $("points").value = JSON.stringify(points.length ? points : current.points || []);
   };
   write();
   const preview = async () => {
@@ -499,6 +526,134 @@ function drawBoard() {
     $("mode").value = input.mode;
   };
   on("preview", preview);
+  on("stackPreview", async () => {
+    const changes = [
+      { collection: "board", id: "outline", after: { layers: Number($("stackLayers").value) } },
+    ];
+    const r = await api("eda", {
+      ...revision(),
+      action: "preview",
+      changes,
+    });
+    r.changes = changes;
+    review(r);
+    drawBoard();
+  });
+  on("shoveTool", () => {
+    const active = trace || current;
+    $("properties").innerHTML =
+      head("Shove route") +
+      `<p>Route the selected trace and preview deterministic moves of intersecting unlocked traces.</p>` +
+      field("shoveId", "Trace ID", active.id, "text") +
+      field("shoveNet", "Net", active.net, "text") +
+      field("shoveWidth", "Width (mm)", active.width) +
+      field("shoveLayer", "Copper layer", active.layer || 1) +
+      field("maxPush", "Maximum displacement (mm)", 10) +
+      '<label>XY waypoints (mm)<textarea id="shovePoints"></textarea></label>' +
+      '<label>Locked trace IDs (JSON array)<textarea id="lockedTraces">[]</textarea></label>' +
+      button("shovePreview", "Preview shove", "primary");
+    $("shovePoints").value = JSON.stringify(active.points || []);
+    on("shovePreview", async () => {
+      const input = {
+        ...revision(),
+        action: "preview",
+        id: $("shoveId").value,
+        net: $("shoveNet").value,
+        width: read("shoveWidth"),
+        layer: read("shoveLayer"),
+        points: JSON.parse($("shovePoints").value),
+        locked: JSON.parse($("lockedTraces").value),
+        maxPush: read("maxPush"),
+        mode: "direct",
+      };
+      const r = await api("shove", input);
+      trace = r.trace;
+      review(r);
+      drawBoard();
+    });
+  });
+  on("layerTool", () => {
+    const active = trace || current;
+    const layerCount = board.layers || 1;
+    $("properties").innerHTML =
+      head("Insert via and change layer") +
+      `<p>Click the board to place a through via or choose an interior waypoint. Preview both layers together.${layerCount < 2 ? " Convert the board to at least two copper layers first." : ""}</p>` +
+      field("layerId", "First trace ID", active.id, "text") +
+      field("layerNextId", "Second trace ID", active.id + "_layer", "text") +
+      field("layerViaId", "Via ID", active.id + "_via", "text") +
+      field("layerNet", "Net", active.net, "text") +
+      field("layerWidth", "Trace width (mm)", active.width) +
+      field("viaIndex", "Via waypoint index (zero based)", 1) +
+      field("fromLayer", "First copper layer", active.layer || 1) +
+      field(
+        "toLayer",
+        "Second copper layer",
+        (active.layer || 1) === 1 ? Math.min(2, layerCount) : 1,
+      ) +
+      field("viaDiameter", "Via diameter (mm)", 1.2) +
+      field("viaDrill", "Via drill (mm)", 0.6) +
+      '<label>XY waypoints (mm)<textarea id="layerPoints"></textarea></label>' +
+      button("layerPreview", "Preview layer change", "primary");
+    $("layerPoints").value = JSON.stringify(active.points || []);
+    on("layerPreview", async () => {
+      const r = await api("layerchange", {
+        ...revision(),
+        action: "preview",
+        id: $("layerId").value,
+        nextId: $("layerNextId").value,
+        viaId: $("layerViaId").value,
+        net: $("layerNet").value,
+        width: read("layerWidth"),
+        points: JSON.parse($("layerPoints").value),
+        viaIndex: read("viaIndex"),
+        layer: read("fromLayer"),
+        toLayer: read("toLayer"),
+        diameter: read("viaDiameter"),
+        drill: read("viaDrill"),
+      });
+      trace = r.traces[0];
+      review(r);
+      drawBoard();
+    });
+  });
+  on("autoTool", () => {
+    const active = trace || current;
+    const netPads = board.pads.filter((p) => p.net === active.net);
+    const options = netPads
+      .map((p, i) => `<option value="${i}">${esc(p.name)} · ${fmt(p.x)}, ${fmt(p.y)}</option>`)
+      .join("");
+    $("properties").innerHTML =
+      head("Autoroute") +
+      `<p>A* searches a DRC-safe route between two pads on the selected net.</p>` +
+      field("autoId", "Trace ID", active.id, "text") +
+      field("autoNet", "Net", active.net, "text") +
+      field("autoWidth", "Trace width (mm)", active.width) +
+      field("autoGrid", "Search grid (mm)", 1) +
+      field("autoLayer", "Copper layer", active.layer || 1) +
+      `<label>From pad<select id="autoFrom">${options}</select></label>` +
+      `<label>To pad<select id="autoTo">${options}</select></label>` +
+      button("autoPreview", "Preview autoroute", "primary");
+    if (netPads.length > 1) $("autoTo").selectedIndex = 1;
+    on("autoPreview", async () => {
+      const from = netPads[Number($("autoFrom").value)],
+        to = netPads[Number($("autoTo").value)];
+      if (!from || !to || from === to) throw Error("Choose two different pads on the selected net");
+      const r = await api("autoroute", {
+        ...revision(),
+        action: "preview",
+        id: $("autoId").value,
+        net: $("autoNet").value,
+        width: read("autoWidth"),
+        grid: read("autoGrid"),
+        layer: read("autoLayer"),
+        from: [from.x, from.y],
+        to: [to.x, to.y],
+      });
+      trace = r.trace;
+      review(r);
+      drawBoard();
+    });
+  });
   on("start", () => {
     review(null);
     points = [];
@@ -521,6 +676,24 @@ function drawBoard() {
   svg.onclick = (e) =>
     run(async () => {
       if (pending) throw Error("Apply or discard the route preview first");
+      if ($("layerPoints")) {
+        const route = JSON.parse($("layerPoints").value),
+          index = read("viaIndex");
+        if (!Number.isInteger(index) || index < 1 || index >= route.length)
+          throw Error("Choose a waypoint after the start and before the end");
+        const [x, y] = mapPoint(svg, e);
+        const via = [Math.round(2 * x) / 2, Math.round(2 * (h - y)) / 2];
+        route.splice(index, route.length === 2 ? 0 : 1, via);
+        $("layerPoints").value = JSON.stringify(route);
+        svg.querySelector("[data-draft]")?.remove();
+        svg.insertAdjacentHTML(
+          "beforeend",
+          `<g data-draft="1" pointer-events="none"><circle cx="${via[0]}" cy="${h - via[1]}" r=".58" fill="#78bed7" stroke="#fff" stroke-width=".15"/></g>`,
+        );
+        dirty = true;
+        note("Via at " + via.join(", ") + " mm · Preview layer change to check the route");
+        return;
+      }
       const t = e.target.closest("[data-trace]"),
         pad = e.target.closest("[data-pad]");
       if (t && !points.length) {
@@ -529,6 +702,7 @@ function drawBoard() {
         note("Editing " + trace.id);
         return;
       }
+      if (!$("track")) throw Error("Select a trace to return to the route inspector");
       if (pad) {
         const p = board.pads[pad.dataset.pad];
         if (!points.length) {
@@ -551,6 +725,7 @@ function drawBoard() {
 }
 function panel(title, content) {
   $("canvas").innerHTML = `<div class="panel"><h2>${esc(title)}</h2>${content}</div>`;
+  $("canvas").scrollTop = 0;
 }
 async function catalog(query = "") {
   const data = await api("catalog", { action: "search", library, query });
@@ -638,22 +813,84 @@ async function catalog(query = "") {
 }
 function analysis() {
   $("properties").innerHTML =
-    head("DC analysis") +
-    '<label>Analysis<select id="analysis"><option value="op">Operating point</option><option value="dc">DC sweep</option></select></label>' +
+    head("Circuit analysis") +
+    '<label>Analysis<select id="analysis"><option value="op">Operating point</option><option value="dc">DC sweep</option><option value="tran">Adaptive transient</option></select></label><div id="dcSettings">' +
     field("source", "Sweep source", "V1", "text") +
     field("stop", "Stop", 5) +
     field("step", "Step", 0.1) +
     head("Optional diode to ground") +
     field("node", "Anode net (blank for none)", "", "text") +
     field("isat", "Saturation current (A)", 1e-12) +
+    '</div><div id="timeSettings" hidden><p>Edit the local analysis circuit. This leaves project wiring unchanged.</p>' +
+    field("timeStep", "Output interval (s)", 5e-7) +
+    field("timeSteps", "Samples", 80) +
+    field("relTol", "Relative tolerance", 0.001) +
+    '<label>Components (JSON)<textarea id="timeCircuit" rows="8"></textarea></label></div>' +
     button("solve", "Run analysis", "primary");
+  $("timeCircuit").value = JSON.stringify(state.report.components, null, 2);
+  $("analysis").onchange = () => {
+    const transient = $("analysis").value === "tran";
+    $("dcSettings").hidden = transient;
+    $("timeSettings").hidden = !transient;
+    note(
+      transient
+        ? "Fixed output interval · adaptive internal steps · SI units"
+        : directions.Analysis,
+    );
+  };
   panel(
     "DC operating point",
     "Run the solver on the current project. Add a diode by entering its anode net.",
   );
   on("solve", async () => {
-    panel("DC analysis", "Solving…");
+    panel("Circuit analysis", "Solving…");
     try {
+      if ($("analysis").value === "tran") {
+        const r = await api("transient", {
+          components: JSON.parse($("timeCircuit").value),
+          step: read("timeStep"),
+          steps: read("timeSteps"),
+          reltol: read("relTol"),
+        });
+        const { samples, adaptive, residuals } = r;
+        const signals = Object.keys(samples[0].voltages).filter((n) => n !== "0");
+        panel(
+          "Adaptive transient",
+          `<p>${samples.length} samples · ${adaptive.accepted} steps accepted · ${adaptive.rejected} rejected</p>
+          <label>Voltage<select id="signal">${signals.map((n) => `<option>${esc(n)}</option>`).join("")}</select></label>
+          <div id="graph"></div><label>Sample cursor<input type="range" min="0" max="${samples.length - 1}" value="0" id="cursor"></label>
+          <p id="reading"></p><p>KCL ${fmt(residuals.maxKcl)} A · KVL ${fmt(residuals.maxKvl)} V</p>` +
+            button("export", "Save samples"),
+        );
+        const plot = () => {
+          const key = $("signal").value;
+          const series = samples.map((s) => s.voltages[key]);
+          const low = series.reduce((a, b) => Math.min(a, b)),
+            high = series.reduce((a, b) => Math.max(a, b));
+          const x = (i) => 78 + (460 * i) / Math.max(1, series.length - 1);
+          const y = (v) => (high === low ? 100 : 180 - ((v - low) * 160) / (high - low));
+          const idx = read("cursor");
+          $("graph").innerHTML =
+            `<svg viewBox="0 0 560 214" role="img" aria-label="Voltage vs time"><g style="font-size:10px"><text x="73" y="23" text-anchor="end">${fmt(high)} V</text><text x="73" y="180" text-anchor="end">${fmt(low)} V</text><text x="78" y="200">${fmt(samples[0].time)} s</text><text x="538" y="200" text-anchor="end">${fmt(samples.at(-1).time)} s</text></g><path d="M78 10 V180 H545" stroke="#7891a2" fill="none"/><polyline points="${series.map((v, i) => x(i) + "," + y(v)).join(" ")}" fill="none" stroke="#67e0c3" stroke-width="2"/><circle cx="${x(idx)}" cy="${y(series[idx])}" r="5" fill="#ffc777"/></svg>`;
+          $("reading").textContent =
+            fmt(samples[idx].time) +
+            " s · " +
+            key +
+            " = " +
+            fmt(series[idx]) +
+            " V · range " +
+            fmt(low) +
+            " to " +
+            fmt(high) +
+            " V";
+        };
+        $("signal").onchange = plot;
+        $("cursor").oninput = plot;
+        plot();
+        on("export", () => saveJson("transient", r));
+        note("Transient analysis complete");
+        return;
+      }
       const components = state.report.components.slice(),
         node = $("node").value.trim();
       if (node && !components.some((c) => c.a === node || c.b === node))
@@ -706,13 +943,28 @@ async function mechanical() {
     field("outerX", "Outer width", board.width + 8) +
     field("outerY", "Outer height", board.height + 8) +
     field("outerZ", "Depth", 24) +
+    field("wall", "Wall thickness", 2) +
+    field("base", "Base thickness", 2) +
+    field("lid", "Lid thickness", 2) +
+    '<label class="check"><input type="checkbox" id="detailed" checked> Build detailed footprint primitives</label>' +
+    '<label>Additional mounting holes (JSON)<textarea id="mounts">[]</textarea></label>' +
+    "<p>Detailed geometry models footprint bodies and leads. Add holes as objects with x, y, and diameter in mm.</p>" +
     button("check", "Check fit + STEP", "primary");
   on("check", async () => {
     panel("Mechanical fit", "Checking solid intersections and STEP import…");
     try {
       const r = await api("mechanical", {
         project: state.project,
-        housing: { width: read("outerX"), height: read("outerY"), depth: read("outerZ") },
+        housing: {
+          width: read("outerX"),
+          height: read("outerY"),
+          depth: read("outerZ"),
+          wall: read("wall"),
+          base: read("base"),
+          lid: read("lid"),
+        },
+        detailed: $("detailed").checked,
+        mountingHoles: JSON.parse($("mounts").value),
         stepRoundtrip: true,
       });
       const { step, ...report } = r;
@@ -721,7 +973,7 @@ async function mechanical() {
         head("STEP round trip") +
           `<h2><strong>${r.step_roundtrip.solid_count}</strong> solids · ${fmt(r.step_roundtrip.volume_mm3)} mm³</h2>
          <p>Volume difference ${fmt(r.step_roundtrip.volume_error_mm3)} mm³</p>
-         <p>${r.components_checked} component envelopes · ${r.drills.length} drill keepouts</p>` +
+         <p>${r.components_checked} components · ${r.drills.length} drilled holes · ${r.detailed ? "detailed body and lead solids" : "body envelope solids"}</p>` +
           (r.valid ? "" : `<pre class="bad">${esc(JSON.stringify(r.violations, null, 2))}</pre>`) +
           `<details><summary>Inspection data</summary><pre>${esc(JSON.stringify(report, null, 2))}</pre></details>` +
           (r.valid && step ? button("export", "Save STEP") : ""),
@@ -765,15 +1017,20 @@ $("file").onchange = (e) =>
   });
 on("save", () => saveJson(state.project.id + ".r" + state.revision, state.project));
 on("cancel", async () => {
-  await refresh();
+  await refresh(shared ? await api("live", { action: "read" }) : state);
   note("Preview discarded");
 });
 for (const action of ["apply", "undo", "redo"])
   on(action, async () => {
     const request = { action, ...revision() };
     if (action === "apply") request.changes = pending.changes;
-    await refresh(await api("eda", request));
-    note("Project revision " + state.revision + " · Save project to keep your work");
+    if (shared) delete request.project;
+    await refresh(await api(shared ? "live" : "eda", request));
+    note(
+      "Project revision " +
+        state.revision +
+        (shared ? " · Live project saved" : " · Save project to keep your work"),
+    );
   });
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
@@ -793,6 +1050,37 @@ document.addEventListener("keydown", (e) => {
 });
 run(async () => {
   if (!token) throw Error("Open the complete URL printed by openscad-eda-studio");
+  if (shared) {
+    $("open").hidden = $("new").hidden = true;
+    await refresh(await api("live", { action: "read" }));
+    note("Shared project · Changes sync with Qt and MCP");
+    let polling = false;
+    setInterval(async () => {
+      if (polling || working || drag) return;
+      polling = true;
+      try {
+        const latest = await api("live", { action: "read" });
+        if (working || drag || latest.revision <= state.revision) return;
+        if (pending || dirty || points.length || pin) {
+          $("apply").disabled = true;
+          $("cancel").disabled = false;
+          note(
+            "New revision " + latest.revision + " available · Discard local edits to reload",
+            true,
+          );
+        } else
+          await run(async () => {
+            await refresh(latest);
+            note("Synced revision " + state.revision);
+          });
+      } catch (e) {
+        note(e.message, true);
+      } finally {
+        polling = false;
+      }
+    }, 400);
+    return;
+  }
   await refresh(await api("studio", { action: "demo" }));
   note("Local project · Select a component or edit its properties");
 });

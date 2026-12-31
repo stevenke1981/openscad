@@ -186,6 +186,17 @@ textarea {
     13px/1.5 Consolas,
     monospace;
 }
+.check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink);
+}
+.check input {
+  width: auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
 #points {
   min-height: 48px;
   height: 56px;
@@ -247,6 +258,21 @@ section {
   height: 100%;
   user-select: none;
   touch-action: none;
+}
+#graph text {
+  font-size: 10px;
+}
+#graph svg {
+  display: block;
+  width: 100%;
+  height: clamp(165px, 23vh, 250px);
+}
+.panel:has(#graph) {
+  margin: 14px 20px;
+  padding: 16px 20px;
+}
+.panel:has(#graph) :is(p, h2, label) {
+  margin: 6px 0;
 }
 svg text {
   font:

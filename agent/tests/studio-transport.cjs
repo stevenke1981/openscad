@@ -19,7 +19,19 @@ function call(root, command, input, rc = 0) {
 }
 const cli = fs.mkdtempSync(path.join(out, "cli-")),
   mcp = fs.mkdtempSync(path.join(out, "mcp-"));
-const tools = ["studio", "editor", "routing", "catalog", "nonlinear", "mechanical"];
+const tools = [
+  "live",
+  "shove",
+  "layerchange",
+  "autoroute",
+  "transient",
+  "studio",
+  "editor",
+  "routing",
+  "catalog",
+  "nonlinear",
+  "mechanical",
+];
 const invoke = (cmd, args, rc = 0) => JSON.parse(call(cli, cmd, JSON.stringify(args), rc));
 const help = invoke("help", {});
 for (const name of tools) assert.ok(help.tools.some((t) => t.name === name));
@@ -46,8 +58,44 @@ const project = "divider.json",
     path: project,
     operations: [{ op: "move", collection: "parts", id: "upper", x: 245, y: 60 }],
   };
+const route = {
+  action: "preview",
+  expectedRevision: 0,
+  path: project,
+  id: "t2",
+  net: "mid",
+  layer: 1,
+  width: 0.5,
+};
+const twoLayer = invoke("studio", {}).project;
+twoLayer.origin.board.layers = 2;
+const points = [
+  [22, 15],
+  [24, 20],
+  [27, 15],
+];
 const cases = [
   ["studio", { output: project }],
+  ["live", { action: "read" }],
+  [
+    "transient",
+    JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/transient.json"), "utf8")),
+  ],
+  ["shove", { ...route, points }],
+  ["autoroute", { ...route, from: points[0], to: points[2] }],
+  [
+    "layerchange",
+    {
+      ...route,
+      path: undefined,
+      project: twoLayer,
+      points,
+      viaIndex: 1,
+      toLayer: 2,
+      diameter: 1.2,
+      drill: 0.6,
+    },
+  ],
   ["editor", edit],
   ["editor", { ...edit, action: "apply", output: "next.json" }],
   ["routing", { action: "view", path: project }],
@@ -100,6 +148,8 @@ if (exact)
     {
       path: project,
       stepRoundtrip: true,
+      detailed: true,
+      mountingHoles: [{ x: 3, y: 3, diameter: 2 }],
       housing: { width: 56, height: 44, depth: 24 },
       output: "model.step",
     },

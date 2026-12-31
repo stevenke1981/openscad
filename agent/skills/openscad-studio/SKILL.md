@@ -5,6 +5,8 @@ description: Operate EDA Studio through the OpenSCAD Agent CLI or MCP. Use for i
 
 # Studio project workflow
 
+For shared workspaces, interactive route tools, transistor transients and drilled STEP, follow [openscad-live](../openscad-live/SKILL.md).
+
 1. Run help and doctor. Check electronics.studio, editor, routing, catalog, nonlinear and mechanical individually. Never treat native geometry or an STL as proof of STEP support.
 2. Start with studio demo or open a trusted snapshot with studio open. To edit visually launch openscad-eda-studio in a terminal and open the full private loopback URL. Save the project and component library separately. Keep the URL out of logs.
 3. Read editor view and routing view. Use stable IDs and explicit pin, junction or port endpoints. Changes to schematic coordinates do not rewire nets. Use catalog search and instantiate against the selected library and project revisions. Review footprint and pin mapping. Add missing wires to the proposed batch.

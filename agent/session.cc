@@ -1,3 +1,4 @@
+#include "live/live.h"
 #include "agent.h"
 #include "studio/studio.h"
 #include "eda/project.h"
@@ -141,6 +142,12 @@ Json Session::call(const std::string& name, const Json& args)
             {"examples",
              {"openscad-agent doctor",
               "openscad-eda-studio",
+              "openscad-eda-qt --root DIR",
+              R"(openscad-agent --root DIR live '{"action":"read"}')",
+              "openscad-agent shove --input push.json",
+              "openscad-agent layerchange --input via.json",
+              "openscad-agent autoroute --input auto.json",
+              "openscad-agent transient --input mos.json",
               "openscad-agent studio --output divider.json",
               R"(openscad-agent editor '{"action":"view","path":"divider.json"}')",
               R"(openscad-agent routing '{"action":"view","path":"divider.json"}')",
@@ -216,7 +223,22 @@ Json Session::call(const std::string& name, const Json& args)
     }
     const auto modelCount = models(Json::object()).at("models").size();
     const auto packageCount = footprints(Json::object()).at("footprints").size();
-    const auto modules = diagnoseElectronics();
+    auto modules = diagnoseElectronics();
+    try {
+      const Staging scratch(root);
+      const auto demo = live::execute(scratch.dir, {{"action", "read"}});
+      if (live::snapshot(scratch.dir) != demo.at("project"))
+        throw std::runtime_error("Live roundtrip mismatch");
+      modules["live"] = {{"ok", true}, {"resource", "openscad://live"}};
+    } catch (const std::exception& e) {
+      modules["live"] = {{"ok", false}, {"error", e.what()}};
+      modules["ok"] = false;
+    }
+#ifdef SCADAGENT_QT_BUILT
+    modules["qt"] = {{"built", true}, {"probe", "openscad-eda-qt --root DIR --screenshot preview.png"}};
+#else
+    modules["qt"] = {{"built", false}, {"option", "OPENSCAD_AGENT_QT"}};
+#endif
     return {{"ok", passed && (!requireDrawing || projection.at("ok").get<bool>()) && modelCount &&
                      packageCount && modules.at("ok").get<bool>() &&
                      (!args.value("requireSpice", false) || sp.at("ok").get<bool>())},
@@ -297,7 +319,9 @@ Json Session::call(const std::string& name, const Json& args)
     if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
     return result;
   }
-  if (name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
+  if (name == "live") return live::execute(root, args);
+  if (name == "transient" || name == "shove" || name == "layerchange" || name == "autoroute" ||
+      name == "eda" || name == "studio" || name == "editor" || name == "routing" || name == "catalog" ||
       name == "mechanical" || name == "nonlinear") {
     auto request = args;
     request.erase("output");
@@ -328,7 +352,7 @@ Json Session::call(const std::string& name, const Json& args)
           throw std::invalid_argument("Require clean mechanical fit and stepRoundtrip for STEP output");
         return document(std::move(result), "step", ".step");
       }
-      if (name == "nonlinear") {
+      if (name == "nonlinear" || name == "transient") {
         result["output"] = save(".json", result.dump() + "\n");
         return result;
       }

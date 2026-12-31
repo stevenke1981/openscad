@@ -58,6 +58,51 @@ Json diagnoseElectronics()
              .at("pads")
              .size() == 6;
   });
+  const auto routeRequest = []() {
+    return Json{{"project", studio::demo().at("project")},
+                {"action", "preview"},
+                {"expectedRevision", 0},
+                {"net", "mid"},
+                {"id", "t2"},
+                {"width", 0.5},
+                {"layer", 1}};
+  };
+  check("shove", [&] {
+    auto request = routeRequest();
+    request["points"] = {{22, 15}, {24, 20}, {27, 15}};
+    return probe("shove", request).at("valid") == true;
+  });
+  check("autoroute", [&] {
+    auto request = routeRequest();
+    request["from"] = {22, 15};
+    request["to"] = {27, 15};
+    return probe("autoroute", request).at("valid") == true;
+  });
+  check("layerchange", [&] {
+    auto request = routeRequest();
+    request["project"]["origin"]["board"]["layers"] = 2;
+    request.update(Json{{"points", {{22, 15}, {24, 20}, {27, 15}}},
+                        {"viaIndex", 1},
+                        {"diameter", 1.2},
+                        {"drill", 0.6},
+                        {"toLayer", 2}});
+    return probe("layerchange", request).at("valid") == true;
+  });
+  check("transient", [&] {
+    auto test = circuit;
+    test["step"] = 1e-6;
+    test["steps"] = 2;
+    test["components"].push_back(
+      {{"name", "V2"}, {"type", "V"}, {"a", "gate"}, {"b", "0"}, {"value", 2.0}});
+    test["components"].push_back({{"name", "M1"},
+                                  {"type", "M"},
+                                  {"model", "NMOS"},
+                                  {"d", "in"},
+                                  {"g", "gate"},
+                                  {"s", "0"},
+                                  {"bulk", "0"}});
+    return probe("transient", test).at("samples").size() == 2;
+  });
   check("catalog", [&] { return !probe("catalog", {{"action", "list"}}).at("components").empty(); });
   check("nonlinear", [&] {
     auto diode = circuit;
@@ -69,7 +114,11 @@ Json diagnoseElectronics()
   report["mechanical"] = probe("mechanical", {{"action", "status"}});
   if (report.at("mechanical").value("available", false)) {
     check("mechanicalFit", [&] {
-      return probe("mechanical", {{"project", studio::demo().at("project")}}).at("valid") == true;
+      return probe("mechanical",
+                   {{"project", studio::demo().at("project")},
+                    {"detailed", true},
+                    {"mountingHoles", Json::array({Json{{"x", 3}, {"y", 3}, {"diameter", 2}}})}})
+               .at("valid") == true;
     });
   }
   check("vendors", [&] {

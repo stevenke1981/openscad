@@ -1,3 +1,7 @@
+#include "autoroute/autoroute.h"
+#include "shove/shove.h"
+#include "layerchange/layerchange.h"
+#include "transient/transient.h"
 #include "studio/studio.h"
 #include "agent.h"
 #include "studio_assets.h"
@@ -37,6 +41,10 @@ Json dispatch(const Json& request)
       return eda::execute({{"action", "inspect"}, {"project", args.at("project")}});
     throw std::invalid_argument("Choose demo or open with inline project");
   }
+  if (name == "transient") return eda::transient(args);
+  if (name == "layerchange") return eda::layerchange(args);
+  if (name == "shove") return eda::shove(args);
+  if (name == "autoroute") return eda::autoroute(args);
   if (name == "editor") return eda::editor(args);
   if (name == "routing") return eda::routing(args);
   if (name == "catalog") return eda::catalog(args);

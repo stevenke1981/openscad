@@ -32,6 +32,7 @@ public:
   Json tools() const;
   Json call(const std::string& name, const Json& args);
   Json state() const;
+  const fs::path& workspace() const { return root; }
 
 private:
   fs::path root;

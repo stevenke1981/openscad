@@ -169,6 +169,63 @@ Json Session::tools() const
   const Json sweep = props.at("sweep");
   const Json revision{{"type", "integer"}, {"minimum", 0}};
   const Json editAction{{"type", "string"}, {"enum", {"view", "preview", "apply"}}};
+  add("live",
+      "Share one revisioned project with openscad-eda-qt in --root. Read initializes a missing demo. "
+      "Subscribe to openscad://live for committed changes.",
+      object({{"action",
+               {{"type", "string"}, {"enum", {"read", "init", "preview", "apply", "undo", "redo"}}}},
+              {"expectedRevision", revision},
+              {"project", record},
+              {"changes", list(record)}},
+             {"action"}));
+  const Json routeBase{{"action", {{"type", "string"}, {"enum", {"preview", "apply"}}}},
+                       {"project", record},
+                       {"path", text},
+                       {"expectedRevision", revision},
+                       {"id", text},
+                       {"net", text},
+                       {"width", number},
+                       {"layer", layer},
+                       {"output", text}};
+  auto push = routeBase;
+  push.update(Json{{"points", list(point)},
+                   {"locked", list(text)},
+                   {"maxPush", number},
+                   {"mode", text},
+                   {"grid", number}});
+  add("shove",
+      "Preview/apply a route while moving unlocked traces within maxPush mm. Check valid before "
+      "applying changes.",
+      object(push, {"action", "expectedRevision", "id", "net", "width", "points"}));
+  auto layerEdit = routeBase;
+  layerEdit.update(Json{{"points", list(point)},
+                        {"viaIndex", revision},
+                        {"toLayer", layer},
+                        {"diameter", number},
+                        {"drill", number},
+                        {"viaId", text},
+                        {"nextId", text}});
+  add("layerchange",
+      "Split a trace at an interior zero-based viaIndex. Layers start at 1. All distances in mm.",
+      object(layerEdit, {"action", "expectedRevision", "id", "net", "width", "points", "layer",
+                         "toLayer", "viaIndex", "diameter", "drill"}));
+  auto autoRoute = routeBase;
+  autoRoute.update(Json{{"from", point}, {"to", point}, {"grid", number}});
+  add("autoroute", "Route one net on one copper layer using bounded A* from/to XY coordinates in mm.",
+      object(autoRoute, {"action", "expectedRevision", "id", "net", "from", "to"}));
+  add("transient",
+      "Adaptive nonlinear R C V I D M Q transient in SI units. Set output step and steps. Returns "
+      "samples and accepted/rejected internal steps.",
+      object({{"components", list(record)},
+              {"step", number},
+              {"steps", revision},
+              {"uic", {{"type", "boolean"}}},
+              {"reltol", number},
+              {"abstol", number},
+              {"vntol", number},
+              {"maxSubsteps", revision},
+              {"output", text}},
+             {"components", "step", "steps"}));
   add("studio",
       "Open a project or create the built-in divider. Start openscad-eda-studio locally for interactive "
       "editing.",
@@ -223,12 +280,16 @@ Json Session::tools() const
               {"model", text},
               {"output", text}}));
   add("mechanical",
-      "Check OCCT23 availability with status or pass a project with optional housing. Request "
+      "Check OCCT23 availability with status or pass a project with optional housing, detailed catalog "
+      "solids and mountingHoles (mm). Request "
       "stepRoundtrip to verify STEP before new .step output.",
       object({{"action", {{"type", "string"}, {"enum", {"status", "check"}}}},
               {"project", record},
               {"path", text},
               {"housing", record},
+              {"detailed", {{"type", "boolean"}}},
+              {"mountingHoles", list(object({{"x", number}, {"y", number}, {"diameter", number}},
+                                            {"x", "y", "diameter"}))},
               {"stepRoundtrip", {{"type", "boolean"}}},
               {"output", text}}));
   add("nonlinear",

@@ -61,13 +61,13 @@ std::string utf8(const fs::path::value_type *arg)
 
 int run(int argc, fs::path::value_type **argv)
 {
+  std::cin.tie(nullptr);
   fs::path root = fs::current_path();
+  fs::path renderer, ngspice;
 #ifdef _WIN32
-  fs::path renderer = program("OPENSCAD_BIN", "openscad.exe");
-  fs::path ngspice = program("NGSPICE_BIN", "ngspice_con.exe");
+  constexpr auto renderName = "openscad.exe", spiceName = "ngspice_con.exe";
 #else
-  fs::path renderer = program("OPENSCAD_BIN", "openscad");
-  fs::path ngspice = program("NGSPICE_BIN", "ngspice");
+  constexpr auto renderName = "openscad", spiceName = "ngspice";
 #endif
   std::string command;
   std::string output;
@@ -103,6 +103,15 @@ int run(int argc, fs::path::value_type **argv)
     } else throw std::invalid_argument("Unexpected argument. Run openscad-agent help");
   }
   if (command.empty()) command = "help";
+  // Avoid probing every directory on PATH for local, in-memory operations.
+  const bool full = command == "doctor" || command == "mcp";
+  if (renderer.empty() &&
+      (full || command == "render" || command == "drawing" ||
+       (command == "eda" && (output.ends_with(".glb") ||
+                             (args.contains("output") && args.at("output").is_string() &&
+                              args.at("output").get_ref<const std::string&>().ends_with(".glb"))))))
+    renderer = program("OPENSCAD_BIN", renderName);
+  if (ngspice.empty() && (full || command == "spice")) ngspice = program("NGSPICE_BIN", spiceName);
   Session session(root, renderer, ngspice);
   if (command == "mcp") {
     if (supplied || !output.empty()) throw std::invalid_argument("mcp requires exclusive use of stdio");
@@ -117,7 +126,8 @@ int run(int argc, fs::path::value_type **argv)
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
   if ((command == "eda" || command == "routing" || command == "editor" || command == "mechanical" ||
-       command == "studio") &&
+       command == "studio" || command == "live" || command == "shove" || command == "layerchange" ||
+       command == "autoroute") &&
       !result.value("valid", true))
     return 3;
   if ((command == "pcb" || command == "drc" || command == "erc") && !result.at("valid").get<bool>())

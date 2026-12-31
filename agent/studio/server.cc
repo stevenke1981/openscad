@@ -1,3 +1,5 @@
+#include <filesystem>
+#include "live/live.h"
 #include "studio.h"
 #include "agent.h"
 
@@ -387,7 +389,7 @@ bool constant_time_equal(std::string_view left, std::string_view right)
 }
 
 void serve_client(Socket socket, const std::string& host, const std::string& origin,
-                  const std::string& token)
+                  const std::string& token, const fs::path& root)
 {
   try {
     Request request = read_request(socket);
@@ -404,7 +406,8 @@ void serve_client(Socket socket, const std::string& host, const std::string& ori
       if (origin_header != request.headers.end() && origin_header->second != origin) {
         throw HttpError(401, "Origin does not match this local server");
       }
-      const std::string html = page();
+      auto html = page();
+      if (!root.empty()) html.replace(html.find("<body>"), 6, "<body data-live>");
       send_response(socket, 200, "text/html; charset=utf-8", html);
       return;
     }
@@ -443,7 +446,9 @@ void serve_client(Socket socket, const std::string& host, const std::string& ori
         !parsed.at("arguments").is_object()) {
       throw HttpError(400, "JSON body must contain exactly string tool and object arguments");
     }
-    const Json result = dispatch(parsed);
+    const Json result = !root.empty() && parsed.at("tool") == "live"
+                          ? live::execute(root, parsed.at("arguments"))
+                          : dispatch(parsed);
     const std::string body = result.dump();
     send_response(socket, 200, "application/json; charset=utf-8", body);
   } catch (const HttpError& error) {
@@ -476,7 +481,7 @@ void serve_client(Socket socket, const std::string& host, const std::string& ori
 }  // namespace
 }  // namespace scadagent::studio
 
-int main()
+int main(int argc, char *const *argv)
 {
 #ifdef _WIN32
   WSADATA winsock{};
@@ -487,6 +492,12 @@ int main()
 #endif
   try {
     using namespace scadagent::studio;
+    std::filesystem::path root;
+    if (argc != 1) {
+      if (argc != 3 || std::string_view(argv[1]) != "--root" || !std::filesystem::is_directory(argv[2]))
+        throw std::invalid_argument("Usage: openscad-eda-studio [--root EXISTING_DIRECTORY]");
+      root = std::filesystem::canonical(argv[2]);
+    }
     const Socket server = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (server == invalid_socket) throw std::runtime_error("failed to create localhost socket");
     const struct SocketGuard {
@@ -537,7 +548,7 @@ int main()
           if (socket != invalid_socket) close_socket(socket);
         }
       } client_guard{client};
-      serve_client(client, host, origin, token);
+      serve_client(client, host, origin, token, root);
     }
   } catch (const std::exception& error) {
     std::cerr << "openscad-eda-studio: " << error.what() << '\n';
