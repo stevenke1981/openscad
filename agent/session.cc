@@ -1,5 +1,9 @@
 #include "agent.h"
+#include "eda/project.h"
+#include "eda/mna.h"
+#include "eda/samples.h"
 #include "drawing/drawing.h"
+#include "drawing/glb.h"
 #include "vendor/vendor.h"
 #include "rules/rules.h"
 #include "schematic/schematic.h"
@@ -8,7 +12,6 @@
 #include "footprints/footprints.h"
 #include "spice/spice.h"
 #include "models/models.h"
-#include <string_view>
 #include <cstddef>
 #include <cstdio>
 #include <exception>
@@ -27,27 +30,6 @@
 namespace scadagent {
 namespace {
 constexpr std::size_t maxSource = 1024uz * 1024;
-
-std::string bomCsv(const Json& parts)
-{
-  std::string csv = "Reference,Footprint,Value\r\n";
-  for (const auto& part : parts) {
-    for (const auto *key : {"name", "footprint", "value"}) {
-      const auto& text = part.at(key).get_ref<const std::string&>();
-      csv += '"';
-      const auto start = text.find_first_not_of(" \t\r\n");
-      if (start != std::string::npos && std::string_view("+-=@").contains(text[start])) csv += '\'';
-      for (const auto ch : text) {
-        if (ch == '"') csv += '"';
-        csv += ch;
-      }
-      csv += "\",";
-    }
-    csv.back() = '\r';
-    csv += '\n';
-  }
-  return csv;
-}
 
 std::string filename(const Json& value, const std::string& extension)
 {
@@ -70,13 +52,13 @@ std::string filename(const Json& value, const std::string& extension)
 std::string readSource(const fs::path& path)
 {
   if (!fs::is_regular_file(fs::symlink_status(path)) || fs::hard_link_count(path) != 1)
-    throw std::invalid_argument("Expected an existing, unlinked regular SCAD file");
+    throw std::invalid_argument("Expected an existing, unlinked regular input file");
   const auto size = fs::file_size(path);
-  if (size > maxSource) throw std::invalid_argument("SCAD source exceeds 1 MiB");
+  if (size > maxSource) throw std::invalid_argument("Input file exceeds 1 MiB");
   std::ifstream input(path, std::ios::binary);
   std::string text(size, '\0');
   if (!input.read(text.data(), static_cast<std::streamsize>(size)) || input.peek() != EOF)
-    throw std::runtime_error("Failed to read complete SCAD file");
+    throw std::runtime_error("Failed to read complete input file");
   return text;
 }
 
@@ -163,6 +145,8 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-agent erc --input assembly.json", "openscad-agent drc --input multilayer.json",
               "openscad-agent schematic --input assembly.json --output divider.svg",
               "openscad-agent waveform --input ac.json --output bode.html",
+              "openscad-agent eda --input eda-create.json --output divider.eda.json",
+              "openscad-agent mna --input ac.json",
               R"(openscad-agent drawing '{"path":"motor.scad","output":"motor.svg"}')"}},
             {"limits",
              "Trusted single-writer workspace. One top layer or 2/4/6/8 copper layers. simulate uses "
@@ -268,6 +252,98 @@ Json Session::call(const std::string& name, const Json& args)
     }
     return result;
   };
+  const auto publishFabrication = [&](const Json& files) -> Json {
+    const auto base = filename(args.at("output"), "");
+    std::vector<std::string> names;
+    const Staging stage(root);
+    const auto publish = [&](const std::string& suffix, const Json& bytes) {
+      names.push_back(base + suffix);
+      stage.write(names.back(), bytes.get_ref<const std::string&>());
+    };
+    if (files.contains("copperLayers")) {
+      const auto& layers = files.at("copperLayers");
+      for (std::size_t i = 0; i < layers.size(); ++i) {
+        const std::string suffix =
+          i == 0 ? ".gtl" : (i + 1 == layers.size() ? ".gbl" : ".g" + std::to_string(i + 1));
+        publish(suffix, layers.at(i));
+      }
+    } else publish(".gtl", files.at("copper"));
+    publish(".gko", files.at("outline"));
+    publish(".drl", files.at("drill"));
+    if (files.contains("bom")) publish(".bom.csv", files.at("bom"));
+    if (files.contains("pnp")) publish(".pnp.csv", files.at("pnp"));
+    stage.publish(names);
+    changed(names.front());
+    return {{"files", names}};
+  };
+  if (name == "mna" || name == "samples") {
+    auto input = args;
+    input.erase("output");
+    if (name == "samples") return document(eda::samples(input), "csv", ".csv");
+    auto result = eda::mna(input);
+    if (args.contains("output")) result["output"] = save(".json", result.dump() + "\n");
+    return result;
+  }
+  if (name == "eda") {
+    auto request = args;
+    request.erase("output");
+    if (request.contains("path")) {
+      if (request.contains("project")) throw std::invalid_argument("Choose path or inline project");
+      const auto bytes = readSource(root / filename(request.at("path"), ".json"));
+      request.erase("path");
+      request["project"] = Json::parse(bytes, [](int depth, Json::parse_event_t, Json&) {
+        if (depth > 64) throw std::invalid_argument("Project nesting exceeds 64 levels");
+        return true;
+      });
+    }
+    if (request.contains("casePath")) {
+      request["caseSource"] = readSource(root / filename(request.at("casePath"), ".scad"));
+      request.erase("casePath");
+    }
+    auto result = eda::execute(request);
+    if (!args.contains("output")) return result;
+    const auto& action = request.at("action");
+    if (action == "preview" || action == "inspect" || action == "fit" || action == "verify")
+      throw std::invalid_argument("Read-only EDA action cannot publish");
+    if (action == "create" || action == "apply" || action == "undo" || action == "redo") {
+      result["output"] = save(".json", result.at("project").dump() + "\n");
+      result.erase("project");
+      return result;
+    }
+    if (!result.value("valid", true)) throw std::invalid_argument("Resolve EDA conflicts before export");
+    const auto out = args.at("output").get<std::string>();
+    if (action == "manufacture" && !out.ends_with(".json")) {
+      auto saved = publishFabrication(result.at("artifacts"));
+      saved["checks"] = result.at("checks");
+      saved["valid"] = true;
+      return saved;
+    }
+    if ((action == "pcb" || action == "case") && out.ends_with(".glb")) {
+      if (!ready) throw std::runtime_error("Configure OpenSCAD for GLB preview");
+      (void)filename(args.at("output"), ".glb");
+      const Staging stage(root);
+      stage.write("assembly.scad", result.at("scad").get_ref<const std::string&>());
+      const auto rendered = render(executable, stage.dir / "assembly.scad", stage.dir / "preview.stl");
+      const auto top =
+        action == "pcb" && result.contains("expanded") && !result.at("expanded").contains("layers")
+          ? result.at("expanded").value("thickness", 1.6)
+          : 0.0;
+      const auto path = save(".glb", draft::glb(stage.dir / "preview.stl", top));
+      return {{"output", path},
+              {"units", "m"},
+              {"origin", "bounding-box center"},
+              {"previewOnly", true},
+              {"diagnostics", rendered.at("diagnostics")}};
+    }
+    if (action == "pcb" || action == "case") return document(std::move(result), "scad", ".scad");
+    if (action == "schematic") return document(std::move(result), "svg", ".svg");
+    if (action == "netlist") return document(std::move(result), "netlist", ".cir");
+    if (action == "waveform") return document(std::move(result), "html", ".html");
+    if (action == "csv" || action == "pnp" || action == "bom")
+      return document(std::move(result), "csv", ".csv");
+    result["output"] = save(".json", result.dump() + "\n");
+    return result;
+  }
   if (name == "schematic") {
     auto result = schematic(args);
     result["erc"] = erc(args);
@@ -294,7 +370,7 @@ Json Session::call(const std::string& name, const Json& args)
     const auto assembly = place(args);
     if (assembly.at("bom").empty()) throw std::invalid_argument("BOM requires placements");
     Json result{{"bom", assembly.at("bom")}, {"violations", assembly.at("violations")}};
-    if (args.contains("output")) result["output"] = save(".csv", bomCsv(result.at("bom")));
+    if (args.contains("output")) result["output"] = save(".csv", eda::bomCsv(result.at("bom")));
     return result;
   }
   const bool hasBoard = args.contains("width") || args.contains("height") || args.contains("pads") ||
@@ -336,26 +412,7 @@ Json Session::call(const std::string& name, const Json& args)
     if (name == "fabricate") {
       Json files = fabricate(args);
       if (!args.contains("output")) return files;
-      const auto base = filename(args.at("output"), "");
-      std::vector<std::string> names;
-      const Staging stage(root);
-      const auto publish = [&](const std::string& suffix, const Json& bytes) {
-        names.push_back(base + suffix);
-        stage.write(names.back(), bytes.get_ref<const std::string&>());
-      };
-      if (files.contains("copperLayers")) {
-        const auto& layers = files.at("copperLayers");
-        for (std::size_t i = 0; i < layers.size(); ++i) {
-          const std::string suffix =
-            i == 0 ? ".gtl" : (i + 1 == layers.size() ? ".gbl" : ".g" + std::to_string(i + 1));
-          publish(suffix, layers.at(i));
-        }
-      } else publish(".gtl", files.at("copper"));
-      publish(".gko", files.at("outline"));
-      publish(".drl", files.at("drill"));
-      stage.publish(names);
-      changed(names.front());
-      return {{"files", names}};
+      return publishFabrication(files);
     }
     Json board = pcb(args);
     if (!board.at("valid").get<bool>() && (name != "pcb" || args.contains("output")))

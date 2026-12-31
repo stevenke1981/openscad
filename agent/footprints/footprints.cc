@@ -228,10 +228,25 @@ std::vector<Pin> bodyCorners(double x, double y, const Footprint& item, int angl
   return result;
 }
 
+double mountingGap(const Footprint& f)
+{
+  return f.body == Body::chip ? 0 : f.body_z - 0.4;
+}
+
+// Envelope above the laminate, including the markings and terminals in emitBody.
+double mountedHeight(const Footprint& f)
+{
+  const double center = mountingGap(f) + f.body_z / 2;
+  if (f.body == Body::axial || f.body == Body::diode) return center + (f.body_height + 0.04) / 2;
+  if (f.body == Body::chip) return center + std::max(f.body_z, 0.72) / 2;
+  const double marking = (f.body == Body::dip || f.body == Body::transistor) ? 0.04 : 0.0;
+  return center + f.body_z / 2 + marking;
+}
+
 void emitBody(std::ostringstream& scad, const Placement& p, double thickness)
 {
   const auto& f = *p.definition;
-  const double body_bottom = thickness + (f.body == Body::chip ? 0 : f.body_z - 0.4);
+  const double body_bottom = thickness + mountingGap(f);
   const double center_z = body_bottom + f.body_z / 2;
   scad << "translate([" << format(p.x) << "," << format(p.y) << ",0]) rotate([0,0," << p.rotation
        << "]) {\n";
@@ -320,6 +335,7 @@ Json footprints(const Json& args)
                        {{"width", item.body_width},
                         {"height", item.body_height},
                         {"z", item.body_z},
+                        {"mountedHeight", mountedHeight(item)},
                         {"color", item.color}}}});
   }
   if (filtered && result.empty()) throw std::invalid_argument("unknown footprint: " + id);

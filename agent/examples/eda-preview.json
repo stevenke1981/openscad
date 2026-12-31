@@ -1,0 +1,18 @@
+{
+  "action": "preview",
+  "path": "divider.eda.json",
+  "expectedRevision": 0,
+  "changes": [
+    {
+      "collection": "parts",
+      "id": "lower",
+      "after": {
+        "id": "lower",
+        "sheet": "main",
+        "name": "R2",
+        "type": "R",
+        "value": 2000
+      }
+    }
+  ]
+}

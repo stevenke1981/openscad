@@ -1,0 +1,82 @@
+{
+  "action": "create",
+  "id": "divider",
+  "design": {
+    "sheets": [
+      {
+        "id": "main"
+      }
+    ],
+    "parts": [
+      { "id": "source", "sheet": "main", "name": "V1", "type": "V", "value": 5 },
+      { "id": "upper", "sheet": "main", "name": "R1", "type": "R", "value": 1000 },
+      { "id": "lower", "sheet": "main", "name": "R2", "type": "R", "value": 1000 }
+    ],
+    "junctions": [
+      { "id": "input", "sheet": "main", "name": "vin" },
+      { "id": "tap", "sheet": "main", "name": "mid" },
+      { "id": "gnd", "sheet": "main", "name": "0" }
+    ],
+    "wires": [
+      { "id": "w1", "sheet": "main", "from": "pin:source.1", "to": "junction:input" },
+      { "id": "w2", "sheet": "main", "from": "pin:source.2", "to": "junction:gnd" },
+      { "id": "w3", "sheet": "main", "from": "pin:upper.1", "to": "junction:input" },
+      { "id": "w4", "sheet": "main", "from": "pin:upper.2", "to": "junction:tap" },
+      { "id": "w5", "sheet": "main", "from": "pin:lower.1", "to": "junction:tap" },
+      { "id": "w6", "sheet": "main", "from": "pin:lower.2", "to": "junction:gnd" }
+    ],
+    "board": {
+      "width": 48,
+      "height": 36,
+      "thickness": 1.6,
+      "clearance": 0.4,
+      "placements": [
+        { "id": "p0", "part": "source", "footprint": "HEADER_2", "x": 5, "y": 15, "rotation": 0 },
+        { "id": "p1", "part": "upper", "footprint": "AXIAL_10", "x": 17, "y": 15, "rotation": 0 },
+        { "id": "p2", "part": "lower", "footprint": "AXIAL_10", "x": 32, "y": 15, "rotation": 0 }
+      ],
+      "traces": [
+        {
+          "id": "t1",
+          "net": "vin",
+          "width": 0.6,
+          "points": [
+            [3.73, 15],
+            [3.73, 10],
+            [12, 10],
+            [12, 15]
+          ]
+        },
+        {
+          "id": "t2",
+          "net": "mid",
+          "width": 0.6,
+          "points": [
+            [22, 15],
+            [27, 15]
+          ]
+        },
+        {
+          "id": "t3",
+          "net": "0",
+          "width": 0.6,
+          "points": [
+            [37, 15],
+            [37, 29],
+            [6.27, 29],
+            [6.27, 15]
+          ]
+        }
+      ]
+    },
+    "netClasses": [
+      {
+        "id": "signal",
+        "nets": [
+          "mid"
+        ],
+        "minWidth": 0.3
+      }
+    ]
+  }
+}

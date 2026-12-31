@@ -158,6 +158,83 @@ Json Session::tools() const
                            {"stop", number},
                            {"step", number}},
                           {"type", "start", "stop"});
+  const Json record{{"type", "object"}};
+  auto parts = props.at("components");
+  auto& part = parts.at("items");
+  part["properties"]["type"]["enum"] = {"R", "L", "C", "V", "I"};
+  part["required"] = {"name", "type", "a", "b", "value"};
+  for (const auto *key :
+       {"model", "modelCard", "pinMap", "c", "d", "e", "g", "s", "bulk", "plus", "minus", "out"})
+    part["properties"].erase(key);
+  const Json sweep = props.at("sweep");
+  add("mna",
+      "Solve a linear RLCVI circuit in SI units offline. Default operating point, sweep for DC/AC, step "
+      "and steps for transient. Optional new JSON output.",
+      object({{"components", parts},
+              {"step", number},
+              {"steps", props.at("steps")},
+              {"sweep", sweep},
+              {"uic", {{"type", "boolean"}}},
+              {"output", text}},
+             {"components"}));
+  add("samples",
+      "Read an MNA result with units, optional cursor on the analysis axis and optional new CSV output.",
+      object({{"result", record},
+              {"cursor", number},
+              {"title", text},
+              {"signals", list(text)},
+              {"output", text}},
+             {"result"}));
+  const Json action{
+    {"type", "string"},
+    {"enum",
+     {"create", "inspect", "preview", "apply", "undo", "redo", "solve", "netlist", "schematic",
+      "waveform", "csv", "pcb", "case", "fit", "bom", "pnp", "manufacture", "verify"}}};
+  const auto change =
+    object({{"collection",
+             {{"type", "string"},
+              {"enum",
+               {"parts", "sheets", "wires", "junctions", "placements", "traces", "vias", "planes",
+                "netClasses", "references", "board"}}}},
+            {"id", text},
+            {"after",
+             {{"description",
+               "Full object including same id, null for delete, or board parameters with id outline"},
+              {"type", {"object", "null"}}}}},
+           {"collection", "id", "after"});
+  const auto design = object({{"sheets", list(record)},
+                              {"parts", list(record)},
+                              {"wires", list(record)},
+                              {"junctions", list(record)},
+                              {"board", record},
+                              {"netClasses", list(record)}},
+                             {"sheets", "parts", "wires", "junctions"});
+  add("eda",
+      "Versioned EDA project in mm and SI. Create with id and design. Otherwise supply inline project "
+      "or workspace JSON path. Preview/apply ID-addressed changes, undo/redo at expectedRevision. "
+      "New files only. pcb/case accept .scad or .glb. manufacture accepts a file stem or .json. See "
+      "EDA.md.",
+      object({{"action", action},
+              {"id", text},
+              {"project", record},
+              {"path", text},
+              {"design", design},
+              {"expectedRevision", {{"type", "integer"}, {"minimum", 0}}},
+              {"changes", list(change)},
+              {"housing", record},
+              {"casePath",
+               {{"type", "string"},
+                {"description",
+                 "fit only. Read the numeric parameter header of a generated .scad and propose new "
+                 "board limits."}}},
+              {"artifacts", record},
+              {"cursor", number},
+              {"step", number},
+              {"steps", props.at("steps")},
+              {"sweep", sweep},
+              {"uic", {{"type", "boolean"}}},
+              {"output", text}},
+             {"action"}));
   props["uic"] = {{"type", "boolean"},
                   {"description", "Use initial conditions for SPICE transient (default true)"}};
   props["symbols"] = list(object({{"name", text},

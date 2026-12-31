@@ -2,6 +2,8 @@
 
 This directory is a standalone C++23 project. The CLI and MCP server share one tool interface. Only the renderer adapter launches OpenSCAD, through its public command line. The module has no dependency on the editor, Qt, or internal OpenSCAD APIs. Upgrade OpenSCAD separately, point the agent at the new executable and rerun the renderer tests below.
 
+For the versioned electrical project, in-memory C++23 API, undo/redo, MNA and readback, start with [EDA Core](EDA.md) and the [EDA skill](skills/openscad-eda/SKILL.md).
+
 See [P1 electronics](P1.md) for SVG schematics, AC/DC sweeps, transient sources, the vendor catalog, ERC/DRC, multilayer fabrication and the offline waveform viewer.
 
 Start with the [assembly and SPICE walkthrough](P0.md), [model catalog](skills/openscad-models/SKILL.md), [footprint guide](skills/openscad-footprints/SKILL.md) and [SPICE skill](skills/openscad-spice/SKILL.md). See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).
@@ -67,7 +69,7 @@ cmake --build build/agent
 
 Enable the optional backend by adding `-DOPENSCAD_AGENT_OCCT23=ON -DCMAKE_PREFIX_PATH="$env:OCCT23GEOMETRY_PREFIX"`. For segment interior projections it evaluates degree-one curves. Native distance calculations handle endpoints, crossings and fallback. Both builds use the same board format.
 
-With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all twelve skills.
+With this checkout CMake can reuse the bundled JSON header. For an independent copy of this directory, configure with `cmake -S . -B build -G Ninja -DJSON_INCLUDE_DIR=/path/to/include` or provide a nlohmann_json 3.11+ CMake package. Build with `cmake --build build`. Run `cmake --install build --prefix /your/local/directory` to install the CLI, examples and all thirteen skills.
 
 ## CLI
 

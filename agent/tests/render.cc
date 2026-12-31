@@ -1,4 +1,5 @@
 #include "../agent.h"
+#include "drawing/glb.h"
 #include <system_error>
 #include <exception>
 
@@ -69,6 +70,13 @@ int main(int argc, char *const *argv)
 
     scadagent::Session session(directory, executable);
     std::ofstream(directory / "block.scad") << "cube([14,20,7]);";
+    const auto meshFile = directory / "mesh.stl";
+    scadagent::render(executable, directory / "block.scad", meshFile);
+    const auto glb = scadagent::draft::glb(meshFile);
+    assert(glb.starts_with("glTF") && glb.substr(16, 4) == "JSON");
+    assert(glb == scadagent::draft::glb(meshFile));
+    const auto colored = scadagent::draft::glb(meshFile, 1.6);
+    assert(colored != glb && colored.contains("byteStride"));
     const auto sheet = session.call("drawing", {{"path", "block.scad"}, {"guides", false}});
     const auto& views = sheet.at("views");
     assert(views.size() == 10);

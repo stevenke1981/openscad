@@ -39,7 +39,7 @@ openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND [--input FI
 openscad-agent [--root DIR] [--openscad EXE] [--ngspice EXE] COMMAND JSON
 ```
 
-Commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `drawing`, `pcb`, `simulate`, `fabricate`, `models`, `footprints`, `bom`, `netlist`, `spice`, `vendors`, `erc`, `drc`, `schematic` and `waveform`. Use `models`, `footprints` and `netlist` before `spice` to confirm terminal order and the normalized deck. Use `--input` for a JSON payload file or stdin (`-`). The flag `--output NAME` inserts an `output` field into that payload. A trusted CLI input file may be outside the agent root. MCP also exposes the `openscad://session` resource for current session state.
+Commands are `help`, `doctor`, `mcp`, `state`, `read`, `write`, `update`, `render`, `drawing`, `eda`, `mna`, `samples`, `pcb`, `simulate`, `fabricate`, `models`, `footprints`, `bom`, `netlist`, `spice`, `vendors`, `erc`, `drc`, `schematic` and `waveform`. Use `models`, `footprints` and `netlist` before `spice` to confirm terminal order and the normalized deck. Use `--input` for a JSON payload file or stdin (`-`). The flag `--output NAME` inserts an `output` field into that payload. A trusted CLI input file may be outside the agent root. MCP also exposes the `openscad://session` resource for current session state.
 
 Example MCP server configuration (adjust paths to the built executable and desired workspace root):
 
@@ -54,6 +54,8 @@ Example MCP server configuration (adjust paths to the built executable and desir
   }
 }
 ```
+
+For versioned electrical projects follow the [EDA skill](../openscad-eda/SKILL.md). Use `eda` for design revisions and `state` for session publications.
 
 For third-angle engineering sheets use the [drawing skill](../openscad-drawing/SKILL.md). Pass `requireDrawing` true to `doctor` for a ten-view probe.
 

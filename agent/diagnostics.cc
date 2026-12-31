@@ -1,4 +1,7 @@
 #include "agent.h"
+#include "eda/mna.h"
+#include "eda/project.h"
+#include "eda/samples.h"
 #include "rules/rules.h"
 #include "schematic/schematic.h"
 #include "spice/spice.h"
@@ -24,6 +27,19 @@ Json diagnoseElectronics()
   };
   const Json circuit = Json::parse(R"({"components":[{"name":"V1","type":"V","a":"in","b":"0","value":1},
       {"name":"R1","type":"R","a":"in","b":"0","value":1000}]})");
+  check("mna", [&] {
+    const auto data = eda::mna(circuit);
+    return data.at("samples").at(0).at("voltages").at("in") == 1.0 &&
+           !eda::samples({{"result", data}}).at("channels").empty();
+  });
+  check("eda", [&] {
+    const auto request = Json::parse(R"({"action":"create","id":"probe","design":{
+       "sheets":[{"id":"main"}],"junctions":[{"id":"g","name":"0","sheet":"main"}],
+       "parts":[{"id":"v","type":"V","value":1,"name":"V1","sheet":"main"},{"id":"r","type":"R","value":1000,"name":"R1","sheet":"main"}],
+       "wires":[{"id":"wa","sheet":"main","from":"pin:v.1","to":"pin:r.1"},{"id":"wb","sheet":"main","from":"pin:v.2","to":"junction:g"},{"id":"wc","sheet":"main","from":"pin:r.2","to":"junction:g"}]}})");
+    const auto state = eda::execute(request);
+    return state.at("valid") == true && state.at("report").at("nets").size() == 2;
+  });
   check("vendors", [&] {
     const auto n = vendorModels(Json::object()).at("models").size();
     report["vendorCount"] = n;
