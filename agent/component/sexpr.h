@@ -16,8 +16,8 @@ struct Node {
   std::size_t begin = 0;       // byte range [begin, end) in the parsed text
   std::size_t end = 0;
 
-  bool isList(std::string_view head) const;        // list whose first child is the word `head`
-  const Node *find(std::string_view head) const;   // first direct child list with that head
+  bool isList(std::string_view head) const;          // list whose first child is the word `head`
+  const Node *find(std::string_view head) const;     // first direct child list with that head
   const std::string& atom(std::size_t index) const;  // text of child `index`, throws if absent
   double number(std::size_t index) const;            // finite number, throws otherwise
 };

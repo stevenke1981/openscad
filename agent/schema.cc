@@ -1069,6 +1069,24 @@ Json Session::tools() const
       "New files only. pcb/case accept .scad or .glb. manufacture accepts a file stem or .json. See "
       "EDA.md.",
       edaSchema());
+  add("component",
+      "Create, check and convert one library component in mm. Import and export KiCad .kicad_sym and "
+      ".kicad_mod text or workspace files. Export into an existing library keeps its other symbols. "
+      "See COMPONENT.md.",
+      object(
+        {{"action", {{"type", "string"}, {"enum", {"template", "check", "export", "import"}}}},
+         {"kind", {{"type", "string"}, {"enum", {"resistor", "header", "blank"}}}},
+         {"name", text},
+         {"component", record},
+         {"path", text},
+         {"symbolLibrary", text},
+         {"libraryPath", text},
+         {"symbol", text},
+         {"footprint", text},
+         {"footprintPath", text},
+         {"output",
+          {{"type", "string"}, {"description", "New .json, or for export a stem without extension"}}}},
+        {"action"}));
   props["uic"] = {{"type", "boolean"},
                   {"description", "Use initial conditions for SPICE transient (default true)"}};
   props["symbols"] = list(object({{"name", text},

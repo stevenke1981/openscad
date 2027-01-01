@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "component/component.h"
 #include "studio/studio.h"
 #include "eda/mna.h"
 #include "eda/project.h"
@@ -27,7 +28,8 @@ Json diagnoseElectronics()
       report["ok"] = false;
     }
   };
-  const Json circuit = Json::parse(R"({"components":[{"name":"V1","type":"V","a":"in","b":"0","value":1},
+  const Json circuit =
+    Json::parse(R"({"components":[{"name":"V1","type":"V","a":"in","b":"0","value":1},
       {"name":"R1","type":"R","a":"in","b":"0","value":1000}]})");
   check("mna", [&] {
     const auto data = eda::mna(circuit);
@@ -41,6 +43,14 @@ Json diagnoseElectronics()
        "wires":[{"id":"wa","sheet":"main","from":"pin:v.1","to":"pin:r.1"},{"id":"wb","sheet":"main","from":"pin:v.2","to":"junction:g"},{"id":"wc","sheet":"main","from":"pin:r.2","to":"junction:g"}]}})");
     const auto state = eda::execute(request);
     return state.at("valid") == true && state.at("report").at("nets").size() == 2;
+  });
+  check("component", [] {
+    const auto part = component::execute({{"action", "template"}, {"kind", "resistor"}}).at("component");
+    const auto files = component::execute({{"action", "export"}, {"component", part}});
+    return files.at("valid") == true && component::execute({{"action", "import"},
+                                                            {"symbolLibrary", files.at("symbolLibrary")},
+                                                            {"footprint", files.at("footprint")}})
+                                            .at("component") == part;
   });
   const auto probe = [](const std::string& name, const Json& args) {
     return studio::dispatch({{"tool", name}, {"arguments", args}});

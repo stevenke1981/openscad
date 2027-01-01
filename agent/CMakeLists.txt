@@ -157,7 +157,7 @@ agent_library(openscad-agent-core session.cc diagnostics.cc schema.cc mcp.cc sim
 if(OPENSCAD_AGENT_QT)
   target_compile_definitions(openscad-agent-core PRIVATE SCADAGENT_QT_BUILT=1)
 endif()
-target_link_libraries(openscad-agent-core PUBLIC OpenSCAD::Studio openscad-agent-eda openscad-agent-drawing PRIVATE openscad-agent-process openscad-agent-bsim)
+target_link_libraries(openscad-agent-core PUBLIC OpenSCAD::Component OpenSCAD::Studio openscad-agent-eda openscad-agent-drawing PRIVATE openscad-agent-process openscad-agent-bsim)
 if(OPENSCAD_AGENT_QT)
   target_link_libraries(openscad-agent-panel PRIVATE openscad-agent-core)
 endif()
@@ -248,6 +248,18 @@ if(BUILD_TESTING)
       add_test(NAME agent-${test} COMMAND agent-test-${test})
     endif()
   endforeach()
+  if(NODE_TEST_EXECUTABLE)
+    add_test(NAME agent-component-files COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/component-files.cjs" "$<TARGET_FILE:openscad-agent>")
+    find_program(KICAD_TEST_EXECUTABLE NAMES kicad-cli.exe kicad-cli)
+    if(KICAD_TEST_EXECUTABLE)
+      add_test(NAME agent-component-kicad COMMAND "${NODE_TEST_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/component-files.cjs" "$<TARGET_FILE:openscad-agent>"
+        "${KICAD_TEST_EXECUTABLE}")
+    else()
+      message(STATUS "Set KICAD_TEST_EXECUTABLE to let KiCad read the exported component files")
+    endif()
+  endif()
   add_test(NAME agent-p0 COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:openscad-agent>"
     "-DRENDERER=${OPENSCAD_TEST_EXECUTABLE}" "-DNGSPICE=${NGSPICE_TEST_EXECUTABLE}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/p0.cmake")

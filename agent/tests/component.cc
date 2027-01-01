@@ -43,14 +43,21 @@ bool rejects(const std::function<void()>& run)
   }
   return false;
 }
-bool has(const std::string& text, std::string_view part) { return text.find(part) != std::string::npos; }
+bool has(const std::string& text, std::string_view part)
+{
+  return text.find(part) != std::string::npos;
+}
 std::size_t count(std::string_view text, std::string_view part)
 {
   std::size_t n = 0;
-  for (auto at = text.find(part); at != std::string_view::npos; at = text.find(part, at + part.size())) ++n;
+  for (auto at = text.find(part); at != std::string_view::npos; at = text.find(part, at + part.size()))
+    ++n;
   return n;
 }
-bool near(const Json& value, double expected) { return std::abs(value.get<double>() - expected) < 1e-9; }
+bool near(const Json& value, double expected)
+{
+  return std::abs(value.get<double>() - expected) < 1e-9;
+}
 const Json& byKey(const Json& list, std::string_view field, std::string_view value)
 {
   for (const auto& item : list)
@@ -132,7 +139,8 @@ void sexpr()
 {
   const auto node = parse("(a \"q \\\"x\\\" \\\\ \\n\" -1.5 (b c) (b d))");
   expect(node.isList("a") && node.children.size() == 5, "list structure");
-  expect(node.atom(1) == "q \"x\" \\ \n" && node.children[1].kind == Node::Kind::Quoted, "string escapes");
+  expect(node.atom(1) == "q \"x\" \\ \n" && node.children[1].kind == Node::Kind::Quoted,
+         "string escapes");
   expect(node.number(2) == -1.5 && node.find("b") && node.find("b")->atom(1) == "c", "find and number");
   expect(node.find("zz") == nullptr, "find missing");
   expect(node.children[3].begin == 24 && node.children[3].end == 29, "byte ranges");
@@ -143,7 +151,8 @@ void sexpr()
   expect(rejects([] { (void)parse("(a 1x)").number(1); }), "trailing text in number");
   expect(rejects([] { parse(std::string(70, '(') + std::string(70, ')')); }), "nesting limit");
   expect(number(-0.0) == "0" && number(1.27) == "1.27" && number(-0.0000001) == "0", "numbers");
-  expect(number(0.1 + 0.2) == "0.3" && number(1000000) == "1000000" && number(2.5400001) == "2.54", "rounding");
+  expect(number(0.1 + 0.2) == "0.3" && number(1000000) == "1000000" && number(2.5400001) == "2.54",
+         "rounding");
   expect(quote("a\"b\\\n") == "\"a\\\"b\\\\\\n\"", "quote");
   expect(parse("(a " + quote("t\te\r\n\"\\") + ")").atom(1) == "t\te\r\n\"\\", "quote and parse");
 }
@@ -161,8 +170,9 @@ void symbolImport()
   expect(symbol.at("version") == 20251024 && symbol.at("hidePinNumbers") == true &&
            symbol.at("hidePinNames") == true && near(symbol.at("pinNameOffset"), 0.254),
          "pin display");
-  expect(symbol.at("inBom") == false && symbol.at("onBoard") == true && symbol.at("excludeFromSim") == true,
-         "flags");
+  expect(
+    symbol.at("inBom") == false && symbol.at("onBoard") == true && symbol.at("excludeFromSim") == true,
+    "flags");
   const auto& reference = byKey(symbol.at("properties"), "key", "Reference");
   expect(near(reference.at("x"), 2.032) && near(reference.at("rotation"), 90) &&
            near(reference.at("size"), 1.5) && reference.at("hidden") == false,
@@ -206,8 +216,8 @@ void symbolRoundTrip()
   expect(symbolNames(text) == Json({"Amp:1"}), "single symbol library");
   expect(parseSymbol(text, "Amp:1") == doc, "symbol document survives write and read");
   expect(writeSymbol(parseSymbol(text, "Amp:1")) == text, "stable text");
-  for (const auto *kept : {"(bezier", "(alternate \"ALT\" input line)", "(in_pos_files yes)", "ki_fp_filters",
-                           "(embedded_fonts no)", "(justify left)", "(show_name no)"})
+  for (const auto *kept : {"(bezier", "(alternate \"ALT\" input line)", "(in_pos_files yes)",
+                           "ki_fp_filters", "(embedded_fonts no)", "(justify left)", "(show_name no)"})
     expect(has(text, kept), std::string("lost ") + kept);
   expect(has(text, "(version 20251024)") && has(text, "\"Amp:1_0_1\"") && has(text, "\"Amp:1_2_1\""),
          "version and unit names");
@@ -231,16 +241,18 @@ void symbolRoundTrip()
 void footprintImport()
 {
   const auto land = parseFootprint(module);
-  expect(land.at("name") == "TO-92_Test" && land.at("version") == 20260206 && land.at("layer") == "F.Cu" &&
-           land.at("description") == "TO-92 \"inline\"" && land.at("tags") == "to-92 sc-43" &&
-           land.at("attribute") == "through_hole",
+  expect(land.at("name") == "TO-92_Test" && land.at("version") == 20260206 &&
+           land.at("layer") == "F.Cu" && land.at("description") == "TO-92 \"inline\"" &&
+           land.at("tags") == "to-92 sc-43" && land.at("attribute") == "through_hole",
          "footprint header");
   const auto& pads = land.at("pads");
   expect(pads.size() == 4, "pad count");
-  expect(pads[0].at("type") == "thru_hole" && pads[0].at("shape") == "rect" && near(pads[0].at("drill"), 0.75) &&
-           near(pads[0].at("height"), 1.5) && pads[0].at("layers") == Json({"*.Cu", "*.Mask"}),
+  expect(pads[0].at("type") == "thru_hole" && pads[0].at("shape") == "rect" &&
+           near(pads[0].at("drill"), 0.75) && near(pads[0].at("height"), 1.5) &&
+           pads[0].at("layers") == Json({"*.Cu", "*.Mask"}),
          "round drill pad");
-  expect(near(pads[1].at("rotation"), 90) && near(pads[1].at("drill"), 0.6) && near(pads[1].at("drillHeight"), 0.8),
+  expect(near(pads[1].at("rotation"), 90) && near(pads[1].at("drill"), 0.6) &&
+           near(pads[1].at("drillHeight"), 0.8),
          "oval drill pad");
   expect(near(pads[2].at("roundness"), 0.243902) && near(pads[2].at("drill"), 0), "rounded pad");
   expect(pads[3].at("number") == "" && pads[3].at("type") == "np_thru_hole", "mechanical hole");
@@ -249,7 +261,8 @@ void footprintImport()
   expect(near(byKey(graphics, "kind", "line").at("x2"), 3.07) &&
            byKey(graphics, "kind", "line").at("layer") == "F.SilkS",
          "line");
-  expect(byKey(graphics, "kind", "rect").at("fill") == false && byKey(graphics, "kind", "circle").at("fill") == true &&
+  expect(byKey(graphics, "kind", "rect").at("fill") == false &&
+           byKey(graphics, "kind", "circle").at("fill") == true &&
            near(byKey(graphics, "kind", "circle").at("xe"), 1.5),
          "fills");
   expect(near(byKey(graphics, "kind", "arc").at("xm"), -1.132087), "arc midpoint");
@@ -263,8 +276,9 @@ void footprintImport()
   const auto text = writeFootprint(doc);
   expect(parseFootprint(text) == land, "footprint survives write and read");
   expect(writeFootprint({{"land", parseFootprint(text)}}) == text, "stable footprint text");
-  for (const auto *kept : {"(uuid \"c1\")", "(uuid \"b1\")", "(model ", "exclude_from_bom", "(offset 0.1 0)",
-                           "(remove_unused_layers no)", "(duplicate_pad_numbers_are_jumpers no)"})
+  for (const auto *kept :
+       {"(uuid \"c1\")", "(uuid \"b1\")", "(model ", "exclude_from_bom", "(offset 0.1 0)",
+        "(remove_unused_layers no)", "(duplicate_pad_numbers_are_jumpers no)"})
     expect(has(text, kept), std::string("lost ") + kept);
   expect(count(text, "(pad ") == 4 && text.starts_with("(footprint \"TO-92_Test\""), "footprint text");
   // Width is stored along the pad's own axis. An oval drill must not turn round.
@@ -275,7 +289,8 @@ void footprintImport()
 void templatesAndChecks()
 {
   for (const auto *kind : {"resistor", "header", "blank"}) {
-    const auto doc = execute({{"action", "template"}, {"kind", kind}, {"name", "My_Part"}}).at("component");
+    const auto doc =
+      execute({{"action", "template"}, {"kind", kind}, {"name", "My_Part"}}).at("component");
     expect(doc.at("name") == "My_Part" && doc.at("format") == "openscad.component/1", "template name");
     expect(doc.at("land").at("name") == "My_Part", "template footprint name");
     if (std::string_view(kind) == "blank") {
@@ -283,7 +298,8 @@ void templatesAndChecks()
       continue;
     }
     const auto result = execute({{"action", "export"}, {"component", doc}});
-    expect(result.at("valid") == true && result.at("violations").empty(), std::string(kind) + " is valid");
+    expect(result.at("valid") == true && result.at("violations").empty(),
+           std::string(kind) + " is valid");
     const auto back = execute({{"action", "import"},
                                {"symbolLibrary", result.at("symbolLibrary")},
                                {"footprint", result.at("footprint")}});
@@ -291,7 +307,8 @@ void templatesAndChecks()
     expect(back.at("symbols") == Json({"My_Part"}), "import lists names");
   }
   const auto good = execute({{"action", "template"}, {"kind", "resistor"}}).at("component");
-  expect(good.at("symbol").at("pins").size() == 2 && good.at("land").at("pads").size() == 2, "resistor pins");
+  expect(good.at("symbol").at("pins").size() == 2 && good.at("land").at("pads").size() == 2,
+         "resistor pins");
   const auto violation = [&](const std::string& type, const std::function<void(Json&)>& change) {
     auto bad = good;
     change(bad);
@@ -300,7 +317,8 @@ void templatesAndChecks()
     for (const auto& item : result.at("violations")) found = found || item.at("type") == type;
     expect(result.at("valid") == false && found, "expected violation " + type);
     const auto exported = execute({{"action", "export"}, {"component", bad}});
-    expect(exported.at("valid") == false && !exported.contains("symbolLibrary") && !exported.contains("footprint"),
+    expect(exported.at("valid") == false && !exported.contains("symbolLibrary") &&
+             !exported.contains("footprint"),
            "invalid component is not exported: " + type);
   };
   violation("name", [](Json& c) { c["name"] = ""; });
@@ -344,13 +362,16 @@ void templatesAndChecks()
   expect(only.at("valid") == true && only.contains("symbolLibrary") && !only.contains("footprint"),
          "symbol without pads");
   const auto half = execute({{"action", "import"}, {"footprint", module}}).at("component");
-  expect(half.at("name") == "TO-92_Test" && half.at("symbol").at("pins").empty(), "footprint only import");
+  expect(half.at("name") == "TO-92_Test" && half.at("symbol").at("pins").empty(),
+         "footprint only import");
 
   const auto merged = execute({{"action", "export"}, {"component", good}, {"symbolLibrary", library}});
   expect(symbolNames(merged.at("symbolLibrary").get<std::string>()).size() == 3, "export into library");
-  expect(rejects([&] { execute({{"action", "check"}, {"component", good}, {"typo", 1}}); }), "unknown field");
-  expect(rejects([] { execute({{"action", "nope"}}); }) && rejects([] { execute({{"action", "import"}}); }),
-         "bad requests");
+  expect(rejects([&] { execute({{"action", "check"}, {"component", good}, {"typo", 1}}); }),
+         "unknown field");
+  expect(
+    rejects([] { execute({{"action", "nope"}}); }) && rejects([] { execute({{"action", "import"}}); }),
+    "bad requests");
   expect(rejects([] { execute({{"action", "template"}, {"kind", "nope"}}); }), "unknown template");
 }
 }  // namespace
