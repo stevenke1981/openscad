@@ -79,10 +79,13 @@ target_link_libraries(openscad-agent-subckt PUBLIC openscad-agent-transient)
 target_sources(openscad-agent-mechanical PRIVATE mechanical/detail.cc precision/precision.cc assembly/assembly.cc copper/copper.cc stackup/stackup.cc finish/finish.cc ecadfit/ecadfit.cc motion/motion.cc tolerance/tolerance.cc)
 include(mechanical/backend.cmake)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  studio/index.html studio/studio.css studio/studio.js examples/eda-create.json examples/diffpair.json)
+  studio/index.html studio/studio.css studio/parts.js studio/studio.js studio/place.js
+  examples/eda-create.json examples/diffpair.json)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/index.html" STUDIO_HTML)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/studio.css" STUDIO_CSS)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/parts.js" STUDIO_PARTS_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/studio.js" STUDIO_JS)
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/studio/place.js" STUDIO_PLACE_JS)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/eda-create.json" STUDIO_EXAMPLE)
 file(READ "${CMAKE_CURRENT_SOURCE_DIR}/examples/diffpair.json" PAIR_EXAMPLE)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS examples/board-assembly.json)
@@ -106,7 +109,8 @@ target_link_libraries(openscad-agent-studio PUBLIC openscad-agent-catalog opensc
   openscad-agent-bga openscad-agent-multigpu openscad-agent-cam
   openscad-agent-globalroute openscad-agent-x2 openscad-agent-dfm openscad-agent-foundry
   openscad-agent-corners openscad-agent-fanout openscad-agent-planes
-  openscad-agent-maxwell openscad-agent-compact openscad-agent-pdk openscad-agent-hdi openscad-agent-escape openscad-agent-zones)
+  openscad-agent-maxwell openscad-agent-compact openscad-agent-pdk openscad-agent-hdi openscad-agent-escape openscad-agent-zones
+  OpenSCAD::Component)
 add_executable(openscad-eda-studio studio/server.cc)
 target_link_libraries(openscad-eda-studio PRIVATE OpenSCAD::Studio)
 if(WIN32)
@@ -275,6 +279,11 @@ if(BUILD_TESTING)
     else()
       message(STATUS "Set KICAD_TEST_EXECUTABLE to let KiCad read the exported component files")
     endif()
+  endif()
+  if(NODE_TEST_EXECUTABLE)
+    add_test(NAME agent-studio-component COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/studio-component.cjs" "$<TARGET_FILE:openscad-eda-studio>"
+      "${CMAKE_CURRENT_BINARY_DIR}/studio-component")
   endif()
   add_test(NAME agent-p0 COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:openscad-agent>"
     "-DRENDERER=${OPENSCAD_TEST_EXECUTABLE}" "-DNGSPICE=${NGSPICE_TEST_EXECUTABLE}"

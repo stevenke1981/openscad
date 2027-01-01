@@ -28,6 +28,7 @@
         <button id="open">Open</button><button id="new">New sheet</button
         ><input id="file" type="file" accept=".json" hidden />
         <button id="save">Save project</button>
+        <button id="placeOpen" aria-haspopup="dialog">Place component…</button>
         <button id="undo" title="Undo (Ctrl+Z)">Undo</button
         ><button id="redo" title="Redo (Ctrl+Y)">Redo</button>
       </div>
@@ -60,6 +61,90 @@
       <strong id="health"></strong
       ><span id="message" role="status" aria-live="polite">Connecting to local engine…</span>
     </footer>
+    <dialog id="placeDialog" aria-labelledby="placeTitle">
+      <form id="placeForm" novalidate>
+        <div class="dialog-head">
+          <h2 id="placeTitle">Place component</h2>
+          <button type="button" id="placeClose" aria-label="Close">✕</button>
+        </div>
+        <div class="dialog-body">
+          <fieldset>
+            <legend>Files</legend>
+            <p>KiCad symbol and footprint, or a saved component. At most 1 MiB each.</p>
+            <div class="grid">
+              <label>Symbol library (.kicad_sym)<input type="file" id="placeSymbolFile" accept=".kicad_sym" autofocus></label>
+              <label>Footprint (.kicad_mod)<input type="file" id="placeFootprintFile" accept=".kicad_mod"></label>
+              <label>Or a saved component (.json)<input type="file" id="placeComponentFile" accept=".json"></label>
+              <label id="placeSymbolRow" hidden>Symbol in the library<select id="placeSymbol"></select></label>
+            </div>
+            <p id="placeImport" class="bad" role="alert"></p>
+          </fieldset>
+          <div id="placeDetails" hidden>
+            <div class="previews">
+              <figure><figcaption>Symbol</figcaption><div id="placeSymbolView"></div></figure>
+              <figure><figcaption>Footprint, top view</figcaption><div id="placeFootprintView"></div></figure>
+            </div>
+            <fieldset>
+              <legend>Part</legend>
+              <div class="grid">
+                <label>Reference<input id="placeName" autocomplete="off"></label>
+                <label>Value<input id="placeValue" autocomplete="off"></label>
+                <label>Library ID<input id="placeLibrary" autocomplete="off"></label>
+                <label>Sheet<select id="placeSheet"></select></label>
+                <label>Height above the board (mm)<input id="placeHeight" type="number" min="0" step="any" placeholder="unknown"></label>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Pins</legend>
+              <div class="pins">
+                <table>
+                  <thead><tr><th>Pin</th><th>Name</th><th>Net</th><th class="port">Model port</th></tr></thead>
+                  <tbody id="placePins"></tbody>
+                </table>
+              </div>
+              <datalist id="placeNets"></datalist>
+            </fieldset>
+            <fieldset>
+              <legend>Simulation</legend>
+              <label class="check"><input type="radio" name="simulation" id="placeExclude" checked> Leave out of the simulation</label>
+              <label class="check"><input type="radio" name="simulation" id="placeSpiceOn"> SPICE model</label>
+              <div id="placeSpiceBox" hidden>
+                <label>Model text with .SUBCKT<textarea id="placeSpice" rows="5" spellcheck="false"></textarea></label>
+                <div class="grid">
+                  <label>Or load a model file<input type="file" id="placeSpiceFile" accept=".lib,.sub,.cir,.mod,.sp,.spice,.txt"></label>
+                  <label>Subcircuit name<input id="placeSpiceName" autocomplete="off"></label>
+                </div>
+                <p>The port of each pin is in the pin table.</p>
+              </div>
+            </fieldset>
+            <fieldset>
+              <legend>Board</legend>
+              <label class="check"><input type="checkbox" id="placeOnBoard" checked> Place on the board</label>
+              <p id="placeNoBoard" hidden>This project has no board.</p>
+              <div id="placeBoardFields">
+                <div class="grid">
+                  <label>X (mm)<input id="placeX" type="number" step="any"></label>
+                  <label>Y (mm)<input id="placeY" type="number" step="any"></label>
+                  <label>Rotation (° counterclockwise)<input id="placeRotation" type="number" min="0" max="359.999" step="any" value="0"></label>
+                  <label>Side<select id="placeSide"><option value="top">Top</option><option value="bottom">Bottom</option></select></label>
+                  <label>Trace width (mm)<input id="placeWidth" type="number" min="0.05" step="any" value="0.4"></label>
+                </div>
+                <label class="check"><input type="checkbox" id="placeOverhang"> Body may reach past the board edge</label>
+                <label class="check"><input type="checkbox" id="placeRoute" checked> Route the connected pads</label>
+              </div>
+            </fieldset>
+          </div>
+        </div>
+        <div class="dialog-foot">
+          <p id="placeMessage" role="status" aria-live="polite"></p>
+          <div class="row">
+            <button type="button" id="placeReset">Clear</button>
+            <button type="button" id="placeCheck">Check</button>
+            <button type="submit" class="primary" id="placeApply">Place</button>
+          </div>
+        </div>
+      </form>
+    </dialog>
     <script>
       /*JS*/
     </script>

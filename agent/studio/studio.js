@@ -3,24 +3,15 @@ const $ = (id) => document.getElementById(id);
 const token = location.hash.slice(1);
 const shared = document.body.hasAttribute("data-live");
 let dirty = false;
-document.addEventListener("input", () => {
-  dirty = true;
+// The place dialog keeps its own values, so typing there does not hold back live updates.
+document.addEventListener("input", (e) => {
+  if (!e.target.closest("dialog")) dirty = true;
 });
-const esc = (value) =>
-  String(value).replace(
-    /[&<>"']/g,
-    (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
-  );
 const fmt = (n) => Number(n.toPrecision(6));
 const units = { R: "Ω", L: "H", C: "F", I: "A", V: "V" };
 const isCustom = (item) => item.component && !units[item.type];
 const val = (item) =>
   isCustom(item) ? item.value || item.component : fmt(item.value) + " " + units[item.type];
-// Copper of a pad. Boards without outlines have round pads.
-const padShape = (p, h, attr) => {
-  const o = p.outline || { width: p.diameter, height: p.diameter, corner: p.diameter / 2, rotation: 0 };
-  return `<rect x="${-o.width / 2}" y="${-o.height / 2}" width="${o.width}" height="${o.height}" rx="${o.corner}" transform="translate(${p.x} ${h - p.y}) rotate(${-o.rotation})" ${attr}/>`;
-};
 let state,
   layout,
   board,
@@ -66,10 +57,14 @@ function on(id, fn) {
   $(id).onclick = () => run(fn);
 }
 async function api(tool, args) {
+  const body = JSON.stringify({ tool, arguments: args });
+  // The server closes the connection on a larger body, which the browser reports as a network error.
+  if (new TextEncoder().encode(body).length > requestLimit)
+    throw Error("The request is larger than 1 MiB, the limit of the local engine. Use smaller files");
   const res = await fetch("/api", {
     method: "POST",
     headers: { "Content-Type": "application/json", "X-Studio-Token": token },
-    body: JSON.stringify({ tool, arguments: args }),
+    body,
   });
   const data = await res.json();
   if (!res.ok) throw Error(data.error || "Local engine unavailable");
@@ -140,6 +135,7 @@ function review(result) {
   $("undo").disabled = !!result || !historyDepth().active;
   $("redo").disabled = !!result || !historyDepth().redo;
   $("save").disabled = !!result;
+  $("placeOpen").disabled = !!result;
   $("open").disabled = shared || !!result;
   $("new").disabled = shared || !!result;
   const valid = (result || state).valid;
@@ -265,28 +261,10 @@ async function edit(op) {
 // A component of the editor: its own drawing with a wire end at every pin.
 function customPart(p, i, active, terminal) {
   const s = layout.symbols[p.component];
-  const line = (pts) =>
-    "M" + pts.map(([x, y]) => x.toFixed(2) + " " + y.toFixed(2)).join("L");
-  const label = (q) => {
-    const side = q.bodyX - q.x;
-    const text = q.name && q.name !== "~" ? q.name : q.number;
-    return side
-      ? `<text x="${q.bodyX + Math.sign(side) * 2}" y="${q.bodyY + 2}" style="font-size:5px" text-anchor="${side > 0 ? "start" : "end"}" stroke="none">${esc(text)}</text>`
-      : `<text x="${q.bodyX}" y="${q.bodyY + (q.bodyY > q.y ? 6 : -2)}" style="font-size:5px" text-anchor="middle" stroke="none">${esc(text)}</text>`;
-  };
   return (
     `<g transform="translate(${p.x} ${p.y})" data-pick="${i}" stroke="${active ? "#ffc376" : "#dbe7ee"}" stroke-width="1.25" fill="none" stroke-linejoin="round">
       <rect x="${s.left}" y="${s.top}" width="${s.right - s.left}" height="${s.bottom - s.top}" fill="transparent" stroke="none"/>
-      ${s.strokes.map((pts) => `<path d="${line(pts)}"/>`).join("")}
-      ${s.pins
-        .map(
-          (q) =>
-            `<path d="${line([
-              [q.x, q.y],
-              [q.bodyX, q.bodyY],
-            ])}"/>` + label(q),
-        )
-        .join("")}
+      ${symbolArt(s)}
       <text x="${s.left}" y="${s.top - 11}" class="label" stroke="none">${esc(p.name)}</text><text x="${s.left}" y="${s.top - 3}" stroke="none">${esc(val(p))}</text></g>` +
     s.pins.map((q) => terminal("pin:" + p.id + "." + q.number, p.x + q.x, p.y + q.y)).join("")
   );
@@ -521,13 +499,10 @@ function drawBoard() {
   if (draft) body += poly(draft.points, draft.width, pending.valid ? "#7af3cd" : "#ff7272");
   if (points.length && !draft) body += poly(points, 0.24, "#fff");
   for (const p of board.placements) {
-    body += `<text style="font-size:1.2px" text-anchor="middle" x="${p.x}" y="${h - p.y - 2.5}">${esc(p.name)}</text>`;
+    const bottom = p.side === "bottom";
+    body += `<text style="font-size:1.2px"${bottom ? ' class="bottom"' : ""} text-anchor="middle" x="${p.x}" y="${h - p.y - 2.5}">${esc(p.name)}${bottom ? " (bottom)" : ""}</text>`;
   }
-  for (const [i, p] of board.pads.entries()) {
-    body += `<g data-pad="${i}"><title>${esc(p.name)} · ${esc(p.net)}</title>${padShape(p, h, 'fill="#ffc777"')}${p.outline && !p.drill ? "" : `<circle cx="${p.x}" cy="${h - p.y}" r="${(p.drill || 0.5) / 2}" fill="#101c20"/>`}</g>`;
-  }
-  for (const d of board.drills || [])
-    body += `<circle cx="${d.x}" cy="${h - d.y}" r="${d.diameter / 2}" fill="#101c20" stroke="#54b79f" stroke-width=".1"/>`;
+  body += padArt(board.pads, h) + unplatedArt(board.drills || [], h);
   for (const v of renderedBoard.vias || [])
     body += `<circle cx="${v.x}" cy="${h - v.y}" r="${v.diameter / 2}" fill="#78bed7"/>`;
   const svg = art(-3, -3, w + 6, h + 6, body);
@@ -1090,6 +1065,8 @@ for (const action of ["apply", "undo", "redo"])
     );
   });
 document.addEventListener("keydown", (e) => {
+  // The place dialog handles its own keys. Escape there must not discard a preview.
+  if ($("placeDialog").open) return;
   if (e.key === "Escape") {
     pin = null;
     if (pending) $("cancel").click();

@@ -3,9 +3,203 @@ const { chromium } = require("playwright");
 const { spawn } = require("node:child_process");
 const { once } = require("node:events");
 const { createInterface } = require("node:readline");
-const { mkdirSync } = require("node:fs");
+const { mkdirSync, mkdtempSync, rmSync } = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
+
+// A KiCad library with two symbols, one pin named like markup, and a matching footprint.
+const hostile = "<img src=x onerror=window.pwned=1>";
+const symbols = `(kicad_symbol_lib (version 20231120) (generator "t")
+  (symbol "Probe" (property "Reference" "J" (at 0 7.62 0)) (property "Value" "Probe" (at 0 -7.62 0))
+    (symbol "Probe_1_1"
+      (rectangle (start -3.81 5.08) (end 3.81 -5.08) (stroke (width 0.254)) (fill (type background)))
+      (pin passive line (at -6.35 2.54 0) (length 2.54) (name "${hostile}") (number "1"))
+      (pin passive line (at -6.35 -2.54 0) (length 2.54) (name "OUT") (number "2"))
+      (pin passive line (at 6.35 0 180) (length 2.54) (name "SHIELD") (number "3"))))
+  (symbol "Spare" (property "Reference" "U" (at 0 5 0)) (property "Value" "Spare" (at 0 -5 0))
+    (symbol "Spare_1_1" (pin passive line (at -5.08 0 0) (length 2.54) (name "A") (number "1")))))
+`;
+const footprint = `(footprint "Probe_FP" (version 20240108) (generator "t") (layer "F.Cu") (attr smd)
+  (fp_rect (start -3.2 -2) (end 3.2 2) (stroke (width 0.05) (type default)) (fill no) (layer "F.CrtYd"))
+  (pad "1" smd roundrect (at -2 -0.9) (size 1.6 1) (layers "F.Cu" "F.Mask") (roundrect_rratio 0.25))
+  (pad "2" smd rect (at -2 0.9) (size 1.6 1) (layers "F.Cu" "F.Mask"))
+  (pad "3" thru_hole circle (at 1.9 0) (size 1.8 1.8) (drill 1) (layers "*.Cu" "*.Mask")))
+`;
+
+// Import, preview and place through the dialog on a shared project.
+async function place(exe, dir) {
+  mkdirSync(dir, { recursive: true });
+  const workspace = mkdtempSync(path.join(dir, "studio-place-"));
+  const child = spawn(exe, ["--root", workspace], {
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const exited = once(child, "exit");
+  let browser;
+  try {
+    const [url] = await once(createInterface({ input: child.stdout }), "line");
+    browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, headless: true });
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    page.setDefaultTimeout(9000);
+    const errors = [],
+      sent = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("dialog", (d) => errors.push("unexpected " + d.type()));
+    page.on("request", (r) => {
+      if (r.method() === "POST") sent.push(JSON.parse(r.postData()));
+    });
+    const ready = () =>
+      page.waitForFunction(() => document.body.getAttribute("aria-busy") !== "true");
+    const click = async (id) => {
+      await page.locator("#" + id).click();
+      await ready();
+    };
+    const wait = async (selector, phrase) =>
+      page.waitForFunction(
+        ([s, p]) => document.querySelector(s)?.textContent.includes(p),
+        [selector, phrase],
+      );
+    const shot = (name) => page.screenshot({ path: path.join(dir, name + ".png") });
+    const choose = async (id, name, text) => {
+      await page.setInputFiles("#" + id, { name, mimeType: "text/plain", buffer: Buffer.from(text) });
+      await ready();
+    };
+    const lastPlace = () => sent.filter((r) => r.arguments.action === "place").at(-1).arguments;
+    await page.goto(url);
+    await ready();
+    await wait("#project", "Rev 0");
+    await click("placeOpen");
+    assert.equal(await page.locator("#placeDialog").evaluate((d) => d.open), true);
+    assert.equal(await page.locator("#placeDetails").isVisible(), false);
+    assert.equal(await page.evaluate(() => document.activeElement.id), "placeSymbolFile");
+    await shot("place-empty");
+    // The footprint may come first. It alone gives no part yet.
+    await choose("placeFootprintFile", "Probe_FP.kicad_mod", footprint);
+    await wait("#placeSymbolView", "No pins");
+    await wait("#placeFootprintView", "once a symbol is chosen");
+    await click("placeReset");
+    await choose("placeSymbolFile", "probe.kicad_sym", symbols);
+    await wait("#placeFootprintView", "No pads");
+    await choose("placeFootprintFile", "Probe_FP.kicad_mod", footprint);
+    await page.locator("#placeFootprintView svg").waitFor();
+    await page.locator("#placeSymbolView svg").waitFor();
+    assert.equal(await page.locator("#placeSymbolRow").isVisible(), true);
+    assert.equal(await page.locator("#placeFootprintView [data-pad]").count(), 3);
+    assert.equal(await page.locator("#placePins tr").count(), 3);
+    assert.equal(await page.inputValue("#placeName"), "J1");
+    assert.equal(await page.locator("#placeSpiceBox").isVisible(), false);
+    assert.equal(await page.locator("#placePort0").isVisible(), false);
+    await shot("place-preview");
+    // Another symbol of the library and back. Typed values stay.
+    await page.fill("#placeName", "J9");
+    await page.selectOption("#placeSymbol", "Spare");
+    await wait("#placePins", "A");
+    await ready();
+    assert.equal(await page.locator("#placePins tr").count(), 1);
+    await page.selectOption("#placeSymbol", "Probe");
+    await page.waitForFunction(() => document.querySelectorAll("#placePins tr").length === 3);
+    await ready();
+    assert.equal(await page.inputValue("#placeName"), "J9");
+    await click("placeCheck");
+    await wait("#placeMessage", "unconnected pin");
+    await page.fill("#placeNet0", "mid");
+    // A net name the project cannot hold is explained, and nothing typed is lost.
+    await page.fill("#placeNet1", hostile);
+    await page.fill("#placeNet2", "(no connect)");
+    await click("placeCheck");
+    await wait("#placeMessage", "letters, digits");
+    assert.equal(await page.inputValue("#placeNet1"), hostile);
+    await page.fill("#placeNet1", "sig_1");
+    assert.equal(await page.textContent("#placeMessage"), "");
+    await page.fill("#placeHeight", "2.4");
+    await page.fill("#placeY", "26");
+    await click("placeCheck");
+    await wait("#placeMessage", "Checks passed");
+    await shot("place-dialog");
+    await page.locator("#placeFootprintView").scrollIntoViewIfNeeded();
+    await page.locator(".dialog-body").evaluate((d) => (d.scrollTop = d.scrollHeight));
+    await shot("place-board-fields");
+
+    // Escape closes, nothing is lost and no preview of the page is touched.
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator("#placeDialog").evaluate((d) => d.open), false);
+    await click("placeOpen");
+    assert.equal(await page.inputValue("#placeNet1"), "sig_1");
+    assert.equal(await page.inputValue("#placeName"), "J9");
+
+    // Files that cannot be used leave everything as it is.
+    await choose("placeSymbolFile", "bad.kicad_sym", "(kicad_symbol_lib");
+    await wait("#placeImport", "bad.kicad_sym");
+    assert.equal(await page.locator("#placePins tr").count(), 3);
+    await choose("placeFootprintFile", "big.kicad_mod", " ".repeat(1048577));
+    await wait("#placeImport", "limit is 1 MiB");
+    await choose("placeComponentFile", "bad.json", "{}");
+    await wait("#placeImport", "bad.json");
+
+    // New fields are sent only when chosen. The core of this build may not take them yet.
+    assert.deepEqual(Object.keys(lastPlace().placement).sort(), ["rotation", "x", "y"]);
+    await page.selectOption("#placeSide", "bottom");
+    await page.locator("#placeOverhang").check();
+    await page.fill("#placeRotation", "30");
+    await page.locator("#placeSpiceOn").check();
+    await page.fill("#placeSpice", ".SUBCKT DIV a b c\n.ENDS");
+    assert.equal(await page.inputValue("#placeSpiceName"), "DIV");
+    assert.equal(await page.inputValue("#placePort2"), "c");
+    await page.locator("#placePins").scrollIntoViewIfNeeded();
+    await shot("place-model");
+    await click("placeCheck");
+    const { placement, model, part } = lastPlace();
+    assert.equal(placement.side, "bottom");
+    assert.equal(placement.overhang, true);
+    assert.equal(placement.rotation, 30);
+    assert.deepEqual(model.pins, { 1: "a", 2: "b", 3: "c" });
+    assert.equal(part.excludeFromSim, false);
+    await page.selectOption("#placeSide", "top");
+    await page.locator("#placeOverhang").uncheck();
+    await page.fill("#placeRotation", "0");
+    await page.locator("#placeExclude").check();
+
+    // A narrow screen scrolls the dialog, not sideways.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator(".dialog-body").evaluate((d) => (d.scrollTop = 0));
+    await shot("place-mobile");
+    await page.locator(".dialog-body").evaluate((d) => (d.scrollTop = d.scrollHeight));
+    await shot("place-mobile-end");
+    assert.equal(
+      await page.locator(".dialog-body").evaluate((d) => d.scrollWidth <= d.clientWidth),
+      true,
+    );
+    assert.equal(await page.locator("#placeApply").isVisible(), true);
+    await page.setViewportSize({ width: 1280, height: 800 });
+
+    // Enter places the part: one revision.
+    await page.locator("#placeName").press("Enter");
+    await wait("#project", "Rev 1");
+    await ready();
+    assert.equal(await page.locator("#placeDialog").evaluate((d) => d.open), false);
+    await wait("#tree", "J9");
+    await wait("#tree", "sig_1");
+    // The pin name that looks like markup is drawn as text.
+    await wait("#art", hostile);
+    await shot("placed-schematic");
+    await page.locator('[data-tab="PCB"]').click();
+    await ready();
+    await wait("#art", "J9");
+    await shot("placed-pcb");
+    assert.equal(await page.evaluate(() => window.pwned), undefined);
+    assert.equal(await page.locator("img").count(), 0);
+    await click("undo");
+    await wait("#project", "Rev 2");
+    assert.equal((await page.locator("#tree").textContent()).includes("J9"), false);
+    assert.deepEqual(errors, []);
+    console.log("PASS Studio place dialog");
+  } finally {
+    await browser?.close();
+    child.kill();
+    await exited;
+    rmSync(workspace, { recursive: true, force: true });
+  }
+}
 
 async function check() {
   const [, , exe, dir] = process.argv;
@@ -206,7 +400,9 @@ async function check() {
     }
   }
 }
-check().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+check()
+  .then(() => place(process.argv[2], process.argv[3]))
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
