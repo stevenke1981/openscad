@@ -37,6 +37,7 @@
 #include <QLocale>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPainterPathStroker>
 #include <QPen>
 #include <QPushButton>
 #include <QSignalBlocker>
@@ -199,13 +200,62 @@ void paintCustom(QGraphicsScene *scene, const Json& symbol, double cx, double cy
   }
 }
 
-// Copper of a pad around the origin, board Y up turned into scene Y down.
-QPainterPath padPath(const pads::Outline& shape, double scale)
+// A line or an outline widened to `width` with round ends and corners, in scene units.
+QPainterPath widened(const QPainterPath& path, double width)
 {
-  const double width = shape.width * scale, height = shape.height * scale, corner = shape.corner * scale;
-  QPainterPath path;
-  path.addRoundedRect(QRectF(-width / 2, -height / 2, width, height), corner, corner);
-  return QTransform().rotate(-shape.rotation).map(path);
+  QPainterPathStroker stroker;
+  stroker.setWidth(width);
+  stroker.setCapStyle(Qt::RoundCap);
+  stroker.setJoinStyle(Qt::RoundJoin);
+  return stroker.createStroke(path);
+}
+
+// Board millimetres, Y up, to the scene.
+struct BoardMap {
+  double left = 0, top = 0, height = 0, scale = 1;
+  QPointF operator()(const Point& p) const
+  {
+    return {left + p[0] * scale, top + (height - p[1]) * scale};
+  }
+};
+
+// Copper of a pad in the scene. A pad with shapes is the union of widened convex polygons.
+QPainterPath padPath(const pads::Outline& shape, const BoardMap& toScene)
+{
+  if (shape.shapes.empty()) {
+    const double width = shape.width * toScene.scale, height = shape.height * toScene.scale,
+                 corner = shape.corner * toScene.scale;
+    QPainterPath path;
+    path.addRoundedRect(QRectF(-width / 2, -height / 2, width, height), corner, corner);
+    const QPointF center = toScene(shape.center);
+    return QTransform().rotate(-shape.rotation).map(path).translated(center.x(), center.y());
+  }
+  QPainterPath copper;
+  for (const auto& item : pads::shapes(shape)) {
+    const double radius = item.radius * toScene.scale;
+    QPainterPath part;
+    if (item.points.size() == 1) {
+      part.addEllipse(toScene(item.points.front()), radius, radius);
+    } else {
+      part.moveTo(toScene(item.points.front()));
+      for (const auto& point : item.points) part.lineTo(toScene(point));
+      if (item.points.size() > 2) part.closeSubpath();
+      const auto edge = radius > 0 ? widened(part, 2 * radius) : QPainterPath();
+      // A line has no area of its own.
+      part = item.points.size() > 2 ? part.united(edge) : edge;
+    }
+    copper = copper.united(part);
+  }
+  return copper;
+}
+
+// A slot as a stadium: the centres of its round ends widened by its width.
+QPainterPath slotPath(const pads::Hole& hole, const BoardMap& toScene)
+{
+  const auto axis = hole.axis();
+  QPainterPath line(toScene(axis.first));
+  line.lineTo(toScene(axis.second));
+  return widened(line, hole.diameter * toScene.scale);
 }
 
 QPen tracePen(const std::string& net, double width)
@@ -633,6 +683,133 @@ void Panel::pollState()
   }
 }
 
+void paintBoard(QGraphicsScene& scene, const Json& board)
+{
+  const double scale = 12.0;
+  const double width = board.at("width").get<double>();
+  const double height = board.at("height").get<double>();
+  const double left = 30.0;
+  const double top = 78.0;
+  const BoardMap toScene{.left = left, .top = top, .height = height, .scale = scale};
+  bool underside = false;
+  scene.setSceneRect(0, 0, width * scale + 60, height * scale + 135);
+  addText(&scene, 26, 20, "PCB  /  ROUTING VIEW", 11, color("#257d76"), true);
+  addText(&scene, 26, 42,
+          QString("%1 × %2 mm  ·  %3 actual pads")
+            .arg(width, 0, 'g', 5)
+            .arg(height, 0, 'g', 5)
+            .arg(static_cast<qulonglong>(board.value("pads", Json::array()).size())),
+          12, color("#526b78"));
+  scene.addRect(left, top, width * scale, height * scale, QPen(color("#1e4d54"), 3),
+                QBrush(color("#dfece6")));
+  for (int x = 0; x <= width; x += 5)
+    addLine(&scene, left + x * scale, top, left + x * scale, top + height * scale, color("#d1e0db"),
+            0.7);
+  for (int y = 0; y <= height; y += 5)
+    addLine(&scene, left, top + y * scale, left + width * scale, top + y * scale, color("#d1e0db"), 0.7);
+
+  std::map<std::string, Json> footprintInfo;
+  for (const auto& placement : board.value("placements", Json::array())) {
+    const std::string footprint = placement.at("footprint").get<std::string>();
+    const bool custom = placement.contains("land");
+    if (!custom && !footprintInfo.contains(footprint)) {
+      const Json found = scadagent::footprints(Json{{"id", footprint}}).at("footprints").at(0);
+      footprintInfo[footprint] = found;
+    }
+    const Json& definition = custom ? placement.at("land") : footprintInfo.at(footprint);
+    const Json& size = definition.at("body");
+    const double rotation = placement.value("rotation", 0.0);
+    const bool bottom = placement.value("side", std::string("top")) == "bottom";
+    underside = underside || bottom;
+    // The reserved area of a custom footprint need not be centred on its origin. On the bottom the
+    // footprint is mirrored first, then turned.
+    const double cx = custom ? size.at("x").get<double>() * (bottom ? -1 : 1) : 0,
+                 cy = custom ? size.at("y").get<double>() : 0;
+    const double bodyWidth = size.at("width").get<double>(),
+                 bodyHeight = size.at("height").get<double>();
+    QPainterPath local;
+    local.addRoundedRect(QRectF(cx - bodyWidth / 2, cy - bodyHeight / 2, bodyWidth, bodyHeight),
+                         4 / scale, 4 / scale);
+    const QPointF origin = toScene({placement.at("x").get<double>(), placement.at("y").get<double>()});
+    QTransform turned;
+    turned.translate(origin.x(), origin.y());
+    turned.scale(scale, -scale);
+    turned.rotate(rotation);
+    const QPainterPath body = turned.map(local);
+    const QRectF area = body.boundingRect();
+    QPen edge(color(bottom ? "#344e88" : "#395b5a"), 1.5);
+    if (bottom) edge.setStyle(Qt::DashLine);
+    scene.addPath(body, edge, QBrush(color(bottom ? "#e4e9f8" : "#f7f4e9")))->setZValue(2);
+    auto name = QString::fromStdString(placement.value("name", std::string{}));
+    if (bottom) name += " (bottom)";
+    addText(&scene, area.center().x() - 10, area.top() - 25, name, 11,
+            color(bottom ? "#344e88" : "#294447"), true)
+      ->setZValue(3);
+  }
+  for (const auto& trace : board.value("traces", Json::array())) {
+    const Json& points = trace.at("points");
+    if (points.size() < 2) continue;
+    QPainterPath path;
+    path.moveTo(left + points[0][0].get<double>() * scale,
+                top + (height - points[0][1].get<double>()) * scale);
+    for (std::size_t i = 1; i < points.size(); ++i)
+      path.lineTo(left + points[i][0].get<double>() * scale,
+                  top + (height - points[i][1].get<double>()) * scale);
+    const std::string net = trace.value("net", std::string{});
+    const double traceWidth = std::max(1.4, trace.value("width", 0.4) * scale);
+    scene.addPath(path, tracePen(net, traceWidth))->setZValue(4);
+  }
+  for (const auto& pad : board.value("pads", Json::array())) {
+    const std::string net = pad.value("net", std::string{});
+    const auto bore = pads::hole(pad);
+    // A pad without a hole on a lower layer is copper on the bottom side only.
+    const bool bottom = !bore && pad.value("layer", 1) > 1;
+    underside = underside || bottom;
+    QPen copper(tracePen(net, 1).color(), 1.6);
+    if (bottom) copper.setStyle(Qt::DashLine);
+    scene
+      .addPath(padPath(pads::outline(pad), toScene), copper,
+               QBrush(color(bottom ? "#c9d8f5" : "#fcf6d7")))
+      ->setZValue(bottom ? 5.5 : 6);
+    if (!bore) continue;
+    if (bore->slot()) {
+      scene.addPath(slotPath(*bore, toScene), QPen(Qt::NoPen), QBrush(color("#294447")))->setZValue(7);
+      continue;
+    }
+    const auto centre = toScene(bore->center);
+    const double width = bore->diameter * scale;
+    scene
+      .addEllipse(centre.x() - width / 2, centre.y() - width / 2, width, width, QPen(Qt::NoPen),
+                  QBrush(color("#294447")))
+      ->setZValue(7);
+  }
+  for (const auto& hole : pads::unplated(board)) {
+    const QPen edge(color("#395b5a"), 1.5);
+    const QBrush air(color("#eef3f3"));
+    if (hole.slot()) {
+      scene.addPath(slotPath(hole, toScene), edge, air)->setZValue(7);
+      continue;
+    }
+    const auto centre = toScene(hole.center);
+    const double width = hole.diameter * scale;
+    scene.addEllipse(centre.x() - width / 2, centre.y() - width / 2, width, width, edge, air)
+      ->setZValue(7);
+  }
+  for (const auto& via : board.value("vias", Json::array())) {
+    const double x = left + via.at("x").get<double>() * scale;
+    const double y = top + (height - via.at("y").get<double>()) * scale;
+    const double diameter = std::max(5.0, via.value("diameter", 0.8) * scale);
+    scene
+      .addEllipse(x - diameter / 2, y - diameter / 2, diameter, diameter, QPen(color("#344e88"), 1.5),
+                  QBrush(color("#b9c6e9")))
+      ->setZValue(5);
+  }
+  addText(&scene, left, top + height * scale + 14,
+          underside ? "Copper overlay  ·  all layers  ·  dashed blue is the bottom side"
+                    : "Copper overlay  ·  all layers",
+          10, color("#627887"));
+}
+
 void Panel::drawSchematic()
 {
   drawSchematicFrom(state_);
@@ -815,104 +992,7 @@ void Panel::drawBoardFrom(const Json& source)
   }
   try {
     const Json routed = eda::routing(Json{{"action", "view"}, {"project", source.at("project")}});
-    const Json& board = routed.at("board");
-    const double scale = 12.0;
-    const double width = board.at("width").get<double>();
-    const double height = board.at("height").get<double>();
-    const double left = 30.0;
-    const double top = 78.0;
-    boardScene_->setSceneRect(0, 0, width * scale + 60, height * scale + 135);
-    addText(boardScene_, 26, 20, "PCB  /  ROUTING VIEW", 11, color("#257d76"), true);
-    addText(boardScene_, 26, 42,
-            QString("%1 × %2 mm  ·  %3 actual pads")
-              .arg(width, 0, 'g', 5)
-              .arg(height, 0, 'g', 5)
-              .arg(static_cast<qulonglong>(board.value("pads", Json::array()).size())),
-            12, color("#526b78"));
-    boardScene_->addRect(left, top, width * scale, height * scale, QPen(color("#1e4d54"), 3),
-                         QBrush(color("#dfece6")));
-    for (int x = 0; x <= width; x += 5)
-      addLine(boardScene_, left + x * scale, top, left + x * scale, top + height * scale,
-              color("#d1e0db"), 0.7);
-    for (int y = 0; y <= height; y += 5)
-      addLine(boardScene_, left, top + y * scale, left + width * scale, top + y * scale,
-              color("#d1e0db"), 0.7);
-
-    std::map<std::string, Json> footprintInfo;
-    for (const auto& placement : board.value("placements", Json::array())) {
-      const std::string footprint = placement.at("footprint").get<std::string>();
-      const bool custom = placement.contains("land");
-      if (!custom && !footprintInfo.contains(footprint)) {
-        const Json found = scadagent::footprints(Json{{"id", footprint}}).at("footprints").at(0);
-        footprintInfo[footprint] = found;
-      }
-      const Json& definition = custom ? placement.at("land") : footprintInfo.at(footprint);
-      const double bodyWidth = definition.at("body").at("width").get<double>() * scale;
-      const double bodyHeight = definition.at("body").at("height").get<double>() * scale;
-      const int rotation = placement.value("rotation", 0);
-      // The reserved area of a custom footprint need not be centred on its origin.
-      QPointF offset(0, 0);
-      if (custom)
-        offset = QTransform().rotate(rotation).map(QPointF(definition.at("body").at("x").get<double>(),
-                                                           definition.at("body").at("y").get<double>()));
-      const double x = left + (placement.at("x").get<double>() + offset.x()) * scale;
-      const double y = top + (height - placement.at("y").get<double>() - offset.y()) * scale;
-      const double shownWidth = rotation == 90 || rotation == 270 ? bodyHeight : bodyWidth;
-      const double shownHeight = rotation == 90 || rotation == 270 ? bodyWidth : bodyHeight;
-      QPainterPath body;
-      body.addRoundedRect(x - shownWidth / 2, y - shownHeight / 2, shownWidth, shownHeight, 4, 4);
-      boardScene_->addPath(body, QPen(color("#395b5a"), 1.5), QBrush(color("#f7f4e9")))->setZValue(2);
-      addText(boardScene_, x - 10, y - shownHeight / 2 - 25,
-              QString::fromStdString(placement.value("name", std::string{})), 11, color("#294447"), true)
-        ->setZValue(3);
-    }
-    for (const auto& trace : board.value("traces", Json::array())) {
-      const Json& points = trace.at("points");
-      if (points.size() < 2) continue;
-      QPainterPath path;
-      path.moveTo(left + points[0][0].get<double>() * scale,
-                  top + (height - points[0][1].get<double>()) * scale);
-      for (std::size_t i = 1; i < points.size(); ++i)
-        path.lineTo(left + points[i][0].get<double>() * scale,
-                    top + (height - points[i][1].get<double>()) * scale);
-      const std::string net = trace.value("net", std::string{});
-      const double traceWidth = std::max(1.4, trace.value("width", 0.4) * scale);
-      boardScene_->addPath(path, tracePen(net, traceWidth))->setZValue(4);
-    }
-    for (const auto& pad : board.value("pads", Json::array())) {
-      const double x = left + pad.at("x").get<double>() * scale;
-      const double y = top + (height - pad.at("y").get<double>()) * scale;
-      const std::string net = pad.value("net", std::string{});
-      const QColor copper = tracePen(net, 1).color();
-      boardScene_
-        ->addPath(padPath(pads::outline(pad), scale).translated(x, y), QPen(copper, 1.6),
-                  QBrush(color("#fcf6d7")))
-        ->setZValue(6);
-      const double bore = pad.value("drill", 0.0) * scale;
-      if (bore > 0)
-        boardScene_
-          ->addEllipse(x - bore / 2, y - bore / 2, bore, bore, QPen(Qt::NoPen), QBrush(color("#294447")))
-          ->setZValue(7);
-    }
-    for (const auto& hole : pads::unplated(board)) {
-      const double bore = hole.diameter * scale;
-      boardScene_
-        ->addEllipse(left + hole.center[0] * scale - bore / 2,
-                     top + (height - hole.center[1]) * scale - bore / 2, bore, bore,
-                     QPen(color("#395b5a"), 1.5), QBrush(color("#eef3f3")))
-        ->setZValue(7);
-    }
-    for (const auto& via : board.value("vias", Json::array())) {
-      const double x = left + via.at("x").get<double>() * scale;
-      const double y = top + (height - via.at("y").get<double>()) * scale;
-      const double diameter = std::max(5.0, via.value("diameter", 0.8) * scale);
-      boardScene_
-        ->addEllipse(x - diameter / 2, y - diameter / 2, diameter, diameter, QPen(color("#344e88"), 1.5),
-                     QBrush(color("#b9c6e9")))
-        ->setZValue(5);
-    }
-    addText(boardScene_, left, top + height * scale + 14, "Copper overlay  ·  all layers", 10,
-            color("#627887"));
+    paintBoard(*boardScene_, routed.at("board"));
   } catch (const std::exception& error) {
     boardScene_->setSceneRect(0, 0, 900, 560);
     addText(boardScene_, 30, 40,
