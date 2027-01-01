@@ -4,6 +4,7 @@
 
 #include "../eda/project.h"
 #include "../footprints/footprints.h"
+#include "../mechanical/custom.h"
 #include "../precision/detail.h"
 #include "agent.h"
 #include "pads/pads.h"
@@ -318,17 +319,14 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
     report = inspect(design);
   }
   const auto& board = report.at("assembly");
-  for (const auto& placement : board.at("placements"))
-    if (placement.value("side", Json()) == "bottom")
-      throw std::invalid_argument("copper places packages on the top side only and " +
-                                  text(placement, "name") +
-                                  " is on the bottom side. Use eda pcb, case or manufacture");
   std::set<std::string> nets, pourIds;
   if (assembly)
     for (const auto& pad : board.value("pads", Json::array())) nets.insert(text(pad, "net"));
   for (const auto& component : report.at("components")) {
     for (const auto *pin : {"a", "b"}) nets.insert(text(component, pin));
   }
+  for (const auto& part : report.value("custom", Json::array()))
+    for (const auto& pin : part.at("pins")) nets.insert(pin.at("net").get<std::string>());
   const int layers = board.value("layers", 2);
   if (layers < 2 || layers > 32)
     throw std::invalid_argument("board.layers must be an integer from 2 to 32");
@@ -375,7 +373,12 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
   std::vector<DrillSpan> physicalHoles;
   std::vector<Barrel> barrels;
   Json violations = Json::array();
-  std::vector<std::pair<std::string, TopoDS_Shape>> components;
+  struct Package {
+    std::string name;
+    TopoDS_Shape shape;
+    bool generated = false;  // from the height or mesh of a custom footprint
+  };
+  std::vector<Package> components;
   const auto packageFor = [](const std::string& footprint) -> std::string {
     if (footprint == "TO_92") return "TO92_2N3904";
     if (footprint == "SOT23") return "SOT23_PMBT3904";
@@ -416,10 +419,23 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
   Json withoutSolid = Json::array();
   for (const auto& placement : board.at("placements")) {
     const std::string name = text(placement, "name");
-    const std::string packageId = packageFor(text(placement, "footprint"));
+    const bool own = placement.contains("land"), bottom = placement.value("side", Json()) == "bottom";
+    // On the board as it lies in the housing.
+    const auto pose = [&] {
+      return body::Pose{.x = number(placement.at("x"), "placement.x") + housingWall,
+                        .y = number(placement.at("y"), "placement.y") + housingWall,
+                        .rotation = field(placement, "rotation", 0),
+                        .bottom = bottom};
+    };
+    if (own && (placement.at("land").contains("height") || placement.at("land").contains("mesh"))) {
+      const auto part = mechanical_detail::customPart(placement, pose(), housingBase, boardThickness);
+      components.push_back({.name = name, .shape = part.shape, .generated = true});
+      continue;
+    }
+    const std::string packageId = own ? std::string{} : packageFor(text(placement, "footprint"));
     if (packageId.empty()) {
-      // A custom footprint brings its copper but no package solid. Only a housing check needs one.
-      if (placement.contains("land") && !args.contains("housing")) {
+      // A custom footprint without height or mesh brings its copper only. A housing check needs a solid.
+      if (own && !args.contains("housing")) {
         withoutSolid.push_back(name);
         continue;
       }
@@ -429,11 +445,14 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
       continue;
     }
     const auto package = precision_detail::buildPackage(packageId, "nominal");
-    components.emplace_back(
-      name, precision_detail::place(
-              package.shape, number(placement.at("x"), "placement.x") + housingWall,
-              number(placement.at("y"), "placement.y") + housingWall, boardThickness + housingBase,
-              number(placement.at("rotation"), "placement.rotation")));
+    components.push_back(
+      {.name = name,
+       .shape =
+         bottom ? mechanical_detail::posed(package.shape, pose(), housingBase, boardThickness)
+                : precision_detail::place(
+                    package.shape, number(placement.at("x"), "placement.x") + housingWall,
+                    number(placement.at("y"), "placement.y") + housingWall, boardThickness + housingBase,
+                    number(placement.at("rotation"), "placement.rotation"))});
   }
   for (const auto& pad : placed.at("pads")) {
     const std::string net = text(pad, "net");
@@ -773,11 +792,12 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
                                     {"toLayer", barrel.lastLayer},
                                     {"commonVolumeMm3", overlap}});
     }
-    for (const auto& [name, shape] : components) {
-      const double overlap = commonVolume(housingShell, shape);
-      if (overlap > tolerance)
+    for (const auto& component : components) {
+      const double overlap = commonVolume(housingShell, component.shape);
+      // Turned solids that only touch can share a sliver. It counts from 0.000001 mm3 on.
+      if (overlap > (component.generated ? 1e-6 : tolerance))
         housingConflicts.push_back({{"type", "housing_component_interference"},
-                                    {"placement", name},
+                                    {"placement", component.name},
                                     {"commonVolumeMm3", overlap}});
     }
   }
@@ -789,10 +809,7 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
     add(resultShape, transform(shape, shiftX, shiftY, shiftZ));
   }
   for (const auto& barrel : barrels) add(resultShape, transform(barrel.shape, shiftX, shiftY, shiftZ));
-  for (const auto& [name, shape] : components) {
-    (void)name;
-    add(resultShape, shape);
-  }
+  for (const auto& component : components) add(resultShape, component.shape);
   if (!housingShell.IsNull()) add(resultShape, housingShell);
   const bool shapeValid = BRepCheck_Analyzer(resultShape, true).IsValid();
   const bool valid = violations.empty() && conflicts.empty() && housingConflicts.empty() && shapeValid;
@@ -821,6 +838,9 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, c
     result["componentsWithoutSolid"] = std::move(withoutSolid);
     result["modelLimits"].push_back("Custom footprints have no package solid in this model.");
   }
+  if (std::ranges::any_of(components, &Package::generated))
+    result["modelLimits"].push_back(
+      "Custom footprint bodies are made from their height or mesh, not from vendor models.");
   if (valid && action == "step") {
     const Json roundtrip = precision_detail::exportStep(resultShape);
     result["stepRoundtrip"] = roundtrip;

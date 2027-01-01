@@ -1,15 +1,23 @@
-// Every pad and hole of the expanded board in copper, stackup, finish, zones, planes, DFM and boardem.
+// Every pad and hole of the expanded board in copper, stackup, finish, zones, planes, DFM, boardem
+// and X2, and parts with a solid on both sides in copper, stackup, finish, assembly and precision.
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
+#include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <utility>
 #include "agent.h"
+#include "assembly/assembly.h"
 #include "boardem/boardem.h"
 #include "boardroute/boardroute.h"
+#include "cam/cam.h"
 #include "component/component.h"
 #include "copper/artwork.h"
 #include "copper/copper.h"
@@ -19,6 +27,7 @@
 #include "finish/finish.h"
 #include "pads/pads.h"
 #include "planes/planes.h"
+#include "precision/precision.h"
 #include "stackup/stackup.h"
 #include "x2/x2.h"
 #include "zones/zones.h"
@@ -155,7 +164,7 @@ Json landPad(const char *number, const char *type, const char *shape, double x, 
 }
 
 // A placed library component: the way a user brings these pads into copper, stackup and finish.
-Json customProject()
+Json customProject(const Json& partHeight = nullptr)
 {
   auto part =
     scadagent::component::execute({{"action", "template"}, {"kind", "blank"}, {"name", "Kinds"}})
@@ -198,15 +207,16 @@ Json customProject()
                       {"placements", Json::array()}}}};
   const auto base =
     eda::project({{"action", "create"}, {"id", "pad-kinds"}, {"design", design}}).at("project");
-  const auto change = eda::placeComponent(
-    {{"action", "place"},
-     {"project", base},
-     {"expectedRevision", 0},
-     {"component", part},
-     {"id", "kinds"},
-     {"part", {{"id", "u1"}, {"sheet", "main"}, {"name", "U1"}, {"excludeFromSim", true}}},
-     {"connect", {{"1", "n1"}, {"2", "n2"}, {"3", "n3"}, {"4", "n4"}, {"5", "n5"}}},
-     {"placement", {{"id", "pu1"}, {"x", 20}, {"y", 15}}}});
+  Json request{{"action", "place"},
+               {"project", base},
+               {"expectedRevision", 0},
+               {"component", part},
+               {"id", "kinds"},
+               {"part", {{"id", "u1"}, {"sheet", "main"}, {"name", "U1"}, {"excludeFromSim", true}}},
+               {"connect", {{"1", "n1"}, {"2", "n2"}, {"3", "n3"}, {"4", "n4"}, {"5", "n5"}}},
+               {"placement", {{"id", "pu1"}, {"x", 20}, {"y", 15}}}};
+  if (!partHeight.is_null()) request["height"] = partHeight;
+  const auto change = eda::placeComponent(request);
   return eda::execute({{"action", "apply"},
                        {"project", base},
                        {"expectedRevision", 0},
@@ -404,7 +414,7 @@ void checkDfm()
   simple["drills"].erase(2);
   const auto whole = eda::dfm({{"board", simple}});
   assert(whole.at("valid") == true && whole.at("holeCount") == 4);
-  assert(refused([&] { (void)eda::x2({{"board", simple}}); }, "x2 supports round pads only"));
+  assert(eda::x2({{"board", simple}}).at("valid") == true);
   if (gerberTakesShapes() && drcTakesSeveralShapes())
     assert(eda::dfm({{"board", board}}).at("valid") == true);
   else std::cout << "padmodules: dfm DRC of shapes pads and rings not checked, needs other packages\n";
@@ -550,6 +560,18 @@ void checkFinish()
   assert(near(volume(result, "ts"), (4 * 0.2 + pi * 0.01 - cut) * 0.012));
 }
 
+// A list, because braces around one Json give that value and not an array of it.
+Json boardWith(const std::vector<Json>& placements)
+{
+  return {{"width", 40},
+          {"height", 30},
+          {"layers", 2},
+          {"thickness", 1.6},
+          {"clearance", 0.2},
+          {"pads", Json::array()},
+          {"placements", placements}};
+}
+
 // The same three with a library component on the board, through their public entry points.
 void checkCustomFootprint()
 {
@@ -579,6 +601,30 @@ void checkCustomFootprint()
   fit["housingStep"] = "ISO-10303-21;";
   assert(refused([&] { (void)eda::stackup(fit); }, "no package solid"));
 
+  // With a height the footprint brings a solid, and the housing is checked against it.
+  const auto tall = customProject(2);
+  auto solid = eda::copper({{"project", tall}});
+  assert(solid.at("valid") == true && !solid.contains("componentsWithoutSolid"));
+  solid = eda::copper({{"project", tall}, {"housing", Json::object()}});
+  // The leads of the through-hole pads reach into the floor that the board rests on.
+  assert(solid.at("violations").empty() && solid.at("valid") == false);
+  assert(std::ranges::any_of(solid.at("housingConflicts"), [](const Json& item) {
+    return item.at("type") == "housing_component_interference" && item.at("placement") == "U1";
+  }));
+  const auto bare = boardWith({});
+  const auto probe = eda::copper_detail::buildStackup({{"layers", layers}, {"action", "step"}}, &bare);
+  auto fitted = stack;
+  fitted["project"] = tall;
+  fitted["housingStep"] = probe.at("step");
+  fitted["housingTransform"] = {{"x", 100}};
+  const auto clear = eda::stackup(fitted);
+  assert(clear.at("valid") == true && clear.at("componentCount") == 1);
+  assert(clear.at("packageCoverage").at(0).at("precision") == "height");
+  auto finishedTall = stack;
+  finishedTall["project"] = tall;
+  const auto withSolid = eda::finish(finishedTall);
+  assert(withSolid.at("valid") == true && withSolid.at("componentCount") == 1);
+
   auto masked = stack;
   masked["mask"] = {{"clearanceMm", 0.1}};
   const auto finished = eda::finish(masked);
@@ -590,6 +636,417 @@ void checkCustomFootprint()
   const double smd = open(2, 6, 0.1) + open(0.55, 3.2, 0.35) + open(0, 4, 0.6);
   assert(near(volume(finished, "tm"), (1200 - through - smd) * 0.01));
   assert(near(volume(finished, "bm"), (1200 - through) * 0.01));
+}
+
+// --- X2 ---------------------------------------------------------------------------------------
+
+std::size_t occurrences(const std::string& text, const std::string& token)
+{
+  std::size_t count = 0;
+  for (auto at = text.find(token); at != std::string::npos; at = text.find(token, at + 1)) ++count;
+  return count;
+}
+
+void checkX2()
+{
+  auto board = allKinds();
+  board["pads"].push_back(anglePad("M1", "H", 31, 13));
+  // Two pads of pin 3, as a footprint with a repeated pad number expands.
+  board["pads"].push_back(pad("U1.3", "J", 31, 22, 1.0));
+  board["pads"].push_back(pad("U1.3@2", "J", 33, 22, 1.0));
+  board["traces"].push_back({{"net", "J"}, {"width", 0.3}, {"points", {{31, 22}, {33, 22}}}});
+  board["drills"].push_back({{"name", "H4"},
+                             {"x", 33},
+                             {"y", 9},
+                             {"diameter", 1.0},
+                             {"oblong", {{"length", 2.0}, {"rotation", 30}}}});
+  const auto artwork = [&](const char *kind, int layer) {
+    const auto result = eda::x2(
+      {{"board", board}, {"kind", kind}, {"layer", layer}, {"rules", {{"maskClearanceMm", 0.05}}}});
+    assert(result.at("valid") == true && result.at("camVerified") == true);
+    const auto gerber = result.at("gerber").get<std::string>();
+    const auto read = eda::cam({{"gerber", gerber}, {"reference", gerber}});
+    assert(read.at("valid") == true && read.at("compared") == true);
+    assert(read.at("artwork").at("flashes").size() == result.at("artwork").at("flashes").size());
+    return gerber;
+  };
+
+  const auto top = artwork("copper", 1);
+  // The preview gets the outline of upright rectangles and ovals.
+  const auto shown = eda::x2({{"board", board}}).at("artwork").at("flashes");
+  assert(shown.at(0).at("shape") == "R" && shown.at(1).at("shape") == "O" &&
+         !shown.at(3).contains("shape"));
+  for (const char *block :
+       {"%TA.AperFunction,SMDPad,CuDef*%\n%ADD10R,2.000000X1.000000*%\n%TD*%\n",
+        "%ADD11O,1.000000X3.000000*%", "%TA.AperFunction,SMDPad,CuDef*%\n%AMPAD12*21,1,",
+        "%TA.AperFunction,SMDPad,CuDef*%\n%AMPAD13*\n4,1,4,",
+        "%TA.AperFunction,ComponentPad*%\n%ADD14O,1.600000X3.200000*%\n%TD*%\n",
+        "%TA.AperFunction,ComponentPad*%\n%ADD15R,2.000000X2.000000*%\n%TD*%\n",
+        "%TA.AperFunction,WasherPad*%\n%ADD16C,2.400000*%\n%TD*%\n"})
+    assert(top.contains(block));
+  assert(occurrences(top, "%TA.AperFunction,") == occurrences(top, "%ADD"));
+  assert(occurrences(top, "%TO.P,U1,3*%") == 2 && !top.contains("@"));
+  assert(occurrences(top, "D03*") == 10);
+  // The macros are compared, not only their size.
+  auto changed = top;
+  changed.replace(changed.find("2.500000,-0.500000"), 8, "2.400000");
+  assert(eda::cam({{"gerber", changed}, {"reference", top}}).at("valid") == false);
+
+  const auto bottom = artwork("copper", 2);
+  assert(occurrences(bottom, "D03*") == 3);
+  assert(bottom.contains("%TA.AperFunction,WasherPad*%") && !bottom.contains("SMDPad"));
+
+  // Every pad of the side and every unplated hole or slot is open in the mask.
+  const auto mask = artwork("mask", 1);
+  assert(occurrences(mask, "D03*") == 14 && !mask.contains("%TA."));
+  assert(mask.contains("C,1.100000*%") && mask.contains("O,3.100000X1.100000*%"));
+  assert(mask.contains("X23000000Y13000000D03*") && mask.contains(",30.000000*"));
+  assert(occurrences(artwork("mask", 2), "D03*") == 7);
+
+  // No paste in holes and none on the copper ring around an unplated hole.
+  const auto paste = artwork("paste", 1);
+  assert(occurrences(paste, "D03*") == 7 && !paste.contains("X11000000Y13000000D03*"));
+
+  // The CAM audit flashes a macro but does not draw with it.
+  const std::string head =
+    "%TF.FileFunction,Copper,L1,Top*%\n%TF.FilePolarity,Positive*%\n%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\n"
+    "%AMM1*1,1,1.0,0,0*%\n%TA.AperFunction,Conductor*%\n%ADD10M1*%\n%TD*%\nG01*\nD10*\n%TO.N,A*%\n";
+  const auto drawn = eda::cam({{"gerber", head + "X0Y0D02*\nX1000000Y0D01*\n%TD*%\nM02*\n"}});
+  assert(drawn.at("reason").get<std::string>().contains("standard aperture"));
+  auto unknown = head;
+  unknown.replace(unknown.find("ADD10M1"), 7, "ADD10M2");
+  assert(eda::cam({{"gerber", unknown}}).at("reason").get<std::string>().contains("macro"));
+  auto variable = head;
+  variable.replace(variable.find("1,1,1.0"), 7, "1,1,$1,");
+  assert(eda::cam({{"gerber", variable}}).at("reason").get<std::string>().contains("macro"));
+}
+
+// --- parts with solids ------------------------------------------------------------------------
+
+// A closed box as a triangle mesh, the 3D model of a custom part.
+Json boxMesh(double x0, double y0, double z0, double x1, double y1, double z1)
+{
+  const Json points = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
+                       {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+  const Json faces = {{0, 2, 1}, {0, 3, 2}, {4, 5, 6}, {4, 6, 7}, {0, 1, 5}, {0, 5, 4},
+                      {2, 3, 7}, {2, 7, 6}, {0, 4, 7}, {0, 7, 3}, {1, 2, 6}, {1, 6, 5}};
+  return {{"points", points}, {"faces", faces}};
+}
+
+// A 2 x 1 x 1 mm box from x = 10 to 12, far beside the only pad of its footprint.
+Json boxLand()
+{
+  return {{"pads", {{{"number", "1"}, {"x", 0}, {"y", 0}, {"diameter", 1}}}},
+          {"holes", Json::array()},
+          {"inBom", true},
+          {"body", {{"x", 11}, {"y", 0.5}, {"width", 2}, {"height", 1}}},
+          {"mesh", boxMesh(10, 0, 0, 12, 1, 1)}};
+}
+
+// A package with one lead through the board and a pad on the far side of the part.
+Json leadLand()
+{
+  return {{"pads",
+           {{{"number", "1"}, {"x", 0}, {"y", 0}, {"diameter", 1.6}, {"drill", 0.8}},
+            {{"number", "2"}, {"x", 4}, {"y", 0}, {"diameter", 1}, {"bottom", true}}}},
+          {"holes", Json::array()},
+          {"inBom", true},
+          {"body", {{"x", 0}, {"y", 0}, {"width", 3}, {"height", 3}}},
+          {"height", 2}};
+}
+
+Json placed(const char *name, const Json& land, double rotation, const char *side, double x = 20)
+{
+  Json nets = Json::array();
+  for (const auto& item : land.at("pads")) nets.push_back("n" + item.at("number").get<std::string>());
+  return {{"name", name}, {"footprint", "Own"},   {"land", land}, {"nets", nets}, {"x", x},
+          {"y", 15},      {"rotation", rotation}, {"side", side}};
+}
+
+// Extent {x0, x1, y0, y1, z0, z1} of the points of a STEP model that lie under a height.
+std::array<double, 6> extent(const Json& model, double under = 1e9)
+{
+  const auto& step = model.get_ref<const std::string&>();
+  constexpr double inf = std::numeric_limits<double>::infinity();
+  constexpr std::string_view mark = "CARTESIAN_POINT('',(";
+  std::array<double, 6> result{inf, -inf, inf, -inf, inf, -inf};
+  for (auto at = step.find(mark); at != std::string::npos; at = step.find(mark, at + 1)) {
+    const char *text = step.c_str() + at + mark.size();
+    std::array<double, 3> p{};
+    std::size_t count = 0;
+    while (count < 3) {
+      char *end = nullptr;
+      p.at(count++) = std::strtod(text, &end);
+      if (*end != ',') break;
+      text = end + 1;
+    }
+    if (count < 3 || p[2] >= under) continue;  // 2D curves on faces have two values
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+      result.at(2 * axis) = std::min(result.at(2 * axis), p.at(axis));
+      result.at(2 * axis + 1) = std::max(result.at(2 * axis + 1), p.at(axis));
+    }
+  }
+  return result;
+}
+
+// The box of boxLand on the bottom at (20, 15): mirrored, then turned.
+void assertBoxBelow(const Json& step)
+{
+  const auto found = extent(step, -0.1);  // below the foil of the pads
+  const double c = std::cos(33 * pi / 180), s = std::sin(33 * pi / 180);
+  std::array<double, 4> wanted{1e9, -1e9, 1e9, -1e9};
+  for (const double x : {-10.0, -12.0})
+    for (const double y : {0.0, 1.0}) {
+      const double bx = 20 + c * x - s * y, by = 15 + s * x + c * y;
+      wanted = {std::min(wanted[0], bx), std::max(wanted[1], bx), std::min(wanted[2], by),
+                std::max(wanted[3], by)};
+    }
+  for (std::size_t i = 0; i < 4; ++i) assert(near(found.at(i), wanted.at(i), 1e-5));
+  assert(near(found[4], -1));
+}
+
+const Json& stackupLayers()
+{
+  static const Json layers{layer("bm", "soldermask", 0.01), layer("L2", "copper", foil),
+                           layer("core", "dielectric", 1.5), layer("L1", "copper", foil),
+                           layer("tm", "soldermask", 0.01)};
+  return layers;
+}
+
+void checkBothSides()
+{
+  const Json step{{"action", "step"}};
+  const auto copper = [&](const Json& board) {
+    const auto result = eda::copper_detail::build(step, nullptr, &board);
+    assert(result.at("valid") == true && !result.contains("componentsWithoutSolid"));
+    return result;
+  };
+  const auto stackup = [](const Json& board) {
+    return eda::copper_detail::buildStackup({{"layers", stackupLayers()}, {"action", "step"}}, &board);
+  };
+  const auto below = boardWith({placed("U1", boxLand(), 33, "bottom")});
+  const auto above = boardWith({placed("U1", boxLand(), 33, "top")});
+
+  // Copper: the solid of a custom footprint on either side.
+  auto result = copper(below);
+  assertBoxBelow(result.at("step"));
+  assert(result.at("modelLimits").dump().contains("height or mesh"));
+  result = copper(above);
+  assert(near(extent(result.at("step"))[4], 0) && near(extent(result.at("step"))[5], 2.6));
+
+  // A lead of a bottom part comes out of the top, and its far side pad is top copper.
+  result = copper(boardWith({placed("U2", leadLand(), 0, "bottom")}));
+  assert(near(extent(result.at("step"))[4], -2) && near(extent(result.at("step"))[5], 1.6 + 1));
+  assert(near(conductor(result, 1, "n2"), pi / 4 * foil) && conductor(result, 2, "n2") == 0);
+  assert(conductor(result, 2, "n1") > 0);
+
+  // A catalog package on the bottom is the top one turned over.
+  const Json dip{{"name", "U3"},
+                 {"footprint", "DIP_8"},
+                 {"nets", {"a", "b", "c", "d", "e", "f", "g", "h"}},
+                 {"x", 20},
+                 {"y", 15},
+                 {"rotation", 30}};
+  auto under = dip;
+  under["side"] = "bottom";
+  const auto top = extent(copper(boardWith({dip})).at("step"));
+  const auto bottom = extent(copper(boardWith({under})).at("step"));
+  assert(near(bottom[4], 1.6 - top[5], 1e-5) && near(bottom[5], 1.6 - top[4], 1e-5));
+  assert(bottom[4] < -1);
+
+  // Stackup: no part runs into the board, and parts collide on the same side only.
+  result = stackup(below);
+  assert(result.at("valid") == true && result.at("componentCount") == 1);
+  assert(result.at("packageCoverage").at(0).at("precision") == "mesh");
+  assertBoxBelow(result.at("step"));
+  result = stackup(boardWith({placed("U2", leadLand(), 0, "bottom", 8), under}));
+  assert(result.at("valid") == true && result.at("componentCount") == 2);
+  assert(result.at("packageCoverage").at(0).at("precision") == "height");
+  // A catalog package on the bottom is turned over here too.
+  const auto lower = extent(stackup(boardWith({under})).at("step"));
+  const auto upper = extent(stackup(boardWith({dip})).at("step"));
+  assert(lower[4] < upper[4] && near(lower[4] + upper[5], lower[5] + upper[4], 1e-5));
+  result =
+    stackup(boardWith({placed("U1", boxLand(), 33, "bottom"), placed("U2", boxLand(), 33, "bottom")}));
+  assert(result.at("valid") == false && result.at("interferences").size() == 1);
+  assert(near(result.at("interferences").at(0).at("commonVolumeMm3"), 2));
+  assert(stackup(boardWith({placed("U1", boxLand(), 33, "top"), placed("U2", boxLand(), 33, "bottom")}))
+           .at("valid") == true);
+
+  const auto finished =
+    eda::copper_detail::buildFinish({{"layers", stackupLayers()}, {"action", "step"}}, &below);
+  assert(finished.at("valid") == true && finished.at("componentCount") == 1);
+  assertBoxBelow(finished.at("step"));
+}
+
+// Two placements that a catalog design holds: R1 on the asked side.
+Json catalogProject(const char *footprint, const char *side)
+{
+  const Json design{
+    {"sheets", Json::array({{{"id", "main"}}})},
+    {"parts",
+     Json::array({{{"id", "r"}, {"sheet", "main"}, {"name", "R1"}, {"type", "R"}, {"value", 10}}})},
+    {"junctions", Json::array()},
+    {"wires", Json::array()},
+    {"board",
+     {{"width", 40},
+      {"height", 30},
+      {"thickness", 1.6},
+      {"placements", Json::array({{{"id", "p"},
+                                   {"part", "r"},
+                                   {"footprint", footprint},
+                                   {"x", 20},
+                                   {"y", 15},
+                                   {"rotation", 30},
+                                   {"side", side}}})}}}};
+  return eda::project({{"action", "create"}, {"id", "sides"}, {"design", design}}).at("project");
+}
+
+// A library component with the box of boxLand, placed once for each side in the list. Each one is
+// 1.5 mm further along the turned axis, so that the pads stay apart and the boxes share 0.5 mm3.
+Json boxProject(const std::vector<const char *>& sides)
+{
+  auto part = scadagent::component::execute({{"action", "template"}, {"kind", "blank"}, {"name", "Box"}})
+                .at("component");
+  part["reference"] = "U";
+  part["symbol"]["pins"] = Json::array({{{"number", "1"},
+                                         {"name", "P1"},
+                                         {"type", "passive"},
+                                         {"shape", "line"},
+                                         {"x", -7.62},
+                                         {"y", 0},
+                                         {"rotation", 0},
+                                         {"length", 2.54},
+                                         {"hidden", false},
+                                         {"unit", 1},
+                                         {"style", 1},
+                                         {"nameSize", 1.27},
+                                         {"numberSize", 1.27},
+                                         {"extra", Json::array()}}});
+  part["land"]["name"] = "Box_Land";
+  part["land"]["graphics"] = Json::array();
+  part["land"]["pads"] = Json::array({landPad("1", "smd", "rect", 0, 0, 1, 1)});
+  const Json design{
+    {"sheets", Json::array({{{"id", "main"}}})},
+    {"parts", Json::array()},
+    {"junctions", Json::array()},
+    {"wires", Json::array()},
+    {"board", {{"width", 40}, {"height", 30}, {"layers", 2}, {"placements", Json::array()}}}};
+  auto project = eda::project({{"action", "create"}, {"id", "boxes"}, {"design", design}}).at("project");
+  for (std::size_t i = 0; i < sides.size(); ++i) {
+    const auto number = std::to_string(i + 1);
+    // Placed apart, then moved together: placing does not put one part on another.
+    Json request{
+      {"action", "place"},
+      {"project", project},
+      {"expectedRevision", project.at("revision")},
+      {"part",
+       {{"id", "u" + number}, {"sheet", "main"}, {"name", "U" + number}, {"excludeFromSim", true}}},
+      {"connect", {{"1", "n" + number}}},
+      {"placement", {{"id", "pu" + number}, {"x", 5 + 5 * i}, {"y", 5}}}};
+    if (i == 0) {
+      request["component"] = part;
+      request["id"] = "box";
+      request["mesh"] = boxMesh(10, 0, 0, 12, 1, 1);
+    } else request["library"] = "box";
+    const auto change = eda::placeComponent(request);
+    project = eda::execute({{"action", "apply"},
+                            {"project", project},
+                            {"expectedRevision", project.at("revision")},
+                            {"changes", change.at("changes")}})
+                .at("project");
+    const double along = 1.5 * static_cast<double>(i);
+    project = eda::execute({{"action", "apply"},
+                            {"project", project},
+                            {"expectedRevision", project.at("revision")},
+                            {"changes",
+                             {{{"collection", "placements"},
+                               {"id", "pu" + number},
+                               {"after",
+                                {{"id", "pu" + number},
+                                 {"part", "u" + number},
+                                 {"x", 20 + along * std::cos(33 * pi / 180)},
+                                 {"y", 15 + along * std::sin(33 * pi / 180)},
+                                 {"rotation", 33},
+                                 {"side", sides[i]}}}}}}})
+                .at("project");
+  }
+  return project;
+}
+
+void checkAssembly()
+{
+  const auto run = [](const Json& project, const Json& packages = Json::object()) {
+    return eda::assembly({{"action", "step"}, {"project", project}, {"packages", packages}});
+  };
+  // A custom footprint on the bottom, mirrored and turned.
+  auto result = run(boxProject({"bottom"}));
+  assert(result.at("valid") == true && result.at("drills") == 0);
+  assert(result.at("placements").at(0).at("side") == "bottom");
+  assertBoxBelow(result.at("step"));
+  result = run(boxProject({"bottom", "bottom"}));
+  assert(result.at("valid") == false && result.at("conflicts").size() == 1);
+  assert(near(result.at("conflicts").at(0).at("commonVolumeMm3"), 0.5));
+  assert(run(boxProject({"top", "bottom"})).at("valid") == true);
+
+  // Its holes are drilled, so leads pass through the board on either side.
+  auto project = customProject(2);
+  result = run(project);
+  assert(result.at("valid") == true && result.at("drills") == 3);
+  project = eda::execute({{"action", "apply"},
+                          {"project", project},
+                          {"expectedRevision", project.at("revision")},
+                          {"changes",
+                           {{{"collection", "placements"},
+                             {"id", "pu1"},
+                             {"after",
+                              {{"id", "pu1"},
+                               {"part", "u1"},
+                               {"x", 20},
+                               {"y", 15},
+                               {"rotation", 30},
+                               {"side", "bottom"}}}}}}})
+              .at("project");
+  result = run(project);
+  assert(result.at("valid") == true && result.at("drills") == 3);
+  // Without height or mesh there is no solid to check, and a catalog package does not fit.
+  result = run(customProject());
+  assert(result.at("valid") == false &&
+         result.at("violations").at(0).at("type") == "unsupported_footprint");
+  result = run(customProject(2), {{"pu1", "CHIP0805_RC0805FR_07100KL"}});
+  assert(result.at("violations").size() == 1 &&
+         result.at("violations").at(0).at("type") == "package_footprint_mismatch");
+
+  // Catalog packages: the drilled board takes a part with leads at an angle on the bottom.
+  result = run(catalogProject("DIP_8", "bottom"));
+  assert(result.at("valid") == true && result.at("drills") == 8);
+  assert(result.at("placements").at(0).at("side") == "bottom");
+  const auto low = extent(result.at("step"));
+  const auto high = extent(run(catalogProject("DIP_8", "top")).at("step"));
+  assert(low[4] < high[4] && near(low[4] + high[5], 1.6, 1e-5) && near(low[5] + high[4], 1.6, 1e-5));
+  assert(refused([&] { (void)run(catalogProject("DIP_8", "left")); }, "top or bottom"));
+
+  const auto mounted = [](const char *side) {
+    return eda::precision({{"action", "step"},
+                           {"packageId", "CHIP0805_RC0805FR_07100KL"},
+                           {"project", catalogProject("CHIP_0805", side)},
+                           {"placementId", "p"}});
+  };
+  const auto lower = mounted("bottom"), upper = mounted("top");
+  assert(lower.at("valid") == true && lower.at("side") == "bottom");
+  assert(upper.at("valid") == true && !upper.contains("side"));
+  const double depth = extent(lower.at("step"))[4];
+  assert(depth < -0.3 && near(extent(upper.at("step"))[4], 0));
+  assert(near(extent(upper.at("step"))[5], 1.6 - depth));
+}
+
+// A net that only custom parts use can be poured.
+void checkPourNet()
+{
+  const Json pour{
+    {"id", "p"}, {"layer", 1}, {"net", "n1"}, {"points", {{1, 1}, {10, 1}, {10, 10}, {1, 10}}}};
+  const auto result = eda::copper({{"project", customProject()}, {"pours", Json::array({pour})}});
+  assert(result.at("valid") == true && near(conductor(result, 1, "n1"), (81 + 2) * foil));
 }
 
 // --- boardem ----------------------------------------------------------------------------------
@@ -665,10 +1122,14 @@ int main()
   checkZones();
   checkPlanes();
   checkDfm();
+  checkX2();
   if (checkCopper()) {
     checkStackup();
     checkFinish();
     checkCustomFootprint();
+    checkPourNet();
+    checkBothSides();
+    checkAssembly();
   }
   checkBoardem();
 }

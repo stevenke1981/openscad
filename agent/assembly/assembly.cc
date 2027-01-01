@@ -1,12 +1,15 @@
 #include "assembly.h"
 
 #include "../eda/project.h"
+#include "../mechanical/custom.h"
 #include "../precision/detail.h"
 #include "agent.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <map>
 #include <numbers>
 #include <set>
@@ -19,11 +22,13 @@
 #ifdef SCADAGENT_OCCT_AVAILABLE
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBndLib.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <Bnd_Box.hxx>
 #include <GProp_GProps.hxx>
 #include <Precision.hxx>
 #include <TopoDS_Compound.hxx>
@@ -74,8 +79,12 @@ Json resolveDesign(const Json& projectFile)
 struct Resolved {
   std::string id, name, footprint, packageId;
   double x = 0, y = 0, rotation = 0;
+  bool bottom = false;
   precision_detail::PackageShape model;
   TopoDS_Shape shape;
+  Json own;  // the placement with its own footprint, null for a catalog package
+  bool overhang = false;
+  std::vector<TopoDS_Shape> solids{};  // of a custom footprint, checked one by one
 };
 
 void add(TopoDS_Compound& compound, const TopoDS_Shape& shape)
@@ -112,6 +121,28 @@ TopoDS_Shape drilledBoard(double width, double height, double thickness,
   cut.Build();
   if (!cut.IsDone()) throw std::runtime_error("OCCT board drill boolean failed");
   return cut.Shape();
+}
+
+Bnd_Box boundsOf(const TopoDS_Shape& shape)
+{
+  Bnd_Box result;
+  BRepBndLib::Add(shape, result);
+  return result;
+}
+
+// Common volume of two parts when one of them has a custom footprint, solid by solid.
+double sharedVolume(const Resolved& a, const Resolved& b)
+{
+  const auto solids = [](const Resolved& item) {
+    return item.solids.empty() ? std::vector<TopoDS_Shape>{item.shape} : item.solids;
+  };
+  double volume = 0;
+  for (const auto& first : solids(a)) {
+    const auto area = boundsOf(first);
+    for (const auto& second : solids(b))
+      if (!area.IsOut(boundsOf(second))) volume += commonVolume(first, second);
+  }
+  return volume;
 }
 
 bool broadPhaseOverlap(const Resolved& a, const Resolved& b)
@@ -165,23 +196,75 @@ Json assembly(const Json& args)
       if (part.contains("id") && part.contains("name") && part.at("id").is_string() &&
           part.at("name").is_string())
         partNames[part.at("id").get<std::string>()] = part.at("name").get<std::string>();
+  // Parts with a library component bring their footprint, and their placement is laid out first.
+  std::set<std::string> libraryParts;
+  if (design.contains("parts") && design.at("parts").is_array())
+    for (const auto& part : design.at("parts"))
+      if (part.contains("component") && part.contains("id") && part.at("id").is_string())
+        libraryParts.insert(part.at("id").get<std::string>());
+  Json laidOut;
   std::set<std::string> acceptedKeys;
   Json violations = Json::array();
 #ifdef SCADAGENT_OCCT_AVAILABLE
   std::vector<Resolved> resolved;
 #endif
   Json placementResult = Json::array();
-  for (const auto& item : placements) {
-    if (!item.is_object() || !item.contains("footprint") || !item.at("footprint").is_string())
+  for (std::size_t index = 0; index < placements.size(); ++index) {
+    const auto& item = placements.at(index);
+    const bool custom = item.is_object() && libraryParts.contains(item.value("part", ""));
+    if (!custom &&
+        (!item.is_object() || !item.contains("footprint") || !item.at("footprint").is_string()))
       throw std::invalid_argument("each board placement needs a string footprint");
     const std::string id = item.value("id", item.value("part", ""));
     const std::string part = item.value("part", "");
     const std::string name = item.value("name", partNames.contains(part) ? partNames.at(part) : id);
-    const std::string footprint = item.at("footprint").get<std::string>();
     const std::string key = id.empty() ? name : id;
-    if (item.value("side", Json()) == "bottom")
-      throw std::invalid_argument("assembly places packages on the top side only and " + name +
-                                  " is on the bottom side. Use eda pcb, case or manufacture");
+    const Json side = item.value("side", Json("top"));
+    if (side != "top" && side != "bottom")
+      throw std::invalid_argument("side of " + name + " must be top or bottom");
+    const bool bottom = side == "bottom";
+    if (custom) {
+      if (laidOut.is_null()) laidOut = inspect(design).at("assembly").at("placements");
+      const Json& own = laidOut.at(index);
+      const std::string footprint = own.at("footprint").get<std::string>();
+      const Json& land = own.at("land");
+      const bool mapped = supplied.contains(key) || supplied.contains(name);
+      if (supplied.contains(key)) acceptedKeys.insert(key);
+      if (supplied.contains(name)) acceptedKeys.insert(name);
+      if (mapped) {
+        violations.push_back({{"type", "package_footprint_mismatch"},
+                              {"placement", name},
+                              {"footprint", footprint},
+                              {"packageId", supplied.at(supplied.contains(key) ? key : name)}});
+        continue;
+      }
+      if (!land.contains("height") && !land.contains("mesh")) {
+        violations.push_back(
+          {{"type", "unsupported_footprint"}, {"placement", name}, {"footprint", footprint}});
+        continue;
+      }
+      const double x = numeric(item, "x"), y = numeric(item, "y"), rotation = numeric(item, "rotation");
+      placementResult.push_back({{"id", key},
+                                 {"name", name},
+                                 {"footprint", footprint},
+                                 {"x", x},
+                                 {"y", y},
+                                 {"rotation", rotation}});
+      if (bottom) placementResult.back()["side"] = "bottom";
+#ifdef SCADAGENT_OCCT_AVAILABLE
+      Resolved body;
+      body.name = name;
+      body.x = x;
+      body.y = y;
+      body.rotation = rotation;
+      body.bottom = bottom;
+      body.own = own;
+      body.overhang = own.value("overhang", false);
+      resolved.push_back(std::move(body));
+#endif
+      continue;
+    }
+    const std::string footprint = item.at("footprint").get<std::string>();
     const std::string defaultPackage(compatiblePackage(footprint));
     const bool hasIdMapping = supplied.contains(key);
     const bool hasNameMapping = supplied.contains(name);
@@ -223,6 +306,7 @@ Json assembly(const Json& args)
                                {"x", x},
                                {"y", y},
                                {"rotation", rotation}});
+    if (bottom) placementResult.back()["side"] = "bottom";
 #ifdef SCADAGENT_OCCT_AVAILABLE
     Resolved body;
     body.id = key;
@@ -232,6 +316,7 @@ Json assembly(const Json& args)
     body.x = x;
     body.y = y;
     body.rotation = rotation;
+    body.bottom = bottom;
     resolved.push_back(std::move(body));
 #endif
   }
@@ -272,9 +357,25 @@ Json assembly(const Json& args)
     return result;
   }
   std::vector<std::array<double, 5>> holes;
+  std::vector<mechanical_detail::Drill> ownDrills;
   for (auto& item : resolved) {
+    const body::Pose pose{.x = item.x, .y = item.y, .rotation = item.rotation, .bottom = item.bottom};
+    if (!item.own.is_null()) {
+      auto part = mechanical_detail::customPart(item.own, pose, 0, thickness);
+      item.shape = std::move(part.shape);
+      item.solids = std::move(part.solids);
+      std::ranges::move(part.drills, std::back_inserter(ownDrills));
+      double x1, y1, z1, x2, y2, z2;
+      boundsOf(item.shape).Get(x1, y1, z1, x2, y2, z2);
+      if (!item.overhang && (x1 < -1e-5 || y1 < -1e-5 || x2 > width + 1e-5 || y2 > height + 1e-5))
+        violations.push_back(
+          {{"type", "component_outside_board"}, {"placement", item.name}, {"bounds", {x1, y1, x2, y2}}});
+      continue;
+    }
     item.model = precision_detail::buildPackage(item.packageId, variant);
-    item.shape = precision_detail::place(item.model.shape, item.x, item.y, thickness, item.rotation);
+    item.shape = item.bottom
+                   ? mechanical_detail::posed(item.model.shape, pose, 0, thickness)
+                   : precision_detail::place(item.model.shape, item.x, item.y, thickness, item.rotation);
     const double c = std::abs(std::cos(item.rotation * std::numbers::pi / 180.0));
     const double s = std::abs(std::sin(item.rotation * std::numbers::pi / 180.0));
     const double halfX = (item.model.envelopeX * c + item.model.envelopeY * s) / 2;
@@ -286,10 +387,13 @@ Json assembly(const Json& args)
          {"bounds", {item.x - halfX, item.y - halfY, item.x + halfX, item.y + halfY}}});
     const double radians = item.rotation * std::numbers::pi / 180.0;
     if (item.model.holeDiameter > 0)
-      for (const auto& [px, py] : item.model.pins)
-        holes.push_back({item.x + px * std::cos(radians) - py * std::sin(radians),
-                         item.y + px * std::sin(radians) + py * std::cos(radians),
+      for (const auto& [px, py] : item.model.pins) {
+        // A part on the bottom is mirrored before it turns.
+        const double lx = item.bottom ? -px : px;
+        holes.push_back({item.x + lx * std::cos(radians) - py * std::sin(radians),
+                         item.y + lx * std::sin(radians) + py * std::cos(radians),
                          item.model.holeDiameter, -boardDrillEpsilon, thickness + boardDrillEpsilon});
+      }
   }
   const Json vias = board.value("vias", Json::array());
   if (!vias.is_array() || vias.size() > maxVias)
@@ -313,27 +417,48 @@ Json assembly(const Json& args)
         hole[1] + hole[2] / 2 > height)
       violations.push_back(
         {{"type", "drill_outside_board"}, {"x", hole[0]}, {"y", hole[1]}, {"diameter", hole[2]}});
+  for (const auto& drill : ownDrills) {
+    // A slot reaches half its straight part further along its axis.
+    const double half = std::max(drill.length - drill.diameter, 0.0) / 2,
+                 angle = drill.rotation * std::numbers::pi / 180.0;
+    const double reachX = std::abs(std::cos(angle)) * half + drill.diameter / 2,
+                 reachY = std::abs(std::sin(angle)) * half + drill.diameter / 2;
+    if (drill.x - reachX < 0 || drill.y - reachY < 0 || drill.x + reachX > width ||
+        drill.y + reachY > height)
+      violations.push_back(
+        {{"type", "drill_outside_board"}, {"x", drill.x}, {"y", drill.y}, {"diameter", drill.diameter}});
+  }
   if (!violations.empty()) {
     result["valid"] = false;
     result["violations"] = violations;
     return result;
   }
-  const auto drilled = drilledBoard(width, height, thickness, holes);
+  auto drilled = drilledBoard(width, height, thickness, holes);
+  // Holes of custom footprints may overlap each other.
+  if (!ownDrills.empty())
+    drilled = mechanical_detail::drilledBoard(drilled, ownDrills, 0, thickness, true);
   Json conflicts = Json::array();
   const double volumeTolerance =
     Precision::Confusion() * Precision::Confusion() * Precision::Confusion();
+  // Turned solids that only touch can share a sliver. For custom ones it counts from 0.000001 mm3 on.
+  constexpr double sliver = 1e-6;
   for (const auto& item : resolved) {
-    const double volume = commonVolume(drilled, item.shape);
-    if (volume > volumeTolerance)
+    double volume = 0;
+    if (item.own.is_null()) volume = commonVolume(drilled, item.shape);
+    else
+      for (const auto& solid : item.solids) volume += commonVolume(drilled, solid);
+    if (volume > (item.own.is_null() ? volumeTolerance : sliver))
       conflicts.push_back({{"type", "board_component_interference"},
                            {"placement", item.name},
                            {"commonVolumeMm3", volume}});
   }
   for (std::size_t i = 0; i < resolved.size(); ++i)
     for (std::size_t j = i + 1; j < resolved.size(); ++j) {
-      if (!broadPhaseOverlap(resolved[i], resolved[j])) continue;
-      const double volume = commonVolume(resolved[i].shape, resolved[j].shape);
-      if (volume > volumeTolerance)
+      const bool custom = !resolved[i].own.is_null() || !resolved[j].own.is_null();
+      if (!custom && !broadPhaseOverlap(resolved[i], resolved[j])) continue;
+      const double volume = custom ? sharedVolume(resolved[i], resolved[j])
+                                   : commonVolume(resolved[i].shape, resolved[j].shape);
+      if (volume > (custom ? sliver : volumeTolerance))
         conflicts.push_back({{"type", "component_interference"},
                              {"first", resolved[i].name},
                              {"second", resolved[j].name},
@@ -345,7 +470,10 @@ Json assembly(const Json& args)
   for (const auto& item : resolved) add(model, item.shape);
   const bool shapeValid = BRepCheck_Analyzer(model, true).IsValid();
   result["conflicts"] = conflicts;
-  result["drills"] = holes.size();
+  result["drills"] = holes.size() + ownDrills.size();
+  if (std::ranges::any_of(resolved, [](const Resolved& item) { return !item.own.is_null(); }))
+    result["modelLimits"].push_back(
+      "Custom footprint bodies are made from their height or mesh, not from vendor models.");
   result["shapeValid"] = shapeValid;
   result["valid"] = conflicts.empty() && shapeValid;
   result["mappingValid"] = true;
