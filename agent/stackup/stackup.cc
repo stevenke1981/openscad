@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "footprints/body.h"
 #include "pads/pads.h"
 #include "copper/artwork.h"
 #include "copper/solid.h"

@@ -1,5 +1,6 @@
 #include "precision.h"
 #include "detail.h"
+#include "footprints/body.h"
 #include "mechanical/custom.h"
 #include "mechanical/step.h"
 #include "agent.h"

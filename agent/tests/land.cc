@@ -147,7 +147,7 @@ Distance arc(Point c, double radius, double from, double to, double half)
   };
 }
 // Even-odd polygon, also with a keyhole.
-Distance area(std::vector<Point> corners, double half = 0)
+Distance area(const std::vector<Point>& corners, double half = 0)
 {
   return [=](Point p) {
     double distance = std::numeric_limits<double>::infinity();
@@ -161,7 +161,7 @@ Distance area(std::vector<Point> corners, double half = 0)
     return (inside ? -distance : distance) - half;
   };
 }
-Distance any(std::vector<Distance> parts)
+Distance any(const std::vector<Distance>& parts)
 {
   return [=](Point p) {
     double distance = std::numeric_limits<double>::infinity();
@@ -230,7 +230,7 @@ void checkSimple()
   assert(anchor.at("outline") ==
          Json({{"width", 1.0}, {"height", 2.0}, {"corner", 0.0}, {"rotation", 0.0}}));
   // The package body of the library entry goes on with the land.
-  auto part = entry("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))");
+  auto part = entry(R"((pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))");
   assert(!eda::land(part).contains("mesh"));
   part["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
                   {"faces", {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}}}};
@@ -244,15 +244,15 @@ void checkTrapezoid()
 {
   // rect_delta (a b): the first widens the left edge, the second the bottom edge.
   const auto left =
-    one("(pad \"1\" smd trapezoid (at 0 0) (size 2 1) (rect_delta 0.4 0) (layers \"F.Cu\"))");
+    one(R"((pad "1" smd trapezoid (at 0 0) (size 2 1) (rect_delta 0.4 0) (layers "F.Cu")))");
   assert(polygon(left, {{1, 0.3}, {1, -0.3}, {-1, -0.7}, {-1, 0.7}}, 1e-6));
   const auto low =
-    one("(pad \"1\" smd trapezoid (at 0 0) (size 2 1) (rect_delta 0 0.4) (layers \"F.Cu\"))");
+    one(R"((pad "1" smd trapezoid (at 0 0) (size 2 1) (rect_delta 0 0.4) (layers "F.Cu")))");
   assert(polygon(low, {{1.2, -0.5}, {-1.2, -0.5}, {-0.8, 0.5}, {0.8, 0.5}}, 1e-6));
   const auto both =
-    one("(pad \"1\" smd trapezoid (at 0 0 90) (size 2 1) (rect_delta 0.4 0.6) (layers \"F.Cu\"))");
+    one(R"((pad "1" smd trapezoid (at 0 0 90) (size 2 1) (rect_delta 0.4 0.6) (layers "F.Cu")))");
   assert(polygon(both, {{-0.3, 0.7}, {0.3, 1.3}, {0.7, -1.3}, {-0.7, -0.7}}, 1e-6));
-  const auto plain = one("(pad \"1\" smd trapezoid (at 0 0) (size 2 1) (layers \"F.Cu\"))");
+  const auto plain = one(R"((pad "1" smd trapezoid (at 0 0) (size 2 1) (layers "F.Cu")))");
   assert(plain.at("outline").at("width") == 2.0 && plain.at("outline").at("corner") == 0.0);
 }
 
@@ -287,8 +287,7 @@ void checkChamfer()
   assert(matches(round, exact, {-1.1, -0.6}, {1.1, 0.6}));
   assert(round.at("outline").at("shapes").size() == 1);
   // A rect pad with a chamfer ratio but no corner is a rounded rectangle, as in KiCad.
-  const auto none =
-    one("(pad \"1\" smd rect (at 0 0) (size 2 1) (layers \"F.Cu\") (chamfer_ratio 0.2))");
+  const auto none = one(R"((pad "1" smd rect (at 0 0) (size 2 1) (layers "F.Cu") (chamfer_ratio 0.2)))");
   assert(none.at("outline").at("corner") == 0.25);
   assert(refusal("(pad \"1\" smd oval (at 0 0) (size 2 1) (layers \"F.Cu\") (chamfer top_left))")
            .contains("chamfered"));
@@ -362,7 +361,7 @@ void checkRings()
   assert(pads[2].at("ring") == true && !pads[2].contains("bottom") && !pads[2].contains("drill"));
   // The ring around a hole that is not centred in its copper keeps the position of the hole.
   const auto shifted = land(
-    "(pad \"1\" np_thru_hole circle (at 0 0) (size 3 3) (drill 1 (offset 0.5 0)) (layers \"F.Cu\"))");
+    R"((pad "1" np_thru_hole circle (at 0 0) (size 3 3) (drill 1 (offset 0.5 0)) (layers "F.Cu")))");
   assert(shifted.at("pads")[0].at("x") == 0.0 && boxed(shifted.at("pads")[0], -1, -1.5, 2, 1.5, 1e-6));
   assert(refusal("(pad \"1\" np_thru_hole oval (at 0 0) (size 3 1) (drill 1.5) (layers \"*.Cu\"))")
            .contains("surround"));
@@ -372,7 +371,7 @@ void checkRings()
 void checkDrillGrid()
 {
   const auto plated =
-    land("(pad \"1\" thru_hole circle (at 0 0) (size 4 4) (drill 2.49936) (layers \"*.Cu\"))");
+    land(R"((pad "1" thru_hole circle (at 0 0) (size 4 4) (drill 2.49936) (layers "*.Cu")))");
   assert(plated.at("pads")[0].at("drill").get<double>() == 2.4994);
   const auto bare = land(
     "(pad \"1\" smd rect (at 9 0) (size 1 1) (layers \"F.Cu\"))"
@@ -385,10 +384,10 @@ void checkDrillGrid()
 void checkMounting()
 {
   const std::string hole =
-    "(pad \"\" np_thru_hole circle (at 0 0) (size 3 3) (drill 3) (layers \"*.Cu\" \"*.Mask\"))";
+    R"((pad "" np_thru_hole circle (at 0 0) (size 3 3) (drill 3) (layers "*.Cu" "*.Mask")))";
   const auto pad = [](const char *number, const char *x) {
     return std::string("(pad \"") + number + "\" smd rect (at " + x +
-           " 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\"))";
+           R"( 0) (size 1 1) (layers "F.Cu" "F.Mask")))";
   };
   assert(land(hole + pad("1", "2")).at("holes")[0].at("number") == "1");
   assert(land(hole + pad("1", "2") + pad("1", "-2")).at("holes")[0].at("number") == "1");
@@ -534,9 +533,9 @@ void checkBounds()
             " 0) (size 0.5 0.5) (layers \"F.Cu\"))";
   assert(refusal(grid).contains("at most 512"));
   // Paste openings do not count.
-  std::string paste = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))";
+  std::string paste = R"((pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu")))";
   for (int i = 0; i < 600; ++i)
-    paste += "(pad \"\" smd rect (at 0 0) (size 0.5 0.5) (layers \"F.Paste\"))";
+    paste += R"((pad "" smd rect (at 0 0) (size 0.5 0.5) (layers "F.Paste")))";
   assert(land(paste).at("pads").size() == 1);
   assert(refusal("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\" \"B.Cu\")"
                  " (padstack (mode front_inner_back)))")

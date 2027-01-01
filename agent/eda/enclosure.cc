@@ -8,6 +8,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -395,8 +396,8 @@ Json enclosure(const Json& args)
     // Past the board edge the part may also reach under the surface that carries it.
     const double low = std::max(base, surface - (item.bottom ? 0 : item.sunk) - clearance);
     const double high = surface + item.body_z + (item.bottom ? item.sunk : 0) + clearance;
-    cuts += "translate([" + lowX + "," + lowY + "," + format(low) + "]) cube([(" + highX + ")-(" + lowX +
-            "),(" + highY + ")-(" + lowY + ")," + format(high - low) + "]);\n";
+    cuts += std::format("translate([{},{},{}]) cube([({})-({}),({})-({}),{}]);\n", lowX, lowY,
+                        format(low), highX, lowX, highY, lowY, format(high - low));
     openings.push_back({{"name", item.name},
                         {"walls", walls},
                         {"x", Json::array({x0, x1})},

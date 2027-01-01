@@ -19,7 +19,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include <windows.h>  // IWYU pragma: keep
 #include <libloaderapi.h>
 #include <minwindef.h>
 #endif

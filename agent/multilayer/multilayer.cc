@@ -9,6 +9,7 @@
 #include <ios>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>

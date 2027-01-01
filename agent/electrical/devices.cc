@@ -9,6 +9,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include "subckt/flatten.h"
+#include "agent.h"
+#include <vector>
 
 namespace scadagent::electrical {
 namespace {
@@ -26,78 +29,80 @@ struct Table {
 const Table& diodeTable()
 {
   static const Table table{
-    {{"JS", "IS"},
-     {"VB", "BV"},
-     {"VRB", "BV"},
-     {"IB", "IBV"},
-     {"NZ", "NBV"},
-     {"CJ0", "CJO"},
-     {"CJ", "CJO"},
-     {"PB", "VJ"},
-     {"MJ", "M"},
-     {"IK", "IKF"},
-     {"TCV", "TBV1"},
-     {"TRS1", "TRS"},
-     {"CJSW", "CJP"},
-     {"VJSW", "PHP"}},
-    {"IS", "N", "RS", "BV", "IBV", "NBV", "CJO", "IKF"},
-    {"VJ",   "M",      "FC",  "FCS",  "TT",     "TTT1",   "TTT2",   "TM1",    "TM2",    "EG",   "GAP1",
-     "GAP2", "XTI",    "TRS", "TRS2", "TBV1",   "TLEV",   "TLEVC",  "CTA",    "CTP",    "TPB",  "TPHP",
-     "KF",   "AF",     "CJP", "PHP",  "MJSW",   "JSW",    "ISW",    "RSW",    "NS",     "IKP",  "NR",
-     "NTUN", "XTITUN", "KEG", "VP",   "FV_MAX", "BV_MAX", "ID_MAX", "TE_MAX", "PD_MAX", "RTH0", "CTH0",
-     "LM",   "LP",     "WM",  "WP",   "XOM",    "XOI",    "XM",     "XP",     "XW"},
-    {"MFG", "TYPE", "IAVE", "VPK", "IPK", "TBV2", "TIKF", "TNBVL", "NBVL"},
-    {"ISR", "IKR", "JTUN", "JTUNSW", "IBVL"},
-    {"IS", "N", "BV", "IBV", "NBV"}};
+    .aliases = {{"JS", "IS"},
+                {"VB", "BV"},
+                {"VRB", "BV"},
+                {"IB", "IBV"},
+                {"NZ", "NBV"},
+                {"CJ0", "CJO"},
+                {"CJ", "CJO"},
+                {"PB", "VJ"},
+                {"MJ", "M"},
+                {"IK", "IKF"},
+                {"TCV", "TBV1"},
+                {"TRS1", "TRS"},
+                {"CJSW", "CJP"},
+                {"VJSW", "PHP"}},
+    .used = {"IS", "N", "RS", "BV", "IBV", "NBV", "CJO", "IKF"},
+    .ignored = {"VJ",  "M",      "FC",     "FCS",    "TT",     "TTT1",   "TTT2", "TM1",    "TM2",
+                "EG",  "GAP1",   "GAP2",   "XTI",    "TRS",    "TRS2",   "TBV1", "TLEV",   "TLEVC",
+                "CTA", "CTP",    "TPB",    "TPHP",   "KF",     "AF",     "CJP",  "PHP",    "MJSW",
+                "JSW", "ISW",    "RSW",    "NS",     "IKP",    "NR",     "NTUN", "XTITUN", "KEG",
+                "VP",  "FV_MAX", "BV_MAX", "ID_MAX", "TE_MAX", "PD_MAX", "RTH0", "CTH0",   "LM",
+                "LP",  "WM",     "WP",     "XOM",    "XOI",    "XM",     "XP",   "XW"},
+    .foreign = {"MFG", "TYPE", "IAVE", "VPK", "IPK", "TBV2", "TIKF", "TNBVL", "NBVL"},
+    .zero = {"ISR", "IKR", "JTUN", "JTUNSW", "IBVL"},
+    .positive = {"IS", "N", "BV", "IBV", "NBV"}};
   return table;
 }
 
 const Table& bipolarTable()
 {
   static const Table table{
-    {{"VA", "VAF"},
-     {"VB", "VAR"},
-     {"IK", "IKF"},
-     {"PE", "VJE"},
-     {"ME", "MJE"},
-     {"PC", "VJC"},
-     {"MC", "MJC"},
-     {"CSUB", "CJS"},
-     {"CCS", "CJS"},
-     {"PS", "VJS"},
-     {"MS", "MJS"},
-     {"NK", "NKF"},
-     {"TRB", "TRB1"},
-     {"TRC", "TRC1"},
-     {"TRE", "TRE1"}},
-    {"IS", "BF", "BR", "NF", "NR", "VAF", "VAR", "IKF", "IKR", "ISE", "NE", "ISC", "NC", "RB", "RC",
-     "RE", "CJE", "CJC"},
-    {"VJE",     "MJE",     "TF",      "XTF",   "VTF",   "ITF",   "PTF",   "VJC",   "MJC",      "XCJC",
-     "TR",      "CJS",     "VJS",     "MJS",   "FC",    "XTB",   "EG",    "XTI",   "KF",       "AF",
-     "NS",      "SUBS",    "QCO",     "VO",    "GAMMA", "VG",    "D",     "CN",    "QUASIMOD", "IRB",
-     "TLEV",    "TLEVC",   "TBF1",    "TBF2",  "TBR1",  "TBR2",  "TIKF1", "TIKF2", "TIKR1",    "TIKR2",
-     "TIRB1",   "TIRB2",   "TNC1",    "TNC2",  "TNE1",  "TNE2",  "TNF1",  "TNF2",  "TNR1",     "TNR2",
-     "TRB1",    "TRB2",    "TRC1",    "TRC2",  "TRE1",  "TRE2",  "TRM1",  "TRM2",  "TVAF1",    "TVAF2",
-     "TVAR1",   "TVAR2",   "CTC",     "CTE",   "CTS",   "TVJC",  "TVJE",  "TVJS",  "TITF1",    "TITF2",
-     "TTF1",    "TTF2",    "TTR1",    "TTR2",  "TMJE1", "TMJE2", "TMJC1", "TMJC2", "TMJS1",    "TMJS2",
-     "TNS1",    "TNS2",    "TIS1",    "TIS2",  "TISE1", "TISE2", "TISC1", "TISC2", "TISS1",    "TISS2",
-     "VBE_MAX", "VBC_MAX", "VCE_MAX", "PD_MAX"},
-    {"MFG", "TYPE", "VCEO", "VCBO", "VEBO", "ICRATING"},
-    {"C2", "C4", "IBE", "IBC", "ISS", "RCO"},
-    {"IS", "BF", "BR", "NF", "NR", "NE", "NC"}};
+    .aliases = {{"VA", "VAF"},
+                {"VB", "VAR"},
+                {"IK", "IKF"},
+                {"PE", "VJE"},
+                {"ME", "MJE"},
+                {"PC", "VJC"},
+                {"MC", "MJC"},
+                {"CSUB", "CJS"},
+                {"CCS", "CJS"},
+                {"PS", "VJS"},
+                {"MS", "MJS"},
+                {"NK", "NKF"},
+                {"TRB", "TRB1"},
+                {"TRC", "TRC1"},
+                {"TRE", "TRE1"}},
+    .used = {"IS", "BF", "BR", "NF", "NR", "VAF", "VAR", "IKF", "IKR", "ISE", "NE", "ISC", "NC", "RB",
+             "RC", "RE", "CJE", "CJC"},
+    .ignored = {"VJE",     "MJE",      "TF",      "XTF",   "VTF",   "ITF",   "PTF",   "VJC",   "MJC",
+                "XCJC",    "TR",       "CJS",     "VJS",   "MJS",   "FC",    "XTB",   "EG",    "XTI",
+                "KF",      "AF",       "NS",      "SUBS",  "QCO",   "VO",    "GAMMA", "VG",    "D",
+                "CN",      "QUASIMOD", "IRB",     "TLEV",  "TLEVC", "TBF1",  "TBF2",  "TBR1",  "TBR2",
+                "TIKF1",   "TIKF2",    "TIKR1",   "TIKR2", "TIRB1", "TIRB2", "TNC1",  "TNC2",  "TNE1",
+                "TNE2",    "TNF1",     "TNF2",    "TNR1",  "TNR2",  "TRB1",  "TRB2",  "TRC1",  "TRC2",
+                "TRE1",    "TRE2",     "TRM1",    "TRM2",  "TVAF1", "TVAF2", "TVAR1", "TVAR2", "CTC",
+                "CTE",     "CTS",      "TVJC",    "TVJE",  "TVJS",  "TITF1", "TITF2", "TTF1",  "TTF2",
+                "TTR1",    "TTR2",     "TMJE1",   "TMJE2", "TMJC1", "TMJC2", "TMJS1", "TMJS2", "TNS1",
+                "TNS2",    "TIS1",     "TIS2",    "TISE1", "TISE2", "TISC1", "TISC2", "TISS1", "TISS2",
+                "VBE_MAX", "VBC_MAX",  "VCE_MAX", "PD_MAX"},
+    .foreign = {"MFG", "TYPE", "VCEO", "VCBO", "VEBO", "ICRATING"},
+    .zero = {"C2", "C4", "IBE", "IBC", "ISS", "RCO"},
+    .positive = {"IS", "BF", "BR", "NF", "NR", "NE", "NC"}};
   return table;
 }
 
 const Table& mosTable()
 {
-  static const Table table{
-    {{"VT0", "VTO"}, {"UO", "U0"}},
-    {"VTO", "KP", "LAMBDA", "GAMMA", "PHI", "IS", "RD", "RS", "CGSO", "CGDO", "CGBO", "CBD", "CBS"},
-    {"PB", "CJ", "CJSW", "MJ", "MJSW", "FC", "KF", "AF", "NLEV", "GDSNOI", "TPG", "NSS", "U0", "JS",
-     "TOX"},
-    {"MFG", "TYPE"},
-    {"NSUB", "LD", "RSH"},
-    {"KP", "PHI", "IS"}};
+  static const Table table{.aliases = {{"VT0", "VTO"}, {"UO", "U0"}},
+                           .used = {"VTO", "KP", "LAMBDA", "GAMMA", "PHI", "IS", "RD", "RS", "CGSO",
+                                    "CGDO", "CGBO", "CBD", "CBS"},
+                           .ignored = {"PB", "CJ", "CJSW", "MJ", "MJSW", "FC", "KF", "AF", "NLEV",
+                                       "GDSNOI", "TPG", "NSS", "U0", "JS", "TOX"},
+                           .foreign = {"MFG", "TYPE"},
+                           .zero = {"NSUB", "LD", "RSH"},
+                           .positive = {"KP", "PHI", "IS"}};
   return table;
 }
 

@@ -25,7 +25,6 @@
 #include <numbers>
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 namespace {
@@ -302,7 +301,7 @@ void checkCollisions()
                   {"pads", {{{"number", "1"}, {"x", 0}, {"y", 0}, {"diameter", 0.5}}}},
                   {"holes", Json::array()}};
   const auto pair = [&](double apart) {
-    const double step = apart / std::sqrt(2.0);
+    const double step = apart / std::numbers::sqrt2;
     return check(custom("A", flat, 15, 15, 45, "top"),
                  custom("B", flat, 15 - step, 15 + step, 45, "top"));
   };
@@ -371,7 +370,7 @@ void checkEnclosure()
 
   // A turned part is checked against the posts with its real outline.
   const auto turned = [&](double apart) {
-    const double step = apart / std::sqrt(2.0);
+    const double step = apart / std::numbers::sqrt2;
     const Json part{
       {"name", "J1"}, {"footprint", "HEADER_2"}, {"x", 10 + step}, {"y", 10 - step}, {"rotation", 45}};
     return run(Json::array({part}), Json::object(),

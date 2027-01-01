@@ -212,9 +212,12 @@ void paintPolygon(Painted& out, const component::Node& node, double width, bool 
     const auto& item = list->children[i];
     if (item.isList("xy")) {
       const Point p{value(item, 1), -value(item, 2)};
-      pieces.push_back({p, p, p, false});
+      pieces.push_back({.start = p, .mid = p, .end = p, .curved = false});
     } else if (item.isList("arc")) {
-      pieces.push_back({point(item, "start"), point(item, "mid"), point(item, "end"), true});
+      pieces.push_back({.start = point(item, "start"),
+                        .mid = point(item, "mid"),
+                        .end = point(item, "end"),
+                        .curved = true});
     } else throw std::invalid_argument("gr_poly points must be (xy) or (arc)");
   }
   if (pieces.empty()) return;
@@ -252,7 +255,7 @@ void paintPolygon(Painted& out, const component::Node& node, double width, bool 
 // One primitive of a custom pad, drawn as KiCad does.
 void paint(Painted& out, const component::Node& node)
 {
-  const auto head = node.atom(0);
+  const auto& head = node.atom(0);
   if (head == "gr_bbox" || head == "gr_vector") return;  // marks for KiCad's editor, no copper
   constexpr std::array<std::string_view, 6> shapes{"gr_line", "gr_arc",  "gr_circle",
                                                    "gr_rect", "gr_poly", "gr_curve"};

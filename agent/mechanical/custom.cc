@@ -1,4 +1,6 @@
 #include "custom.h"
+#include "footprints/body.h"
+#include "mechanical/detail.h"
 
 #ifdef SCADAGENT_OCCT_AVAILABLE
 #include "../footprints/mesh.h"

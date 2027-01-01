@@ -1,11 +1,13 @@
 #include "flatten.h"
 
 #include "../spiceexpr/spiceexpr.h"
+#include "agent.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -208,7 +210,7 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
     nodeMap.emplace(key, value);
     return value;
   };
-  const auto expand = [&](SpiceDevice line) {
+  const auto expand = [&](const SpiceDevice& line) {
     if (output.size() >= kMaxExpanded)
       throw std::invalid_argument("expanded SPICE circuit exceeds 2048 components");
     device(line, output);
@@ -270,7 +272,11 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
       const SpiceModel& model = findModel(deck, definition, t[3]);
       if (model.type != "D") throw std::invalid_argument("D element references a non-diode .MODEL");
       if (device) {
-        expand({'D', elementName, {node(t[1]), node(t[2])}, model, {}});
+        expand({.kind = 'D',
+                .name = elementName,
+                .nodes = {node(t[1]), node(t[2])},
+                .model = model,
+                .instance = {}});
         continue;
       }
       for (const auto& [key, val] : model.values)
@@ -296,7 +302,11 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
       if (model.type != "NPN" && model.type != "PNP")
         throw std::invalid_argument("Q element references a non-BJT .MODEL");
       if (device) {
-        expand({'Q', elementName, {node(t[1]), node(t[2]), node(t[3])}, model, {}});
+        expand({.kind = 'Q',
+                .name = elementName,
+                .nodes = {node(t[1]), node(t[2]), node(t[3])},
+                .model = model,
+                .instance = {}});
         continue;
       }
       for (const auto& [key, val] : model.values)
@@ -360,7 +370,11 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
             throw std::invalid_argument("duplicate MOS instance parameter '" + key + "'");
         }
         const auto d = node(t[1]), g = node(t[2]), s = node(t[3]);
-        expand({'M', elementName, {d, g, s, fourPin ? node(t[4]) : s}, model, std::move(instance)});
+        expand({.kind = 'M',
+                .name = elementName,
+                .nodes = {d, g, s, fourPin ? node(t[4]) : s},
+                .model = model,
+                .instance = std::move(instance)});
         continue;
       }
       for (const auto& [key, val] : model.values)

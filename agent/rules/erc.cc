@@ -3,6 +3,7 @@
 #include "models/models.h"
 #include <cmath>
 #include <exception>
+#include <format>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -178,11 +179,12 @@ Json erc(const Json& circuit)
       }
       if (element.contains("shorted")) {
         const auto net = element.at("shorted").get<std::string>();
-        errors.push_back({{"type", "shorted_source"},
-                          {"ref", ref},
-                          {"message", ref + ": " + element.at("name").get<std::string>() +
-                                        " of its model is a voltage source with both ends on net " +
-                                        net + ". Wire those pins to different nets"}});
+        errors.push_back(
+          {{"type", "shorted_source"},
+           {"ref", ref},
+           {"message", std::format("{}: {} of its model is a voltage source with both ends on net {}. "
+                                   "Wire those pins to different nets",
+                                   ref, element.at("name").get<std::string>(), net)}});
       }
       if (element.contains("voltage")) {
         const auto& nodes = element.at("nodes");
@@ -205,12 +207,13 @@ Json erc(const Json& circuit)
       const auto number = pin->second.at("number").get<std::string>();
       const auto port = pin->second.at("port").get<std::string>();
       reported.insert(ref);
-      errors.push_back({{"type", "floating_model_pin"},
-                        {"ref", ref},
-                        {"pin", number},
-                        {"message", ref + ": pin " + number + " (port " + port +
-                                      ") is marked no-connect, but the model gives it no DC path to "
-                                      "ground. Wire the pin and remove it from noConnect"}});
+      errors.push_back(
+        {{"type", "floating_model_pin"},
+         {"ref", ref},
+         {"pin", number},
+         {"message", std::format("{}: pin {} (port {}) is marked no-connect, but the model gives it no "
+                                 "DC path to ground. Wire the pin and remove it from noConnect",
+                                 ref, number, port)}});
       continue;
     }
     const auto noted = [&](Json finding) {
@@ -229,11 +232,12 @@ Json erc(const Json& circuit)
   // An internal node matters only if no wiring of the part explains it.
   for (const auto& [node, ref] : owners)
     if (grounded && !path.contains(node) && reported.insert(ref).second)
-      errors.push_back({{"type", "floating_model"},
-                        {"ref", ref},
-                        {"message", ref + ": its model leaves node " + node +
-                                      " without a path to ground 0. Correct the subcircuit or wire "
-                                      "the pins that lead to ground"}});
+      errors.push_back(
+        {{"type", "floating_model"},
+         {"ref", ref},
+         {"message", std::format("{}: its model leaves node {} without a path to ground 0. Correct the "
+                                 "subcircuit or wire the pins that lead to ground",
+                                 ref, node)}});
   for (const auto& node : driven)
     if (node == "0" || (sources.contains(node) && !sources.at(node).empty()))
       errors.push_back({{"type", "output_on_voltage_source"}, {"net", node}});

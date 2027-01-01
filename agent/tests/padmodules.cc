@@ -12,7 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <vector>
 #include "agent.h"
 #include "assembly/assembly.h"
 #include "boardem/boardem.h"
@@ -22,7 +22,6 @@
 #include "copper/artwork.h"
 #include "copper/copper.h"
 #include "dfm/dfm.h"
-#include "eda/land.h"
 #include "eda/project.h"
 #include "finish/finish.h"
 #include "pads/pads.h"
@@ -685,7 +684,7 @@ void checkX2()
         "%TA.AperFunction,WasherPad*%\n%ADD16C,2.400000*%\n%TD*%\n"})
     assert(top.contains(block));
   assert(occurrences(top, "%TA.AperFunction,") == occurrences(top, "%ADD"));
-  assert(occurrences(top, "%TO.P,U1,3*%") == 2 && !top.contains("@"));
+  assert(occurrences(top, "%TO.P,U1,3*%") == 2 && !top.contains('@'));
   assert(occurrences(top, "D03*") == 10);
   // The macros are compared, not only their size.
   auto changed = top;
@@ -902,9 +901,15 @@ Json catalogProject(const char *footprint, const char *side)
   return eda::project({{"action", "create"}, {"id", "sides"}, {"design", design}}).at("project");
 }
 
-// A library component with the box of boxLand, placed once for each side in the list. Each one is
-// 1.5 mm further along the turned axis, so that the pads stay apart and the boxes share 0.5 mm3.
-Json boxProject(const std::vector<const char *>& sides)
+Json spot(double x, double y, double rotation, const char *side, bool overhang = false)
+{
+  Json result{{"x", x}, {"y", y}, {"rotation", rotation}, {"side", side}};
+  if (overhang) result["overhang"] = true;
+  return result;
+}
+
+// A library component with the box of boxLand, which starts at `low`, placed at every spot.
+Json boxProject(const std::vector<Json>& spots, double low = 0)
 {
   auto part = scadagent::component::execute({{"action", "template"}, {"kind", "blank"}, {"name", "Box"}})
                 .at("component");
@@ -933,7 +938,7 @@ Json boxProject(const std::vector<const char *>& sides)
     {"wires", Json::array()},
     {"board", {{"width", 40}, {"height", 30}, {"layers", 2}, {"placements", Json::array()}}}};
   auto project = eda::project({{"action", "create"}, {"id", "boxes"}, {"design", design}}).at("project");
-  for (std::size_t i = 0; i < sides.size(); ++i) {
+  for (std::size_t i = 0; i < spots.size(); ++i) {
     const auto number = std::to_string(i + 1);
     // Placed apart, then moved together: placing does not put one part on another.
     Json request{
@@ -947,7 +952,7 @@ Json boxProject(const std::vector<const char *>& sides)
     if (i == 0) {
       request["component"] = part;
       request["id"] = "box";
-      request["mesh"] = boxMesh(10, 0, 0, 12, 1, 1);
+      request["mesh"] = boxMesh(10, 0, low, 12, 1, 1);
     } else request["library"] = "box";
     const auto change = eda::placeComponent(request);
     project = eda::execute({{"action", "apply"},
@@ -955,20 +960,14 @@ Json boxProject(const std::vector<const char *>& sides)
                             {"expectedRevision", project.at("revision")},
                             {"changes", change.at("changes")}})
                 .at("project");
-    const double along = 1.5 * static_cast<double>(i);
-    project = eda::execute({{"action", "apply"},
-                            {"project", project},
-                            {"expectedRevision", project.at("revision")},
-                            {"changes",
-                             {{{"collection", "placements"},
-                               {"id", "pu" + number},
-                               {"after",
-                                {{"id", "pu" + number},
-                                 {"part", "u" + number},
-                                 {"x", 20 + along * std::cos(33 * pi / 180)},
-                                 {"y", 15 + along * std::sin(33 * pi / 180)},
-                                 {"rotation", 33},
-                                 {"side", sides[i]}}}}}}})
+    auto after = spots[i];
+    after["id"] = "pu" + number;
+    after["part"] = "u" + number;
+    project = eda::execute(
+                {{"action", "apply"},
+                 {"project", project},
+                 {"expectedRevision", project.at("revision")},
+                 {"changes", {{{"collection", "placements"}, {"id", "pu" + number}, {"after", after}}}}})
                 .at("project");
   }
   return project;
@@ -980,14 +979,20 @@ void checkAssembly()
     return eda::assembly({{"action", "step"}, {"project", project}, {"packages", packages}});
   };
   // A custom footprint on the bottom, mirrored and turned.
-  auto result = run(boxProject({"bottom"}));
+  const auto below = spot(20, 15, 33, "bottom");
+  auto result = run(boxProject({below}));
   assert(result.at("valid") == true && result.at("drills") == 0);
   assert(result.at("placements").at(0).at("side") == "bottom");
   assertBoxBelow(result.at("step"));
-  result = run(boxProject({"bottom", "bottom"}));
+  // 1.5 mm further along the turned axis the boxes share 0.5 mm3, which the placement check refuses.
+  const auto shifted =
+    spot(20 + 1.5 * std::cos(33 * pi / 180), 15 + 1.5 * std::sin(33 * pi / 180), 33, "bottom");
+  assert(refused([&] { (void)boxProject({below, shifted}); }, "rejected by connectivity/ERC/DRC"));
+  assert(run(boxProject({spot(20, 15, 33, "top"), shifted})).at("valid") == true);
+  // Parts of both sides that meet beyond the board edge share 2 x 0.5 x 2.4 mm. Only the solids tell.
+  result = run(boxProject({spot(31, 10, 0, "top", true), spot(31, 10.5, 180, "bottom", true)}, -2));
   assert(result.at("valid") == false && result.at("conflicts").size() == 1);
-  assert(near(result.at("conflicts").at(0).at("commonVolumeMm3"), 0.5));
-  assert(run(boxProject({"top", "bottom"})).at("valid") == true);
+  assert(near(result.at("conflicts").at(0).at("commonVolumeMm3"), 2.4));
 
   // Its holes are drilled, so leads pass through the board on either side.
   auto project = customProject(2);

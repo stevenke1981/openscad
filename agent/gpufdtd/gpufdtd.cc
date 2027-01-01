@@ -24,7 +24,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include <windows.h>
+#include <windows.h>  // IWYU pragma: keep
 #include <minwindef.h>
 #include <libloaderapi.h>
 #endif

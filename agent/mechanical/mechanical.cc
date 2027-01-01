@@ -1,4 +1,5 @@
 #include "mechanical.h"
+#include "footprints/body.h"
 #include "step.h"
 #include "streams.h"
 #include "detail.h"

@@ -69,7 +69,7 @@ Dot snap(Point p)
 {
   if (!(std::abs(p[0]) <= reach && std::abs(p[1]) <= reach))
     throw std::invalid_argument("the copper reaches farther than 500 mm from the pad");
-  return {std::llround(p[0] * 1e6), std::llround(p[1] * 1e6)};
+  return {.x = std::llround(p[0] * 1e6), .y = std::llround(p[1] * 1e6)};
 }
 Point metric(Dot p)
 {
@@ -144,8 +144,8 @@ std::vector<Ring> triangles(const Ring& ring)
       const auto high = [](std::int64_t a, std::int64_t b, std::int64_t c) {
         return std::max({a, b, c});
       };
-      const Dot from{low(ear[0].x, ear[1].x, ear[2].x), low(ear[0].y, ear[1].y, ear[2].y)},
-        to{high(ear[0].x, ear[1].x, ear[2].x), high(ear[0].y, ear[1].y, ear[2].y)};
+      const Dot from{.x = low(ear[0].x, ear[1].x, ear[2].x), .y = low(ear[0].y, ear[1].y, ear[2].y)},
+        to{.x = high(ear[0].x, ear[1].x, ear[2].x), .y = high(ear[0].y, ear[1].y, ear[2].y)};
       // Every edge except the two of the ear.
       for (std::size_t i = n; i != p && clip; i = next[i]) {
         const Dot a = ring[i], b = ring[next[i]];
@@ -330,7 +330,7 @@ void appendCurve(std::vector<Point>& line, const std::array<Point, 4>& curve, do
     std::array<Point, 4> p;
     int depth;
   };
-  std::vector<Part> open{{curve, 0}};
+  std::vector<Part> open{{.p = curve, .depth = 0}};
   while (!open.empty()) {
     const auto [p, depth] = open.back();
     open.pop_back();
@@ -343,8 +343,8 @@ void appendCurve(std::vector<Point>& line, const std::array<Point, 4>& curve, do
     const auto middle = [](Point a, Point b) { return Point{(a[0] + b[0]) / 2, (a[1] + b[1]) / 2}; };
     const Point ab = middle(p[0], p[1]), bc = middle(p[1], p[2]), cd = middle(p[2], p[3]),
                 abc = middle(ab, bc), bcd = middle(bc, cd), half = middle(abc, bcd);
-    open.push_back({{half, bcd, cd, p[3]}, depth + 1});
-    open.push_back({{p[0], ab, abc, half}, depth + 1});
+    open.push_back({.p = {half, bcd, cd, p[3]}, .depth = depth + 1});
+    open.push_back({.p = {p[0], ab, abc, half}, .depth = depth + 1});
     if (open.size() + line.size() > outlinePoints)
       throw std::invalid_argument("a curve of the copper needs too many segments");
   }
@@ -420,7 +420,7 @@ std::vector<pads::Shape> strokes(const std::vector<Stroke>& arcs)
       }
       if (!ranges.empty() && ranges.back().to == cuts[i] && ranges.back().radii == joined)
         ranges.back().to = cuts[i + 1];
-      else ranges.push_back({cuts[i], cuts[i + 1], std::move(joined)});
+      else ranges.push_back({.from = cuts[i], .to = cuts[i + 1], .radii = std::move(joined)});
     }
     for (const auto& range : ranges)
       for (const auto& [inner, outer] : range.radii) {

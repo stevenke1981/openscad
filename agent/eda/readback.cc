@@ -885,7 +885,7 @@ std::string placementSide(const Json& placement)
   const auto& side = placement.at("side");
   if (side != "top" && side != "bottom")
     throw std::invalid_argument("placement " + placement.value("name", std::string("?")) +
-                                ": side must be \"top\" or \"bottom\"");
+                                R"(: side must be "top" or "bottom")");
   return side.get<std::string>();
 }
 

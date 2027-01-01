@@ -4,6 +4,8 @@
 #include "../mechanical/custom.h"
 #include "../precision/detail.h"
 #include "agent.h"
+#include "mechanical/detail.h"
+#include "footprints/body.h"
 
 #include <algorithm>
 #include <array>

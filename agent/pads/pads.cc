@@ -424,7 +424,7 @@ Core core(const Outline& shape)
   if (!shape.shapes.empty()) {
     if (shape.shapes.size() > 1)
       throw std::invalid_argument("this check does not support pads with several shapes");
-    auto single = shapes(shape).front();
+    const auto single = shapes(shape).front();
     return {.edges = edges(single.points), .radius = single.radius, .filled = single.points.size() > 2};
   }
   const double w = std::max(0.0, shape.width / 2 - shape.corner);

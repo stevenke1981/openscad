@@ -23,7 +23,7 @@
 #include <filesystem>
 #include <fstream>
 #include <functional>
-#include <iterator>
+#include <ios>
 #include <numbers>
 #include <sstream>
 #include <string>
@@ -245,7 +245,12 @@ Bounds boundsOf(const body::Block& b)
 {
   assert(b.rotation == 0 || b.rotation == 90);
   const double w = b.rotation == 90 ? b.depth : b.width, d = b.rotation == 90 ? b.width : b.depth;
-  return {b.x - w / 2, b.x + w / 2, b.y - d / 2, b.y + d / 2, b.low, b.high};
+  return {.left = b.x - w / 2,
+          .right = b.x + w / 2,
+          .bottom = b.y - d / 2,
+          .top = b.y + d / 2,
+          .low = b.low,
+          .high = b.high};
 }
 
 Bounds boundsOf(const body::Wing& w)
@@ -267,12 +272,12 @@ Bounds boundsOf(const body::Wing& w)
                dy = std::round(std::sin(w.rotation * std::numbers::pi / 180));
   const double endX = w.x + dx * w.reach, endY = w.y + dy * w.reach;
   const double half = w.width / 2;
-  return {std::min(w.x, endX) - std::abs(dy) * half,
-          std::max(w.x, endX) + std::abs(dy) * half,
-          std::min(w.y, endY) - std::abs(dx) * half,
-          std::max(w.y, endY) + std::abs(dx) * half,
-          low,
-          high};
+  return {.left = std::min(w.x, endX) - std::abs(dy) * half,
+          .right = std::max(w.x, endX) + std::abs(dy) * half,
+          .bottom = std::min(w.y, endY) - std::abs(dx) * half,
+          .top = std::max(w.y, endY) + std::abs(dx) * half,
+          .low = low,
+          .high = high};
 }
 
 bool overlap(const Bounds& a, const Bounds& b)

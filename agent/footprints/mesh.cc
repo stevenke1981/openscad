@@ -55,7 +55,7 @@ bool contains(const Shell& outer, const Shell& inner)
 std::vector<Shell> shells(const Mesh& mesh)
 {
   std::vector<std::size_t> parent(mesh.points.size());
-  std::iota(parent.begin(), parent.end(), 0uz);
+  std::ranges::iota(parent, 0uz);
   const auto root = [&](std::size_t i) {
     while (parent[i] != i) i = parent[i] = parent[parent[i]];
     return i;

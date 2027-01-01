@@ -465,7 +465,7 @@ Json Session::call(const std::string& name, const Json& args)
     Json result;
     if (request.value("action", "") == "body") {
       const auto model = request.value("modelPath", "");
-      auto ext = fs::path(model).extension().string();
+      const auto ext = fs::path(model).extension().string();
       std::string kind = ext;
       for (auto& c : kind) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
       if (kind != ".step" && kind != ".stp" && kind != ".stl")

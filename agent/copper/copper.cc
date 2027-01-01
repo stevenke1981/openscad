@@ -1,5 +1,6 @@
 #include "artwork.h"
 #include "copper.h"
+#include "footprints/body.h"
 #include "solid.h"
 
 #include "../eda/project.h"

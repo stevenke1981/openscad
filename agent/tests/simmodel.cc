@@ -101,6 +101,7 @@ Json modelOf(const std::string& spice, const std::vector<std::string>& ports)
 std::vector<std::string> numbers(std::size_t count)
 {
   std::vector<std::string> result;
+  result.reserve(count);
   for (std::size_t i = 0; i < count; ++i) result.push_back(std::to_string(i + 1));
   return result;
 }
@@ -442,7 +443,7 @@ void frequencyAndTime()
   const auto ac =
     run(project, "solve",
         {{"sweep", {{"type", "ac"}, {"scale", "lin"}, {"start", 100}, {"stop", 200}, {"points", 2}}}});
-  const double w = 2 * 3.14159265358979323846 * 100 * 1e-3;
+  const double w = 2 * std::numbers::pi * 100 * 1e-3;
   const auto& first = ac.at("samples").at(0);
   assert(near(first.at("voltages").at("out").at("magnitude"), 1 / std::sqrt(1 + w * w)));
   assert(near(first.at("currents").at("u1.1").at("magnitude"), 1e-3 * w / std::sqrt(1 + w * w)));

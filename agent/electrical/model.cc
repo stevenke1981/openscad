@@ -154,11 +154,12 @@ Prepared prepare(const Json& entry)
     require(known.contains(number), "pins names pin " + number + ", which the component does not have");
     require(port.is_string(), "pins." + number + " must be a port name");
     const auto at = std::ranges::find(result.ports, lower(port.get<std::string>()));
-    require(at != result.ports.end(), "pin " + number + " names port " + port.get<std::string>() +
-                                        ", which .SUBCKT " + result.subckt + " does not have");
+    require(at != result.ports.end(), std::format("pin {} names port {}, which .SUBCKT {} does not have",
+                                                  number, port.get<std::string>(), result.subckt));
     auto& slot = result.numbers[static_cast<std::size_t>(at - result.ports.begin())];
-    require(slot.empty(), "port " + *at + " is connected to the pins " + slot + " and " + number +
-                            ". Connect it to one pin");
+    require(slot.empty(),
+            std::format("port {} is connected to the pins {} and {}. Connect it to one pin", *at, slot,
+                        number));
     slot = number;
   }
   std::string missing;
@@ -190,6 +191,7 @@ std::vector<const char *> terminals(const std::string& type)
 Json expand(const Prepared& model, const std::string& instance, std::vector<Ignored>& ignored)
 {
   std::vector<std::string> ports;
+  ports.reserve(model.ports.size());
   for (std::size_t i = 0; i < model.ports.size(); ++i) ports.push_back(placeholder(i));
   Json elements = Json::array(), assumptions = Json::array();
   const auto device = [&](const eda::SpiceDevice& line, Json& output) {

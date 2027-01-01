@@ -4,6 +4,7 @@
 
 #include <array>
 #include <compare>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -125,7 +126,7 @@ Shape bore(const Hole& hole);
 // circle. around: it contains the exact outline, with arcs at most radius * (1/cos(pi/turn) - 1)
 // outside. within: it lies inside, at most radius * (1 - cos(pi/turn)) short of the arcs. Use around to
 // keep clear of copper and within to rely on it.
-enum class Fit { around, within };
+enum class Fit : std::uint8_t { around, within };
 std::vector<Point> polygon(const Shape& shape, double grow, Fit fit, int turn = 32);
 // The copper of both shares an area, so it is one piece. Touching edges or corners do not count.
 bool overlaps(const Shape& a, const Shape& b);
