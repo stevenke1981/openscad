@@ -133,7 +133,4 @@ bool overlaps(const Shape& a, const Shape& b);
 // They cut every layer. "net" names the copper ring around the hole, which is a pair of pads of its own.
 std::vector<Hole> unplated(const Json& board);
 
-// For modules that only model round plated pads. Throws and names the first other pad.
-void requireRound(const Json& board, std::string_view module);
-
 }  // namespace scadagent::pads

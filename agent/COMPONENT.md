@@ -81,6 +81,8 @@ All KiCad pad shapes are accepted: circle, oval, rectangle, rounded and chamfere
 
 The Gerber files draw such pads with aperture macros and regions. Slots are `G85` in the drill file, and unplated holes go to `-NPTH.drl`. Readback checks both. `pnp.csv` has a `Side` column and states the design angle. The position file of KiCad shows that angle plus 180 degrees for bottom parts. Ask the assembly house which one it expects.
 
+`copper`, `stackup`, `finish`, `zones`, `planes`, `dfm`, `boardem` and `x2` take these pads and holes. `copper`, `stackup`, `finish` and `assembly` place parts on both sides. A library part has a solid there when it has `height` or `mesh`. `precision` mounts catalog packages only. `cam` reads the aperture macros of X2 files but does not draw lines with them. The housing of `copper` holds the board directly on its floor, so bottom parts collide with it. Use `case` for a housing with standoffs.
+
 Solder paste, mask details and silkscreen of the footprint are not exported. Copper that a footprint gives a plated hole on one side only is drawn on all layers.
 
 ## Use in KiCad

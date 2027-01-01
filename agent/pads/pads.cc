@@ -601,17 +601,4 @@ std::vector<Hole> unplated(const Json& board)
   return result;
 }
 
-void requireRound(const Json& board, std::string_view module)
-{
-  const Json empty = Json::array();
-  for (const auto& pad : board.contains("pads") ? board.at("pads") : empty)
-    if (pad.contains("outline") || pad.contains("oblong"))
-      throw std::invalid_argument(std::string(module) + " supports round pads only. Pad " +
-                                  pad.value("name", std::string("?")) +
-                                  " has another shape. Use eda pcb or manufacture for this board");
-  if (board.contains("drills") && !board.at("drills").empty())
-    throw std::invalid_argument(std::string(module) +
-                                " does not support unplated holes of custom footprints");
-}
-
 }  // namespace scadagent::pads
