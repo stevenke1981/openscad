@@ -1,0 +1,1315 @@
+{
+    "$schema": "https://schemas.kicad.org/drc.v1.json",
+    "coordinate_units": "mm",
+    "date": "2027-01-02T03:10:21",
+    "ignored_checks": [
+        {
+            "description": "Footprint has no courtyard defined",
+            "key": "missing_courtyard"
+        },
+        {
+            "description": "Track endpoint not centered on via",
+            "key": "track_not_centered_on_via"
+        },
+        {
+            "description": "Tuning profile track geometries",
+            "key": "tuning_profile_track_geometries"
+        },
+        {
+            "description": "Footprint doesn't match symbol's footprint filters",
+            "key": "footprint_filters_mismatch"
+        },
+        {
+            "description": "Footprint component type doesn't match footprint pads",
+            "key": "footprint_type_mismatch"
+        }
+    ],
+    "included_severities": [
+        "error",
+        "warning",
+        "exclusion"
+    ],
+    "kicad_version": "10.0.9",
+    "schematic_parity": [],
+    "source": "tsop48.kicad_pcb",
+    "unconnected_items": [],
+    "violations": [
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Edge.Cuts 上的 矩形",
+                    "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "uuid": "9bb44017-f21d-48fb-84b8-af47039defa2"
+                },
+                {
+                    "description": "F.Silkscreen 上的 線段 U1",
+                    "pos": {
+                        "x": 32.8,
+                        "y": -6.15
+                    },
+                    "uuid": "e6924867-bfaf-4cce-80f1-51f366d42fd7"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Edge.Cuts 上的 矩形",
+                    "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "uuid": "9bb44017-f21d-48fb-84b8-af47039defa2"
+                },
+                {
+                    "description": "F.Silkscreen 上的 線段 U1",
+                    "pos": {
+                        "x": 51.2,
+                        "y": -6.15
+                    },
+                    "uuid": "c9587eb5-8419-4bd4-916b-f25094403827"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Edge.Cuts 上的 矩形",
+                    "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "uuid": "9bb44017-f21d-48fb-84b8-af47039defa2"
+                },
+                {
+                    "description": "F.Silkscreen 上的 線段 J1",
+                    "pos": {
+                        "x": 1.75,
+                        "y": 10.3
+                    },
+                    "uuid": "7abeef8d-db92-4e88-b3d6-7c7e4efa4938"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "Silkscreen clipped by board edge",
+            "items": [
+                {
+                    "description": "Edge.Cuts 上的 矩形",
+                    "pos": {
+                        "x": 0.0,
+                        "y": 0.0
+                    },
+                    "uuid": "9bb44017-f21d-48fb-84b8-af47039defa2"
+                },
+                {
+                    "description": "F.Silkscreen 上的 線段 J1",
+                    "pos": {
+                        "x": 1.75,
+                        "y": 19.7
+                    },
+                    "uuid": "bd122681-67e3-4c23-b564-57e345c7c818"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_edge_clearance"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「RF_Module」",
+            "items": [
+                {
+                    "description": "封裝 U1",
+                    "pos": {
+                        "x": 42.0,
+                        "y": 6.75
+                    },
+                    "uuid": "c3e6d096-9b08-4f29-9ffd-da2b9621c4ee"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Connector_USB」",
+            "items": [
+                {
+                    "description": "封裝 J1",
+                    "pos": {
+                        "x": 3.75,
+                        "y": 15.0
+                    },
+                    "uuid": "c54dcb49-c70a-4d7e-b4ce-f93ca327967e"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R1",
+                    "pos": {
+                        "x": 12.5,
+                        "y": 13.75
+                    },
+                    "uuid": "dd0b1e6f-0972-428a-9ee1-95c8f2795f28"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R2",
+                    "pos": {
+                        "x": 12.5,
+                        "y": 21.25
+                    },
+                    "uuid": "c395d4da-57f9-4be7-b979-b03056e52263"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 D1",
+                    "pos": {
+                        "x": 13.5,
+                        "y": 17.5
+                    },
+                    "uuid": "dfdf13e5-7048-4305-a4ff-3134b156d538"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Fuse」",
+            "items": [
+                {
+                    "description": "封裝 F1",
+                    "pos": {
+                        "x": 11.5,
+                        "y": 10.5
+                    },
+                    "uuid": "fa92dd93-7a96-4244-a075-e54e53b05f01"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C1",
+                    "pos": {
+                        "x": 14.9,
+                        "y": 6.5
+                    },
+                    "uuid": "a9002ea6-2979-4564-9d01-26d7318cbeae"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 U2",
+                    "pos": {
+                        "x": 21.0,
+                        "y": 7.0
+                    },
+                    "uuid": "115aa914-3757-4bff-ac02-2e3f99610b1d"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C2",
+                    "pos": {
+                        "x": 17.85,
+                        "y": 11.9
+                    },
+                    "uuid": "7978f5e4-3caf-4f9b-8470-756fd673a83c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C3",
+                    "pos": {
+                        "x": 27.2,
+                        "y": 4.5
+                    },
+                    "uuid": "80775fac-75d6-40b4-b524-8aa926d7d6a0"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C4",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 2.8
+                    },
+                    "uuid": "6051c2c0-c1c1-4f41-b8e3-f256ef20aac2"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C5",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 4.5
+                    },
+                    "uuid": "09a1e56f-f1a9-4054-94bb-564d56a7b62e"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R3",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 6.2
+                    },
+                    "uuid": "7b3f908b-6785-43c8-9c36-cb647b1ace6c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C6",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 7.9
+                    },
+                    "uuid": "d10594ec-0634-48e2-9543-3f2db64e3282"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Button_Switch_SMD」",
+            "items": [
+                {
+                    "description": "封裝 SW1",
+                    "pos": {
+                        "x": 25.0,
+                        "y": 14.0
+                    },
+                    "uuid": "5d2807c5-4d4d-4399-bfef-84beb01d1c5a"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「LED_SMD」",
+            "items": [
+                {
+                    "description": "封裝 LED1",
+                    "pos": {
+                        "x": 18.5,
+                        "y": 21.2
+                    },
+                    "uuid": "d39ccee2-154a-4bdd-b497-f66f9e44581a"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R4",
+                    "pos": {
+                        "x": 21.9,
+                        "y": 21.2
+                    },
+                    "uuid": "23377a46-ace7-4ad3-9bf1-53816d888fba"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Button_Switch_SMD」",
+            "items": [
+                {
+                    "description": "封裝 SW2",
+                    "pos": {
+                        "x": 59.5,
+                        "y": 4.5
+                    },
+                    "uuid": "51c9d88c-ba33-4b10-8724-b4d38a4cd0ce"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R5",
+                    "pos": {
+                        "x": 55.5,
+                        "y": 18.0
+                    },
+                    "uuid": "eeec2fb2-e4de-4059-baea-01c931cdbd71"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「LED_SMD」",
+            "items": [
+                {
+                    "description": "封裝 LED2",
+                    "pos": {
+                        "x": 56.5,
+                        "y": 9.4
+                    },
+                    "uuid": "c50a54f5-807a-4e04-831c-ee8daa9b62e3"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R6",
+                    "pos": {
+                        "x": 59.9,
+                        "y": 9.4
+                    },
+                    "uuid": "5e4be3e1-6832-4023-8991-ab2aa54c78b6"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_DIP」",
+            "items": [
+                {
+                    "description": "封裝 J2",
+                    "pos": {
+                        "x": 12.8,
+                        "y": 41.74
+                    },
+                    "uuid": "78aa24f3-eec7-49b4-b240-0d26a3927374"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Connector_PinHeader_2.54mm」",
+            "items": [
+                {
+                    "description": "封裝 JP1",
+                    "pos": {
+                        "x": 40.74,
+                        "y": 49.8
+                    },
+                    "uuid": "fee43eca-40cf-4389-935a-de404530aa28"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 U5",
+                    "pos": {
+                        "x": 37.5,
+                        "y": 54.4
+                    },
+                    "uuid": "d30f452c-7185-4525-aac7-aa22aa7076da"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R7",
+                    "pos": {
+                        "x": 42.5,
+                        "y": 57.0
+                    },
+                    "uuid": "b029206b-0982-42eb-ad72-223007610fba"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R8",
+                    "pos": {
+                        "x": 33.9,
+                        "y": 50.3
+                    },
+                    "uuid": "d4a58bf2-e053-4ef1-b50b-b73dc6e5b8b2"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C7",
+                    "pos": {
+                        "x": 33.4,
+                        "y": 52.4
+                    },
+                    "uuid": "db768d89-2024-4a1b-a140-974c532c0dd7"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C8",
+                    "pos": {
+                        "x": 42.5,
+                        "y": 53.6
+                    },
+                    "uuid": "91170f79-b317-4fe1-95f2-c29d5bbf497b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C9",
+                    "pos": {
+                        "x": 40.74,
+                        "y": 45.1
+                    },
+                    "uuid": "afabef07-4fa8-4ac8-87c5-5a6a36817a84"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C10",
+                    "pos": {
+                        "x": 40.74,
+                        "y": 23.1
+                    },
+                    "uuid": "24dda1c7-519a-4850-8b99-b5bcfc3218aa"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「LED_SMD」",
+            "items": [
+                {
+                    "description": "封裝 LED3",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 54.6
+                    },
+                    "uuid": "d3099056-cb86-402b-9db2-f400648a2fa2"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R9",
+                    "pos": {
+                        "x": 30.0,
+                        "y": 56.4
+                    },
+                    "uuid": "a26ebf33-bcea-4e5b-a4d2-2dd75e026278"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「LED_SMD」",
+            "items": [
+                {
+                    "description": "封裝 LED4",
+                    "pos": {
+                        "x": 33.8,
+                        "y": 54.6
+                    },
+                    "uuid": "c45635a2-5262-4a4e-a369-7e71b50956c9"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R10",
+                    "pos": {
+                        "x": 33.8,
+                        "y": 56.4
+                    },
+                    "uuid": "11de97ab-8ed1-484b-b2ac-c9e6fa1ed50b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R11",
+                    "pos": {
+                        "x": 28.04,
+                        "y": 45.1
+                    },
+                    "uuid": "bbf92653-b17e-4ea9-96a9-f5880cf1dcef"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R12",
+                    "pos": {
+                        "x": 30.58,
+                        "y": 45.1
+                    },
+                    "uuid": "f664aab9-42b7-4c8b-b50e-0eaca2775a3c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R13",
+                    "pos": {
+                        "x": 33.12,
+                        "y": 45.1
+                    },
+                    "uuid": "38fb0183-eb32-48f6-91fc-1646acf2bafa"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R14",
+                    "pos": {
+                        "x": 35.66,
+                        "y": 45.1
+                    },
+                    "uuid": "fdc354c0-74c9-4d77-9bc5-4cf06e29cc22"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R15",
+                    "pos": {
+                        "x": 38.2,
+                        "y": 45.1
+                    },
+                    "uuid": "e70f127a-34e7-49b3-9a80-994878286496"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R16",
+                    "pos": {
+                        "x": 45.82,
+                        "y": 45.1
+                    },
+                    "uuid": "c232bb94-ffd7-4544-a04a-fd5a6ae85823"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R17",
+                    "pos": {
+                        "x": 48.36,
+                        "y": 45.1
+                    },
+                    "uuid": "f5d63d92-9c80-4cb7-a273-a05a56552557"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R18",
+                    "pos": {
+                        "x": 55.98,
+                        "y": 45.1
+                    },
+                    "uuid": "837037e9-d626-49b8-8c6d-6b172bff540b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R19",
+                    "pos": {
+                        "x": 58.52,
+                        "y": 45.1
+                    },
+                    "uuid": "81f429fd-ce5f-4730-88df-832708a4a833"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R20",
+                    "pos": {
+                        "x": 68.68,
+                        "y": 22.9
+                    },
+                    "uuid": "f163c095-81c1-4d78-80be-cfe640121bbd"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R21",
+                    "pos": {
+                        "x": 63.6,
+                        "y": 22.9
+                    },
+                    "uuid": "5b35d6a0-6467-4f09-a4cf-35a86463fe71"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R36",
+                    "pos": {
+                        "x": 15.34,
+                        "y": 22.9
+                    },
+                    "uuid": "50ddccac-635a-4424-bffd-c1991ccd7440"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R37",
+                    "pos": {
+                        "x": 42.5,
+                        "y": 55.3
+                    },
+                    "uuid": "cad264f2-461e-4498-9181-392078bd3562"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_SO」",
+            "items": [
+                {
+                    "description": "封裝 U3",
+                    "pos": {
+                        "x": 19.2,
+                        "y": 51.5
+                    },
+                    "uuid": "1fd54156-777d-4378-8305-bea1361f0791"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_SO」",
+            "items": [
+                {
+                    "description": "封裝 U4",
+                    "pos": {
+                        "x": 65.0,
+                        "y": 51.5
+                    },
+                    "uuid": "3ac0969e-bb60-4ebd-b94d-6ed553a9adca"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C11",
+                    "pos": {
+                        "x": 27.3,
+                        "y": 51.5
+                    },
+                    "uuid": "02258aed-98c3-444e-bce9-2c66ff4ffd87"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C12",
+                    "pos": {
+                        "x": 73.0,
+                        "y": 51.5
+                    },
+                    "uuid": "a1b5e94a-797d-4af1-8b49-da94b26b3386"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R22",
+                    "pos": {
+                        "x": 52.0,
+                        "y": 52.4
+                    },
+                    "uuid": "cbbf9479-f6b1-402e-8e0f-ae9d2ec0c99f"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Connector_PinHeader_2.54mm」",
+            "items": [
+                {
+                    "description": "封裝 J3",
+                    "pos": {
+                        "x": 80.2,
+                        "y": 31.0
+                    },
+                    "uuid": "acf9ab51-ca99-40f7-b83a-a1befa7f1e38"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R23",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 30.4
+                    },
+                    "uuid": "436e6c7f-d50f-41c2-b202-0df8fab61d1e"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R24",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 32.2
+                    },
+                    "uuid": "7f175efa-9735-4544-b23a-60b7faaf6579"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R25",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 34.0
+                    },
+                    "uuid": "95736a2d-6c35-4732-8202-6cefd900813a"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R26",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 35.8
+                    },
+                    "uuid": "504467c7-7e26-4024-a1cf-e63bfde8b3cb"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R27",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 37.6
+                    },
+                    "uuid": "9f758487-5555-4bfe-a903-8197cc00c1f5"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R28",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 39.4
+                    },
+                    "uuid": "99862c3a-17c0-409d-a15f-c8c72de48fbf"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R29",
+                    "pos": {
+                        "x": 75.6,
+                        "y": 41.2
+                    },
+                    "uuid": "5f4abbde-c4f8-48fe-94d6-4357767193e2"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Connector_PinHeader_2.54mm」",
+            "items": [
+                {
+                    "description": "封裝 J4",
+                    "pos": {
+                        "x": 84.3,
+                        "y": 10.0
+                    },
+                    "uuid": "cd5ef9af-ccc1-4c3a-9692-541c6e9e6ea7"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Connector_PinHeader_2.54mm」",
+            "items": [
+                {
+                    "description": "封裝 JP2",
+                    "pos": {
+                        "x": 79.6,
+                        "y": 10.0
+                    },
+                    "uuid": "1193637d-71a4-4a90-96dc-eea26ce8c9a6"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 U6",
+                    "pos": {
+                        "x": 71.0,
+                        "y": 9.0
+                    },
+                    "uuid": "622cb3a4-f730-4d09-af08-2fd35f5862d9"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 U7",
+                    "pos": {
+                        "x": 71.0,
+                        "y": 14.4
+                    },
+                    "uuid": "48e4917e-62f1-4a9a-a447-3f5ca4be51fb"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C13",
+                    "pos": {
+                        "x": 67.2,
+                        "y": 8.0
+                    },
+                    "uuid": "f20a144d-df09-4953-8985-c7fb305465c0"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C14",
+                    "pos": {
+                        "x": 71.0,
+                        "y": 6.0
+                    },
+                    "uuid": "f3f437ac-881e-4d21-90a0-d05562f2ea3c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C15",
+                    "pos": {
+                        "x": 67.2,
+                        "y": 13.4
+                    },
+                    "uuid": "15590547-6847-467e-a3a3-edab430c217b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C16",
+                    "pos": {
+                        "x": 71.0,
+                        "y": 11.7
+                    },
+                    "uuid": "3e37e1e3-08fb-4c4e-9083-d95294ab9340"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R30",
+                    "pos": {
+                        "x": 64.6,
+                        "y": 11.0
+                    },
+                    "uuid": "2f1e9c7a-da9e-4701-8b7e-c061b6029c7a"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R31",
+                    "pos": {
+                        "x": 75.7,
+                        "y": 10.4
+                    },
+                    "uuid": "72f3535e-09a4-4343-a6a5-687cb24d13cb"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R32",
+                    "pos": {
+                        "x": 75.7,
+                        "y": 15.4
+                    },
+                    "uuid": "65ab3110-136e-43c7-b07e-6467b95a7fc9"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R33",
+                    "pos": {
+                        "x": 75.7,
+                        "y": 13.6
+                    },
+                    "uuid": "81c91d3c-88d1-4dec-97fa-edae344368e8"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Package_TO_SOT_SMD」",
+            "items": [
+                {
+                    "description": "封裝 Q1",
+                    "pos": {
+                        "x": 71.0,
+                        "y": 18.6
+                    },
+                    "uuid": "a74347fd-4657-41da-8292-67c5fd34d4f6"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R34",
+                    "pos": {
+                        "x": 67.2,
+                        "y": 18.6
+                    },
+                    "uuid": "01323579-8edf-4228-8d5b-f707344779d8"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R35",
+                    "pos": {
+                        "x": 75.7,
+                        "y": 18.6
+                    },
+                    "uuid": "ac5f861e-1c32-480c-8c30-df6efc442196"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H1",
+                    "pos": {
+                        "x": 4.0,
+                        "y": 58.0
+                    },
+                    "uuid": "0e1b3a25-889d-439c-9dcf-86a638e42949"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H2",
+                    "pos": {
+                        "x": 84.0,
+                        "y": 58.0
+                    },
+                    "uuid": "d35702dd-5da9-419c-bd96-0bcf70b4fc7d"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H3",
+                    "pos": {
+                        "x": 4.0,
+                        "y": 4.0
+                    },
+                    "uuid": "c42887fd-40d1-4f70-a929-e46497fe157b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H4",
+                    "pos": {
+                        "x": 84.0,
+                        "y": 4.0
+                    },
+                    "uuid": "30c000a0-1802-4a21-8e72-703403a1203b"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        }
+    ]
+}

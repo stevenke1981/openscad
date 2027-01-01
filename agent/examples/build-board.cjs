@@ -1,13 +1,12 @@
-// Build the CH341A programmer board with the EDA agent in a fresh directory.
-// node build-ch341a.cjs <agent> <new directory> <KiCad share directory>
+// Build a board from a design file such as ch341a-design.cjs with the EDA agent in a fresh directory.
+// node build-board.cjs <design> <agent> <new directory> <KiCad share directory>
 const fs = require("node:fs");
 const path = require("node:path");
 const {spawnSync} = require("node:child_process");
 const assert = require("node:assert/strict");
-const design = require("./ch341a-design.cjs");
-
-const [, , cli, target, share] = process.argv;
-assert(cli && target && share, "node build-ch341a.cjs <agent> <new directory> <KiCad share directory>");
+const [, , source, cli, target, share] = process.argv;
+assert(source && cli && target && share, "node build-board.cjs <design> <agent> <new directory> <KiCad share directory>");
+const design = require(path.resolve(source));
 const root = path.resolve(target);
 fs.mkdirSync(root);
 const save = (name, data) => fs.writeFileSync(path.join(root, name),
@@ -46,7 +45,15 @@ function readLibrary() {
     if (!fs.existsSync(path.join(root, land)))
       fs.copyFileSync(path.join(share, `footprints/${part.land.library}.pretty/${part.land.name}.kicad_mod`), path.join(root, land));
     const read = call("component", {action: "import", libraryPath: symbols, symbol: name, footprintPath: land});
-    read.component.name = read.component.value = part.symbol.name;
+    read.component.name = read.component.value = part.name ?? part.symbol.name;
+    // A part without a KiCad symbol borrows one with the same number of pins.
+    for (const pin of read.component.symbol.pins) Object.assign(pin, part.pins?.[pin.number]);
+    if (part.dropHoles) read.component.land.pads = read.component.land.pads.filter(pad => pad.type !== "thru_hole");
+    if (part.courtyard) {
+      const [x1, y1, x2, y2] = part.courtyard, {graphics} = read.component.land;
+      read.component.land.graphics = [...graphics.filter(g => g.layer !== "F.CrtYd"),
+        {kind: "rect", x1, y1, x2, y2, layer: "F.CrtYd", strokeWidth: 0.05, strokeType: "solid", fill: false, extra: []}];
+    }
     return {id, component: read.component, height: part.height};
   });
 }
@@ -70,13 +77,13 @@ function schematic(library) {
   for (const p of placements) delete p.footprint;
   return {sheets: [{id: "main"}], library, parts, junctions: [...junctions.values()], wires,
     board: {...design.board, placements, traces: design.traces, vias: design.vias,
-      planes: [{id: "gnd", net: "0", layer: 2, clearance: 0.3}, {id: "v33", net: "V33", layer: 3, clearance: 0.3}]},
+      planes: design.planeNets.map((net, i) => ({id: "plane" + i, net, layer: 2 + i, clearance: 0.3}))},
     netClasses: design.classes};
 }
 
 const design0 = schematic(readLibrary());
 save("input.json", design0);
-let project = call("eda", {action: "create", id: "ch341a", design: design0}, [0, 3]);
+let project = call("eda", {action: "create", id: design.name, design: design0}, [0, 3]);
 project = project.project ?? project;
 save("placed.json", project);
 
@@ -114,6 +121,10 @@ function fanout() {
   for (const pad of pads) {
     const key = pad.x.toFixed(3) + "," + pad.y.toFixed(3);
     if (!pad.smd || !design.planeNets.includes(pad.net) || seen.has(key)) continue;
+    // Plated holes of the same part inside the pad already reach the plane, and so do vias of the design.
+    if (vias.some(v => v.net === pad.net && !v.id.startsWith("fan_") && gap(pad, v.x, v.y) < v.diameter / 2)) continue;
+    if (pads.some(q => q !== pad && !q.smd && q.net === pad.net && q.part === pad.part &&
+      Math.abs(q.x - pad.x) < q.w + pad.w && Math.abs(q.y - pad.y) < q.h + pad.h)) continue;
     seen.add(key);
     const width = Math.min(0.4, 2 * Math.min(pad.w, pad.h));
     let best;
@@ -136,7 +147,8 @@ function fanout() {
       }
     }
     assert(best, `No via place for ${pad.part}.${pad.number}`);
-    const id = `fan_${pad.part}_${pad.number}`.toLowerCase();
+    const same = `fan_${pad.part}_${pad.number}`.toLowerCase();
+    const count = traces.filter(t => t.id.replace(/x\d+$/, "") === same).length, id = count ? `${same}x${count}` : same;
     vias.push({id, net: pad.net, x: best.x, y: best.y, diameter: 0.6, drill: 0.3});
     const points = [[+pad.x.toFixed(4), +pad.y.toFixed(4)], [best.x, best.y]];
     traces.push({id, net: pad.net, layer: 1, width, points});
@@ -152,35 +164,53 @@ const unrouted = report => report.drc.violations.filter(v => v.type === "disconn
 // Copper is added to the design while routing and the project is created once from the result.
 function copper(extra) {
   for (const c of extra) design0.board[c.collection].push(c.after);
-  const made = call("eda", {action: "create", id: "ch341a", design: design0}, [0, 3]);
+  const made = call("eda", {action: "create", id: design.name, design: design0}, [0, 3]);
   project = made.project ?? made;
 }
 copper(fanout());
 let report = inspect().report;
-assert.deepEqual(problems(report), []);
+assert.deepEqual(problems(report).map(v => JSON.stringify(v)), []);
+if (process.env.PLACE_ONLY) process.exit();
 
 const distance = net => {
   const p = surfaces().filter(q => q.net === net);
   return Math.max(...p.map(a => Math.max(...p.map(b => Math.hypot(a.x - b.x, a.y - b.y)))));
 };
 const first = design.routes.map(([net]) => net);
-const order = [...first, ...unrouted(report).filter(n => !first.includes(n)).sort((a, b) => distance(a) - distance(b))];
+let order = [...first, ...unrouted(report).filter(n => !first.includes(n)).sort((a, b) => distance(a) - distance(b))];
 const widths = new Map(design.routes);
-const failed = [];
-for (const net of order) {
-  let done;
-  for (const grid of [0.25, 0.2, 0.127]) {
+const start = {traces: [...design0.board.traces], vias: [...design0.board.vias]};
+let failed = [];
+function route(net) {
+  const wide = widths.get(net) ?? 0.2;
+  for (const [grid, width] of design.grids?.(wide) ?? [[0.25, wide], [0.2, wide], [0.127, wide]]) {
     const p = {action: "preview", project, expectedRevision: project.revision, nets: [net], grid,
-      width: widths.get(net) ?? 0.2, diameter: 0.6, drill: 0.3, viaCost: 6, layers: [1, 4], searchBudget: 1000000};
-    try { done = call("boardroute", p, [0, 3]); break; } catch (error) { done = undefined; if (grid === 0.127) console.log(net, error.message.slice(0, 200)); }
+      width, diameter: 0.6, drill: 0.3, viaCost: +(process.env.VIA_COST ?? 6), layers: [1, 4], viaInPad: false, searchBudget: 1000000};
+    try { return call("boardroute", p, [0, 3]); } catch (error) { if (!/no DRC-safe|no safe grid/.test(error.message)) throw error; }
   }
-  if (!done) { failed.push(net); continue; }
-  copper(done.changes);
+}
+// Nets that found no way move half way to the front for the next round. Right at the front they would
+// take the place of many others.
+for (let round = 1; round <= 10; round++) {
+  Object.assign(design0.board, {traces: [...start.traces], vias: [...start.vias]});
+  copper([]);
+  failed = [];
+  for (const net of order) {
+    const done = route(net);
+    if (done) copper(done.changes); else failed.push(net);
+  }
+  console.log("round", round, "open:", failed.join(" ") || "none");
+  if (!failed.length) break;
+  for (const net of failed) {
+    const at = order.indexOf(net);
+    order.splice(at, 1);
+    order.splice(Math.floor(at / 2), 0, net);
+  }
 }
 report = inspect().report;
 // A hole in a solder pad draws the solder away.
 for (const v of design0.board.vias)
-  for (const pad of surfaces()) assert(!pad.smd || gap(pad, v.x, v.y) >= 0.15, `Via ${v.id} lies in pad ${pad.part}.${pad.number}`);
+  for (const pad of surfaces()) assert(!pad.smd || v.id.startsWith("heat") || gap(pad, v.x, v.y) >= 0.15, `Via ${v.id} lies in pad ${pad.part}.${pad.number}`);
 save("project.json", project);
 save("report.json", report);
 assert(report.valid && !failed.length, "Open nets: " + failed);

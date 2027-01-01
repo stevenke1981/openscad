@@ -638,7 +638,7 @@ Json multilayer(const Json& board)
       return index;
     };
     std::size_t obstacle_work = 0;
-    bool cycle = false;
+    std::vector<std::size_t> cycles;  // one obstacle of each
     for (std::size_t i = 0; i < obstacles.size(); ++i) {
       for (std::size_t j = i + 1; j < obstacles.size(); ++j) {
         const std::size_t work = edgeCount(obstacles[i]) * edgeCount(obstacles[j]);
@@ -648,7 +648,7 @@ Json multilayer(const Json& board)
         if (copperGap(obstacles[i], obstacles[j]) <= 1e-9) {
           const auto ri = root(i);
           const auto rj = root(j);
-          if (ri == rj) cycle = true;
+          if (ri == rj) cycles.push_back(i);
           else parent[ri] = rj;
         }
       }
@@ -665,29 +665,30 @@ Json multilayer(const Json& board)
       edge[2] = edge[2] || (overlaps_x && bounds[1] <= bottom);
       edge[3] = edge[3] || (overlaps_x && bounds[3] >= top);
     }
-    if (unsupported_trace || cycle)
-      violations.push_back(
-        {{"type", "plane_split"},
-         {"net", plane.net},
-         {"layer", plane.layer},
-         {"reason", unsupported_trace ? "foreign trace topology is not supported" : "antipad loop"}});
-    // The antipad of a pad with several shapes can surround plane copper without forming a loop of
+    if (unsupported_trace)
+      violations.push_back({{"type", "plane_split"},
+                            {"net", plane.net},
+                            {"layer", plane.layer},
+                            {"reason", "foreign trace topology is not supported"}});
+    // Antipads in a loop can surround plane copper, unless they are so close that they cover it. The
+    // antipad of a pad with several shapes can surround plane copper without forming a loop of
     // obstacles, alone or together with its neighbours.
     std::map<std::size_t, CopperParts> groups;
-    std::set<std::size_t> several;
+    std::map<std::size_t, std::string> several;
     for (std::size_t i = 0; i < obstacles.size(); ++i) {
       auto& group = groups[root(i)];
       group.insert(group.end(), obstacles[i].begin(), obstacles[i].end());
-      if (obstacles[i].size() > 1) several.insert(root(i));
+      if (obstacles[i].size() > 1) several[root(i)] = "antipad encloses plane copper";
     }
+    for (const auto i : cycles) several.try_emplace(root(i), "antipad loop");
     std::size_t raster_work = 0;
-    for (const auto component : several)
+    for (const auto& [component, reason] : several)
       if (encloses(groups.at(component), raster_work))
         violations.push_back({{"type", "plane_split"},
                               {"net", plane.net},
                               {"layer", plane.layer},
                               {"obstacle_component", component},
-                              {"reason", "antipad encloses plane copper"}});
+                              {"reason", reason}});
     for (const auto& [component, edge] : touches) {
       if (edge[0] || edge[1] || edge[2] || edge[3]) {
         violations.push_back({{"type", "plane_split"},

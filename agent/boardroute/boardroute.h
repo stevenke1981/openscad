@@ -4,7 +4,8 @@
 
 namespace scadagent::eda {
 
-// Deterministic whole-board multi-layer routing preview/apply.
+// Deterministic whole-board multi-layer routing preview/apply. "viaInPad": false keeps vias of a net
+// off its surface mount pads, which would otherwise lose solder into the hole. The default is true.
 Json boardroute(const Json& args);
 
 // The eda action "place" (see eda/place.h) with an optional "route": {"grid","width","diameter",

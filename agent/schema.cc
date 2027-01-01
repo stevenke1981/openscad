@@ -364,12 +364,14 @@ Json Session::tools() const
                          {"viaCost", {{"type", "number"}, {"minimum", 0}}},
                          {"nets", list(text)}});
   boardRoute["searchBudget"] = {{"type", "integer"}, {"minimum", 1}, {"maximum", 1000000}};
+  boardRoute["viaInPad"] = {{"type", "boolean"}};
   add("boardroute",
       "Connect disconnected board nets with bounded multilayer search and through vias. Inspect valid "
       "and changes before committing.",
       object(boardRoute, {"action", "expectedRevision"}));
   auto dense = boardRoute;
   dense.erase("searchBudget");
+  dense.erase("viaInPad");
   add(
     "dense",
     "Route dense multilayer boards with spatial indexing and bounded search. Inspect DRC before apply.",
@@ -915,6 +917,7 @@ Json Session::tools() const
               {"output", text}},
              {"action", "expectedRevision", "traceId", "pitch"}));
   boardRoute.erase("searchBudget");
+  boardRoute.erase("viaInPad");
   boardRoute.erase("nets");
   boardRoute["movable"] = object({{"traces", list(text)}, {"vias", list(text)}});
   add("reroute",

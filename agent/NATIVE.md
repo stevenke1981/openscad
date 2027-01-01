@@ -42,7 +42,7 @@ Use the identical tool names and JSON arguments in MCP `tools/call`, CLI
 `studio::dispatch({{"tool",name},{"arguments",args}})`. The last takes only
 inline inputs. Use `Session::call` for workspace paths, publication and live state.
 
-* `boardroute` expects a project with 2–8 layers and disconnected pads.
+* `boardroute` expects a project with 2–8 layers and disconnected pads. Set `viaInPad` to false to keep vias off the surface mount pads of their own net.
   Try the [four-layer example](examples/boardroute.json). Supply `action` (preview or apply), `expectedRevision` and `project`
   or a flat JSON `path`. Optional `nets` and `layers` restrict search.
   Lengths are in mm. Defaults are grid 1, width 0.6, diameter 1.2, drill 0.6

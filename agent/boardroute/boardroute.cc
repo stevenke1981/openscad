@@ -31,6 +31,8 @@ struct Shape {
   int layer;
   double radius;
   std::vector<Seg> segments;
+  // Copper of a surface mount pad, where a hole would draw the solder away.
+  bool solder = false;
 };
 struct PadRef {
   std::string name, net;
@@ -212,11 +214,22 @@ struct Search {
   const std::vector<Plane>& planes;
   std::size_t& budget;
   std::string net;
+  bool viaInPad;
   int nx, ny;
   std::size_t plane;
+  // Copper by position, so that a step only looks at its neighbourhood. Each bin lists the segments
+  // whose box, grown by the largest distance that matters, touches it.
+  struct Item {
+    Seg segment;
+    double radius;
+    int layer;
+  };
+  static constexpr double binSize = 2;
+  int bx, by;
+  std::vector<std::vector<Item>> foreign, solder;
   Search(double w, double g, double bw, double bh, double c, double vd, double vdr, double vc, int lc,
          std::vector<int> allow, const std::vector<Shape>& s, const std::vector<Plane>& p,
-         std::size_t& searchBudget, std::string n)
+         std::size_t& searchBudget, std::string n, bool inPad)
     : width(w),
       grid(g),
       boardW(bw),
@@ -231,10 +244,44 @@ struct Search {
       planes(p),
       budget(searchBudget),
       net(std::move(n)),
+      viaInPad(inPad),
       nx(static_cast<int>(std::floor(bw / g + 1e-9)) + 1),
       ny(static_cast<int>(std::floor(bh / g + 1e-9)) + 1),
-      plane(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny))
+      plane(static_cast<std::size_t>(nx) * static_cast<std::size_t>(ny)),
+      bx(static_cast<int>(bw / binSize) + 1),
+      by(static_cast<int>(bh / binSize) + 1),
+      foreign(static_cast<std::size_t>(bx) * static_cast<std::size_t>(by)),
+      solder(foreign.size())
   {
+    const double reach = std::max(width, viaDiameter) / 2 + clearance + 1e-6;
+    for (const auto& s : shapes) {
+      if (s.net == net && !s.solder) continue;
+      auto& bins = s.net == net ? solder : foreign;
+      for (const auto& segment : s.segments)
+        eachBin(segment, s.radius + reach, [&](std::size_t bin) {
+          bins[bin].push_back({.segment = segment, .radius = s.radius, .layer = s.layer});
+          return false;
+        });
+    }
+  }
+  // Calls visit for the bins under the box of a segment until it returns true. Places off the board
+  // count as the nearest bin.
+  template <typename Visit>
+  bool eachBin(const Seg& s, double grow, Visit&& visit) const
+  {
+    const auto bin = [](double at, int count) {
+      return static_cast<int>(std::clamp(std::floor(at / binSize), 0.0, static_cast<double>(count - 1)));
+    };
+    const int x1 = bin(std::min(s.a[0], s.b[0]) - grow, bx),
+              x2 = bin(std::max(s.a[0], s.b[0]) + grow, bx);
+    const int y1 = bin(std::min(s.a[1], s.b[1]) - grow, by),
+              y2 = bin(std::max(s.a[1], s.b[1]) + grow, by);
+    for (int y = y1; y <= y2; ++y)
+      for (int x = x1; x <= x2; ++x)
+        if (visit(static_cast<std::size_t>(y) * static_cast<std::size_t>(bx) +
+                  static_cast<std::size_t>(x)))
+          return true;
+    return false;
   }
   std::size_t idx(Node n) const
   {
@@ -272,20 +319,24 @@ struct Search {
         }
       }
     const Seg seg{.a = a, .b = b};
-    for (const auto& s : shapes)
-      if (s.net != net && s.layer == l)
-        for (const auto& obstacle : s.segments)
-          if (segdist(seg, obstacle) + 1e-9 < r + s.radius + clearance) return false;
-    return true;
+    return !eachBin(seg, 0, [&](std::size_t bin) {
+      return std::ranges::any_of(foreign[bin], [&](const Item& item) {
+        return item.layer == l && segdist(seg, item.segment) + 1e-9 < r + item.radius + clearance;
+      });
+    });
   }
   bool viaClear(P p) const
   {
     const double r = viaDiameter / 2;
     if (!pointClear(p, r)) return false;
-    for (const auto& s : shapes)
-      if (s.net != net)
-        for (const auto& obstacle : s.segments)
-          if (pseg(p, obstacle) + 1e-9 < r + s.radius + clearance) return false;
+    const auto hits = [&](const std::vector<Item>& items, double gap) {
+      return std::ranges::any_of(
+        items, [&](const Item& item) { return pseg(p, item.segment) + 1e-9 < r + item.radius + gap; });
+    };
+    if (eachBin({.a = p, .b = p}, 0, [&](std::size_t bin) {
+          return hits(foreign[bin], clearance) || (!viaInPad && hits(solder[bin], 0));
+        }))
+      return false;
     for (const auto& pl : planes)
       if (pl.net != net) {
         const double antipad = viaDiameter / 2 + pl.inset;
@@ -299,9 +350,6 @@ struct Search {
   }
   Route route(const PadRef& from, const PadRef& to) const
   {
-    need(nx > 0 && ny > 0 &&
-           static_cast<std::uint64_t>(nx) * ny * static_cast<std::uint64_t>(layerCount) <= 450'000,
-         "boardroute grid exceeds 450000 layer-cells; increase grid spacing");
     const auto total = plane * static_cast<std::size_t>(layerCount);
     auto const candidates = [&](const PadRef& pad) {
       std::vector<std::pair<std::size_t, double>> out;
@@ -460,9 +508,9 @@ std::string safeId(std::string value)
 Json boardroute(const Json& args)
 {
   need(args.is_object(), "boardroute request must be an object");
-  const std::set<std::string> allowed{"action",  "project", "expectedRevision", "grid",
-                                      "width",   "layers",  "diameter",         "drill",
-                                      "viaCost", "nets",    "searchBudget",     "fanouts"};
+  const std::set<std::string> allowed{
+    "action",  "project", "expectedRevision", "grid",    "width",   "layers", "diameter", "drill",
+    "viaCost", "nets",    "searchBudget",     "fanouts", "viaInPad"};
   for (const auto& [k, v] : args.items()) {
     (void)v;
     need(allowed.contains(k), "unexpected boardroute field: " + k);
@@ -494,6 +542,8 @@ Json boardroute(const Json& args)
   }
   need(grid >= 0.1 && width > 0 && diameter > 0 && drill > 0 && drill < diameter && viaCost >= 0,
        "grid/width/via dimensions must be positive and viaCost cannot be negative");
+  need(!args.contains("viaInPad") || args.at("viaInPad").is_boolean(), "viaInPad must be a boolean");
+  const bool viaInPad = args.value("viaInPad", true);
   std::vector<int> layers;
   if (args.contains("layers")) {
     need(args.at("layers").is_array() && !args.at("layers").empty() && args.at("layers").size() <= 8,
@@ -541,6 +591,7 @@ Json boardroute(const Json& args)
                         .layer = q,
                         .radius = copper.front().radius,
                         .segments = {{.a = copper.front().a, .b = copper.front().b}}});
+      shapes.back().solder = !through;
       padShape[name].push_back(si);
       // Further shapes of one pad are joined like the layers of a plated hole.
       if (copper.size() > 1) shapes.back().barrel = "pad:" + name;
@@ -550,7 +601,8 @@ Json boardroute(const Json& args)
                           .barrel = "pad:" + name,
                           .layer = q,
                           .radius = copper[part].radius,
-                          .segments = {{.a = copper[part].a, .b = copper[part].b}}});
+                          .segments = {{.a = copper[part].a, .b = copper[part].b}},
+                          .solder = !through});
     }
   }
   // Unplated holes block every layer and belong to no net.
@@ -624,6 +676,9 @@ Json boardroute(const Json& args)
         {.name = name, .net = net, .at = at, .layer = layer, .through = false, .fanout = true});
     }
   }
+  // Checked here, since a failed search only means that the next pair of pads is tried.
+  need((std::floor(bw / grid + 1e-9) + 1) * (std::floor(bh / grid + 1e-9) + 1) * layerCount <= 2'000'000,
+       "boardroute grid exceeds 2000000 layer-cells; increase grid spacing");
   std::vector<Plane> planes;
   for (const auto& p : planeJson)
     planes.push_back({.net = str(p.at("net"), "plane.net"),
@@ -709,7 +764,7 @@ Json boardroute(const Json& args)
       bool connected = false;
       for (const auto& c : candidates) {
         Search const search(width, grid, bw, bh, clearance, diameter, drill, viaCost, layerCount, layers,
-                            shapes, planes, searchBudget, net);
+                            shapes, planes, searchBudget, net, viaInPad);
         Route route;
         try {
           route = search.route(pads[c.i], pads[c.j]);

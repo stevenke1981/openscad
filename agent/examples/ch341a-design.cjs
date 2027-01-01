@@ -1,4 +1,4 @@
-// CH341A USB programmer and UART adapter: parts, nets and placement. Used by build-ch341a.cjs.
+// CH341A USB programmer and UART adapter: parts, nets and placement. Used by build-board.cjs.
 // Facts about U1 come from the WCH datasheet CH341DS1 version 2D: VCC and V3 tied for 3.3 V supply,
 // 12 MHz crystal, 0.47 uF from RSTI to VCC, ACT# pulled low by 2 kOhm forces the parallel and
 // synchronous serial mode (PID 5512H), otherwise open SCL and SDA select the UART (PID 5523H).
@@ -11,6 +11,7 @@ const LED = {symbol: sym("Device", "LED"), land: land("LED_SMD", "LED_0603_1608M
 const header = (rows, symbol) => ({symbol: sym("Connector_Generic", symbol),
   land: land("Connector_PinHeader_2.54mm", `PinHeader_${rows}_P2.54mm_Vertical`), height: 8.5});
 
+exports.name = "ch341a";
 exports.library = {
   R, C, LED,
   USB_C: {symbol: sym("Connector", "USB_C_Receptacle_USB2.0_16P"),
@@ -156,6 +157,8 @@ exports.orders = {
   4.7e-7: item("Samsung", "CL10B474KA8NNNC", "C1623"),
   0.00001: item("Samsung", "CL10A106KP8NNNC", "C19702"),
 };
+// Order lines without a place on the board.
+exports.extras = [{refs: ["(JP1)"], value: "jumper", package_: "2.54 mm", ...exports.orders.CAP, use: ["Mode selection"]}];
 // KiCad ships no 3D model of this receptacle. A similar one, moved onto the contacts, stands in for pictures.
 exports.models = {J1: ["Connector_USB.3dshapes/USB_C_Receptacle_GCT_USB4105-xx-A_16P_TopMnt_Horizontal.step", [0, 0.365, 0]]};
 exports.order = p => exports.orders[p.ref] ?? exports.orders[p.lib] ??

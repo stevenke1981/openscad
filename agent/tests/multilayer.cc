@@ -113,6 +113,19 @@ int main()
      {"planes", Json::array({{{"net", "GND"}, {"layer", 2}, {"clearance", 0.2}}})}});
   assert(hasType(closed_antipads, "plane_split"));
 
+  // Closer together, the three antipads also cover the middle, so no copper is cut off.
+  const Json covered_antipads = scadagent::multilayer(
+    {{"width", 10},
+     {"height", 10},
+     {"layers", 2},
+     {"vias",
+      Json::array(
+        {{{"name", "V1"}, {"net", "A"}, {"x", 4}, {"y", 5}, {"diameter", 0.8}, {"drill", 0.3}},
+         {{"name", "V2"}, {"net", "B"}, {"x", 5}, {"y", 5}, {"diameter", 0.8}, {"drill", 0.3}},
+         {{"name", "V3"}, {"net", "C"}, {"x", 4.5}, {"y", 5.87}, {"diameter", 0.8}, {"drill", 0.3}}})},
+     {"planes", Json::array({{{"net", "GND"}, {"layer", 2}, {"clearance", 0.2}}})}});
+  assert(!hasType(covered_antipads, "plane_split"));
+
   mustThrow([] { (void)scadagent::multilayer({{"width", 10}, {"height", 10}, {"layers", 3}}); });
   {
     Json board{{"width", 1000}, {"height", 20}, {"layers", 8}, {"pads", Json::array()}};

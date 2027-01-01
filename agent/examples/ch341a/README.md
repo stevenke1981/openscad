@@ -1,6 +1,6 @@
 # CH341A USB programmer and UART board
 
-Output of `build-ch341a.cjs` and `ch341a-kicad.cjs`. 64 x 40 mm, four layers, 3.3 V logic.
+Output of `build-board.cjs` and `board-kicad.cjs` for `ch341a-design.cjs`. 64 x 40 mm, four layers, 3.3 V logic.
 
 **Checked on the computer only. No board has been made or tested.** The agent reports no ERC or DRC violations. KiCad 10.0.9 reports no errors and no unconnected items in `kicad-drc.json`. Its 44 warnings are 42 missing library paths and 2 silkscreen lines of the USB receptacle at the board edge.
 

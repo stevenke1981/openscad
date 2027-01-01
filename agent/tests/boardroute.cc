@@ -3,13 +3,14 @@
 #include "agent.h"
 
 #include <cassert>
+#include <cmath>
 #include <exception>
 #include <string>
 
 namespace {
 using scadagent::Json;
 
-Json fixture()
+Json fixture(int width = 30, int height = 25)
 {
   const Json design{
     {"sheets", Json::array({Json{{"id", "main"}}})},
@@ -34,8 +35,8 @@ Json fixture()
         Json{{"id", "w7"}, {"sheet", "main"}, {"from", "pin:rc.2"}, {"to", "junction:spare"}},
         Json{{"id", "w8"}, {"sheet", "main"}, {"from", "pin:rd.2"}, {"to", "junction:spare"}}})},
     {"board",
-     {{"width", 30},
-      {"height", 25},
+     {{"width", width},
+      {"height", height},
       {"thickness", 1.6},
       {"clearance", 0.4},
       {"layers", 4},
@@ -85,6 +86,42 @@ int main()
   assert(preview.at("vias").size() >= 4);
   assert(preview.at("changes").size() == preview.at("traces").size() + preview.at("vias").size());
   assert(preview.at("metadata").at("nets").is_array());
+
+  // Two routes start on surface pads behind the wall, so a via on the pad is the cheapest way down.
+  const auto inspected = scadagent::eda::execute({{"action", "inspect"}, {"project", project}});
+  const auto assembly = inspected.at("report").at("assembly");
+  const auto inPad = [&](const Json& result) {
+    int count = 0;
+    const auto board = scadagent::pcb(assembly).at("expanded");
+    for (const auto& via : result.at("vias"))
+      for (const auto& pad : board.at("pads"))
+        if (pad.value("drill", 0.0) == 0 && pad.at("net") == via.at("net") &&
+            std::hypot(pad.at("x").get<double>() - via.at("x").get<double>(),
+                       pad.at("y").get<double>() - via.at("y").get<double>()) < 0.6)
+          ++count;
+    return count;
+  };
+  assert(inPad(preview) > 0);
+  auto clear = request(project);
+  clear["viaInPad"] = false;
+  const auto off = boardroute(clear);
+  assert(off.at("valid") == true && off.at("vias").size() >= 4 && inPad(off) == 0);
+  clear["viaInPad"] = 1;
+  assert(rejects([&] { (void)boardroute(clear); }));
+
+  // A fine grid on a larger board, and one that is too fine.
+  auto fine = request(fixture(60, 50));
+  fine["grid"] = 0.15;
+  assert(boardroute(fine).at("valid") == true);
+  fine["grid"] = 0.1;
+  fine["project"] = fixture(90, 80);
+  std::string message;
+  try {
+    (void)boardroute(fine);
+  } catch (const std::exception& error) {
+    message = error.what();
+  }
+  assert(message.find("grid exceeds") != std::string::npos);
 
   auto applyRequest = request(project, "apply");
   const auto applied = boardroute(applyRequest);

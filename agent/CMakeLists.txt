@@ -265,6 +265,17 @@ if(BUILD_TESTING)
       $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
     add_test(NAME agent-${test} COMMAND agent-test-${test})
   endforeach()
+  # Firmware and host tool of the TSOP48 board against simulated flash chips.
+  find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_executable(agent-tsop48-sim examples/tsop48/test/sim.cpp)
+    add_test(NAME agent-tsop48 COMMAND "${Python3_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/tsop48/test/test.py" "$<TARGET_FILE:agent-tsop48-sim>")
+  endif()
+  if(NODE_TEST_EXECUTABLE)
+    add_test(NAME agent-tsop48-pins COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/tsop48/test/pins.cjs" --check)
+  endif()
   if(NODE_TEST_EXECUTABLE)
     add_test(NAME agent-component-files COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/component-files.cjs" "$<TARGET_FILE:openscad-agent>")

@@ -1,10 +1,10 @@
 // Write the finished project as a KiCad board and the order list, for an independent check.
-// node ch341a-kicad.cjs <directory made by build-ch341a.cjs>
+// node board-kicad.cjs <design> <directory made by build-board.cjs>
 const fs = require("node:fs");
 const path = require("node:path");
 const assert = require("node:assert/strict");
-const design = require("./ch341a-design.cjs");
-const root = path.resolve(process.argv[2]);
+const design = require(path.resolve(process.argv[2]));
+const root = path.resolve(process.argv[3]);
 const project = JSON.parse(fs.readFileSync(path.join(root, "project.json"), "utf8"));
 const report = JSON.parse(fs.readFileSync(path.join(root, "report.json"), "utf8"));
 assert(report.valid && report.drc.valid, "The project has open violations");
@@ -29,7 +29,7 @@ const child = (node, key) => node.find(c => Array.isArray(c) && c[0] === key);
 const y = value => n(assembly.height - value);
 const out = [`(kicad_pcb (version 20260206) (generator "openscad_agent") (generator_version "10.0")
 (general (thickness ${assembly.thickness}) (legacy_teardrops no)) (paper "A4")
-(layers (0 "F.Cu" signal) (4 "In1.Cu" power "GND") (6 "In2.Cu" power "V33") (2 "B.Cu" signal) (9 "F.Adhes" user) (11 "B.Adhes" user)
+(layers (0 "F.Cu" signal) (4 "In1.Cu" power) (6 "In2.Cu" power) (2 "B.Cu" signal) (9 "F.Adhes" user) (11 "B.Adhes" user)
 (13 "F.Paste" user) (15 "B.Paste" user) (5 "F.SilkS" user) (7 "B.SilkS" user) (1 "F.Mask" user) (3 "B.Mask" user) (17 "Dwgs.User" user)
 (19 "Cmts.User" user) (25 "Edge.Cuts" user) (27 "Margin" user) (31 "F.CrtYd" user) (29 "B.CrtYd" user) (35 "F.Fab" user) (33 "B.Fab" user))
 (setup (pad_to_mask_clearance 0.05) (allow_soldermask_bridges_in_footprints no))`];
@@ -38,7 +38,8 @@ for (const p of design.parts) {
   const land = files.get(p.lib);
   const node = parse(fs.readFileSync(path.join(root, land.name.replaceAll(".", "_") + ".kicad_mod"), "utf8"));
   node[1] = q(land.library + ":" + land.name);
-  const body = node.filter(c => !(Array.isArray(c) && ["version", "generator", "generator_version"].includes(c[0])));
+  const body = node.filter(c => !(Array.isArray(c) && ["version", "generator", "generator_version", "zone"].includes(c[0])) &&
+    !(design.library[p.lib].dropHoles && c[0] === "pad" && c[2] === "thru_hole"));
   const text = ["R", "C", "LED"].includes(p.lib) ? "0.8" : "0.9";
   for (const c of body) {
     if (!Array.isArray(c)) continue;
@@ -53,8 +54,8 @@ for (const p of design.parts) {
       turn(c);
       if (c[1] === '"Reference"') {
         c[2] = q(p.ref);
-        if (p.lib === "HOLE") child(c, "layer")[1] = '"F.Fab"';
-        const moved = design.refs[p.ref];
+        if (p.lib === "HOLE" || design.refs?.[p.ref] === null) child(c, "layer")[1] = '"F.Fab"';
+        const moved = design.refs?.[p.ref];
         if (moved) {
           // Back into the frame of the footprint, where Y points down.
           const a = p.rotation * Math.PI / 180, dx = moved[0] - p.x, dy = moved[1] - p.y;
@@ -68,8 +69,8 @@ for (const p of design.parts) {
       if (c[1] === '"Value"') c[2] = q(design.show(p));
     }
   }
-  if (design.models[p.ref]) {
-    const [file, offset] = design.models[p.ref], model = child(body, "model");
+  if (design.models?.[p.ref]) {
+    const [file, offset] = design.models?.[p.ref], model = child(body, "model");
     model[1] = q("${KICAD10_3DMODEL_DIR}/" + file);
     child(child(model, "offset"), "xyz").splice(1, 3, ...offset.map(String));
   }
@@ -92,12 +93,12 @@ out.push(`(gr_rect (start 0 0) (end ${w} ${h}) (stroke (width 0.1) (type solid))
 for (const [text, x, yy, size, justify] of design.labels) out.push(
   `(gr_text ${q(text)} (at ${n(x)} ${y(yy)}) (layer "F.SilkS") (effects (font (size ${size} ${size}) (thickness ${+(size * 0.15).toFixed(3)}))${justify ? ` (justify ${justify})` : ""}))`);
 out.push(")");
-fs.writeFileSync(path.join(root, "ch341a.kicad_pcb"), out.join("\n") + "\n");
+fs.writeFileSync(path.join(root, design.name + ".kicad_pcb"), out.join("\n") + "\n");
 const {minTrace, minDrill, minAnnular, minVia, minEdge, minHoleGap} = assembly.rules;
-fs.writeFileSync(path.join(root, "ch341a.kicad_pro"), JSON.stringify({meta: {filename: "ch341a.kicad_pro", version: 3},
+fs.writeFileSync(path.join(root, design.name + ".kicad_pro"), JSON.stringify({meta: {filename: design.name + ".kicad_pro", version: 3},
   board: {design_settings: {rules: {min_clearance: assembly.clearance, min_track_width: minTrace, min_through_hole_diameter: minDrill,
     min_via_annular_width: minAnnular, min_via_diameter: minVia, min_copper_edge_clearance: minEdge, min_hole_to_hole: minHoleGap,
-    min_hole_clearance: 0.15}}},
+    min_hole_clearance: 0.15, ...design.kicadRules}}},
   net_settings: {meta: {version: 4}, classes: [{name: "Default", clearance: assembly.clearance, track_width: 0.2, via_diameter: 0.6, via_drill: 0.3}]}}, null, 1) + "\n");
 
 const rows = new Map();
@@ -110,7 +111,7 @@ for (const p of design.parts) {
   rows.get(key).refs.push(p.ref);
   if (!rows.get(key).use.includes(p.use)) rows.get(key).use.push(p.use);
 }
-rows.set("cap", {refs: ["(JP1)"], value: "jumper", package_: "2.54 mm", ...design.orders.CAP, use: ["Mode selection"]});
+for (const extra of design.extras ?? []) rows.set(extra, extra);
 const cell = v => `"${String(v).replaceAll('"', '""')}"`;
 fs.writeFileSync(path.join(root, "bom.csv"), ["Reference,Qty,Value,Footprint,Manufacturer,MPN,LCSC,Use",
   ...[...rows.values()].map(r => [r.refs.join(" "), r.refs.length, r.value, r.package_, r.maker, r.mpn, r.lcsc, r.use.join("; ")].map(cell).join(","))].join("\n") + "\n");
