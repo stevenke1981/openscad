@@ -249,7 +249,7 @@ Json parseSymbol(std::string_view text, std::string_view name)
   // KiCad 6 and 7 name the description field ki_description.
   auto& properties = symbol["properties"];
   const auto keyed = [&](std::string_view key) {
-    return std::ranges::find_if(properties, [&](const Json& item) { return item.at("key") == key; });
+    return std::ranges::find_if(properties, [&](const Json& item) { return item.at("key").get_ref<const std::string&>() == key; });
   };
   if (const auto old = keyed("ki_description");
       old != properties.end() && keyed("Description") == properties.end()) {

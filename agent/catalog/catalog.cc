@@ -228,7 +228,7 @@ Json defaultLibrary()
 Json normalizeLibrary(const Json& input)
 {
   fields(input, {"format", "revision", "components"}, "component library");
-  require(input.contains("format") && input.at("format") == libraryFormat,
+  require(input.contains("format") && input.at("format") == Json(libraryFormat),
           "Unsupported component library format");
   require(input.contains("revision") && input.at("revision").is_number_integer(),
           "Component library revision must be an integer");

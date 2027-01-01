@@ -62,7 +62,7 @@ bool near(const Json& value, double expected)
 const Json& byKey(const Json& list, std::string_view field, std::string_view value)
 {
   for (const auto& item : list)
-    if (item.at(field) == value) return item;
+    if (item.at(field) == Json(value)) return item;
   throw std::runtime_error("missing " + std::string(value));
 }
 

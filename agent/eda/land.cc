@@ -75,7 +75,7 @@ Box drawn(const Json& graphics, std::string_view layer)
 {
   Box box;
   for (const auto& item : graphics) {
-    if (item.at("layer") != layer) continue;
+    if (item.at("layer").get_ref<const std::string&>() != layer) continue;
     const auto kind = item.at("kind").get<std::string>();
     const auto at = [&](const char *key) { return item.at(key).get<double>(); };
     if (kind == "line" || kind == "rect") {
