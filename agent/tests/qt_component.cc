@@ -618,6 +618,19 @@ void discardAndClose()
   expect(f.editor.close() && f.questions == 3, "a clean editor closes without a question");
 }
 
+// Destroying the editor while a field has focus and unconfirmed, even unusable text must not crash.
+void destroyWhileTyping()
+{
+  for (const auto *name : {"field-symbol-pinNameOffset", "field-value"}) {
+    Fixture f;
+    f.get<QTabWidget>("componentPanels")->setCurrentIndex(1);
+    auto *edit = f.get<QLineEdit>(name);
+    edit->setFocus();
+    QTest::keyClicks(edit, "x");
+    expect(edit->hasFocus() && edit->isModified(), "field is being edited");
+  }
+}
+
 void smallWindow()
 {
   Fixture f;
@@ -657,6 +670,7 @@ int main(int argc, char **argv)
   run("saving", savingRules);
   run("footprint files", footprintFilesAndKeepRule);
   run("discard", discardAndClose);
+  run("destroy", destroyWhileTyping);
   run("small", smallWindow);
   if (failures) std::cerr << failures << " expectation(s) failed\n";
   return failures ? 1 : 0;

@@ -111,7 +111,7 @@ if(OPENSCAD_AGENT_QT)
   find_package(Qt6 6.4 REQUIRED COMPONENTS Widgets)
   add_subdirectory(rescue-c)
   agent_library(openscad-agent-panel qt/panel.cc qt/waves.cc qt/route_controls.cc qt/workbench.cc qt/engineering_plot.cc
-                qt/component_model.cc qt/component_canvas.cc qt/component_panels.cc qt/component_editor.cc qt/component_files.cc)
+                qt/component_model.cc qt/component_items.cc qt/component_fields.cc qt/component_canvas.cc qt/component_panels.cc qt/component_editor.cc qt/component_files.cc)
   add_library(OpenSCAD::EDAPanel ALIAS openscad-agent-panel)
   target_link_libraries(openscad-agent-panel PUBLIC Qt6::Widgets OpenSCAD::Studio OpenSCAD::Component)
   add_library(openscad-eda-panel MODULE qt/plugin.cc)

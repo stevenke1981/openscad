@@ -543,6 +543,7 @@ void ComponentCanvas::paintPin(QPainter& painter, const Json& pin, QColor ink, b
 
   const bool quiet = override || hidden;
   const double offset = numberAt(symbol, "pinNameOffset", 0.508);
+  const double inner = offset + (shape.contains("clock") ? 1.5 * mark : 0.2);
   const double nameSize = numberAt(pin, "nameSize", 1.27),
                numberSize = numberAt(pin, "numberSize", 1.27);
   const bool names = !symbol.value("hidePinNames", false) && textAt(pin, "name") != "~";
@@ -551,7 +552,7 @@ void ComponentCanvas::paintPin(QPainter& painter, const Json& pin, QColor ink, b
   const QPointF above = 0.3 * up;
   const double level = std::fmod(rotation, 180);
   if (names && offset > 0)
-    paintText(painter, textAt(pin, "name"), end + (offset + 0.2) * along, rotation, nameSize, -1, 0,
+    paintText(painter, textAt(pin, "name"), end + inner * along, rotation, nameSize, -1, 0,
               quiet ? ink : colors.name);
   if (names && offset <= 0)
     paintText(painter, textAt(pin, "name"), middle + above, level, nameSize, 0, 1,

@@ -93,9 +93,7 @@ QIcon toolIcon(Tool tool, const QColor& ink, qreal ratio)
   case Tool::Rectangle: p.drawRect(QRectF(3.5, 5.5, 15, 11)); break;
   case Tool::Circle:    p.drawEllipse(QPointF(11, 11), 7.5, 7.5); break;
   case Tool::Arc:       p.drawArc(QRectF(3, 5, 16, 20), 15 * 16, 150 * 16); break;
-  case Tool::Poly:
-    p.drawPolyline(QPolygonF({{3.5, 17.5}, {7, 6}, {13, 13}, {18.5, 4.5}}));
-    break;
+  case Tool::Poly:      p.drawPolyline(QPolygonF({{3.5, 17.5}, {7, 6}, {13, 13}, {18.5, 4.5}})); break;
   case Tool::Text:
     p.drawLine(QPointF(4.5, 5), QPointF(17.5, 5));
     p.drawLine(QPointF(11, 5), QPointF(11, 18));
@@ -108,14 +106,16 @@ std::size_t keptEntries(const Json& part)
 {
   std::size_t count = part.value("extra", Json::array()).size();
   for (const auto *list : {"pins", "pads", "graphics", "properties"})
-    for (const auto& item : part.value(list, Json::array())) count += item.value("extra", Json::array()).size();
+    for (const auto& item : part.value(list, Json::array()))
+      count += item.value("extra", Json::array()).size();
   return count;
 }
 
 // Violations name the item as "symbol.pins[3]" or deeper, e.g. "symbol.pins[3].x".
 QString issueTarget(const Json& violation)
 {
-  static const QRegularExpression expression("^(symbol|land)\\.(pins|pads|graphics|properties)\\[(\\d+)\\]");
+  static const QRegularExpression expression(
+    "^(symbol|land)\\.(pins|pads|graphics|properties)\\[(\\d+)\\]");
   const auto match = expression.match(textAt(violation, "item"));
   return match.hasMatch()
            ? QString("/%1/%2/%3").arg(match.captured(1), match.captured(2), match.captured(3))
@@ -261,15 +261,19 @@ ComponentEditor::ComponentEditor(const std::filesystem::path& root, QWidget *par
           [this](QListWidgetItem *entry) { showIssue(issues_->row(entry)); });
   model_.listeners.push_back([this] { refresh(); });
   paintToolIcons();
-  model_.load(component::execute({{"action", "template"}, {"kind", "blank"}}).at("component"), true, true);
+  model_.load(component::execute({{"action", "template"}, {"kind", "blank"}}).at("component"), true,
+              true);
   say("New component. Choose a template under New, or open a KiCad library.");
 }
 
 ComponentEditor::~ComponentEditor()
 {
-  // Children may report lost focus while they are destroyed.
+  // A focused field reports its text while it is destroyed. That must happen while the model exists
+  // and must not reach the other controls.
   model_.listeners.clear();
-  for (auto& page : pages_) page.canvas->toolChanged = nullptr;
+  issues_ = nullptr;
+  sides_->disconnect(this);
+  delete sides_->parentWidget();
 }
 
 QAction *ComponentEditor::command(const char *name, const QString& text, const QKeySequence& key,
@@ -277,7 +281,8 @@ QAction *ComponentEditor::command(const char *name, const QString& text, const Q
 {
   auto *action = new QAction(text, this);
   action->setObjectName(name);
-  action->setToolTip(key.isEmpty() ? tip : QString("%1 (%2)").arg(tip, key.toString(QKeySequence::NativeText)));
+  action->setToolTip(
+    key.isEmpty() ? tip : QString("%1 (%2)").arg(tip, key.toString(QKeySequence::NativeText)));
   connect(action, &QAction::triggered, this, [this, run = std::move(run)] {
     flush();
     run();
@@ -320,7 +325,8 @@ void ComponentEditor::buildToolbar(QToolBar *bar)
         command("saveFootprintAs", "Save footprint as...", {}, "Write another footprint file",
                 [this] { askSave(Side::Footprint, true); })});
   bar->addSeparator();
-  undo_ = command("undoEdit", "Undo", QKeySequence::Undo, "Undo the last change", [this] { model_.undo(); });
+  undo_ =
+    command("undoEdit", "Undo", QKeySequence::Undo, "Undo the last change", [this] { model_.undo(); });
   redo_ = command("redoEdit", "Redo", QKeySequence::Redo, "Redo the change", [this] { model_.redo(); });
   bar->addActions({undo_, redo_});
   bar->addSeparator();
@@ -329,7 +335,8 @@ void ComponentEditor::buildToolbar(QToolBar *bar)
   duplicate_ = command("duplicateItems", "Duplicate", QKeySequence("Ctrl+D"), "Duplicate the selection",
                        [this] { duplicateSelection(model_, side(), canvas(side())->grid()); });
   delete_ = command("deleteItems", "Delete", QKeySequence::Delete, "Delete the selection", [this] {
-    if (!removeSelection(model_, side())) say("The standard fields cannot be deleted. Hide them instead.");
+    if (!removeSelection(model_, side()))
+      say("The standard fields cannot be deleted. Hide them instead.");
   });
   bar->addActions({rotate_, duplicate_, delete_});
   bar->addSeparator();
@@ -417,6 +424,9 @@ QWidget *ComponentEditor::buildPage(Side side)
   if (symbol) std::ranges::for_each(symbolTools, add);
   else std::ranges::for_each(footprintTools, add);
   focusable(page.tools);
+  // Before it is first shown, a vertical tool bar asks for the width of a horizontal one.
+  if (const auto *button = page.tools->widgetForAction(page.tools->actions().constFirst()))
+    page.tools->setMaximumWidth(button->sizeHint().width() + 10);
   row->addWidget(page.tools);
   row->addWidget(page.canvas, 1);
   layout->addLayout(row, 1);
@@ -443,7 +453,8 @@ QWidget *ComponentEditor::buildTable(Side side)
   page.tablePane = new QWidget(tables_);
   auto *layout = new QVBoxLayout(page.tablePane);
   layout->setContentsMargins(3, 3, 3, 3);
-  page.table = new ItemTable(model_, side, [this](const QString& text) { addError(text); }, page.tablePane);
+  page.table =
+    new ItemTable(model_, side, [this](const QString& text) { addError(text); }, page.tablePane);
   auto *buttons = new QHBoxLayout;
   auto *add = new QPushButton(symbol ? "Add pin" : "Add pad", page.tablePane);
   add->setObjectName(symbol ? "addPin" : "addPad");
@@ -462,15 +473,16 @@ QWidget *ComponentEditor::buildTable(Side side)
     // Continue below the last one.
     QPointF at;
     if (!items.empty())
-      at = pointAt(items.back(), "x", "y") + (side == Side::Symbol ? QPointF(0, -2.54) : QPointF(0, 2.54));
+      at =
+        pointAt(items.back(), "x", "y") + (side == Side::Symbol ? QPointF(0, -2.54) : QPointF(0, 2.54));
     Json item = makeItem(model_, side, tool, {at}, 0, {});
     if (!items.empty())
-      for (const auto *key : {"type", "shape", "rotation", "length", "width", "height", "drill", "drillHeight",
-                              "roundness", "layers"})
+      for (const auto *key : {"type", "shape", "rotation", "length", "width", "height", "drill",
+                              "drillHeight", "roundness", "layers"})
         if (items.back().contains(key)) item[key] = items.back().at(key);
     const Ref ref{list, items.size()};
-    model_.editAndSelect([&](Json& doc) { doc.at(sideKey(side)).at(listKey(list)).push_back(item); }, side,
-                         {ref});
+    model_.editAndSelect([&](Json& doc) { doc.at(sideKey(side)).at(listKey(list)).push_back(item); },
+                         side, {ref});
   });
   connect(remove, &QPushButton::clicked, this, [this, side] {
     flush();
@@ -506,6 +518,7 @@ void ComponentEditor::say(const QString& text)
 
 void ComponentEditor::addError(const QString& text)
 {
+  if (!issues_) return;  // being destroyed
   errors_.removeAll(text);
   errors_.prepend(text);
   while (errors_.size() > 20) errors_.removeLast();
@@ -555,7 +568,8 @@ void ComponentEditor::refresh()
   if (selection.empty()) {
     selectionLabel_->setText("Nothing selected. Click an item, or drag a box around several.");
   } else if (selection.size() > 1) {
-    selectionLabel_->setText(QString("%1 items selected. A change applies to all.").arg(selection.size()));
+    selectionLabel_->setText(
+      QString("%1 items selected. A change applies to all.").arg(selection.size()));
   } else {
     const auto& item = *model_.find(side, selection.front());
     const auto list = selection.front().list;
@@ -584,7 +598,8 @@ void ComponentEditor::refresh()
     page(each).canvas->update();
   }
   panels_->setTabText(2, side == Side::Symbol ? "Pins" : "Pads");
-  for (auto *box : {findChild<QCheckBox *>("symbolShowHidden"), findChild<QCheckBox *>("footprintShowHidden")})
+  for (auto *box :
+       {findChild<QCheckBox *>("symbolShowHidden"), findChild<QCheckBox *>("footprintShowHidden")})
     if (box) box->setChecked(model_.showHidden());
   refreshUnits();
 
@@ -594,14 +609,16 @@ void ComponentEditor::refresh()
 
   const auto origin = [&](Side each, const QString& label) {
     const auto& path = sources_[each == Side::Symbol ? 0 : 1].path;
-    return QString("%1%2: %3").arg(label, model_.dirty(each) ? "*" : "",
-                                   path.isEmpty() ? QString("no file") : QFileInfo(path).fileName());
+    return QString("%1%2: %3")
+      .arg(label, model_.dirty(each) ? "*" : "",
+           path.isEmpty() ? QString("no file") : QFileInfo(path).fileName());
   };
   const bool dirty = model_.dirty(Side::Symbol) || model_.dirty(Side::Footprint);
   title_->setText(QString("%1%2  ·  %3  ·  %4")
                     .arg(textAt(doc, "name"), dirty ? " (unsaved changes)" : "",
                          origin(Side::Symbol, "symbol"), origin(Side::Footprint, "footprint")));
-  title_->setToolTip(QString("Symbol: %1\nFootprint: %2\n%3").arg(sources_[0].path, sources_[1].path, keepRule));
+  title_->setToolTip(
+    QString("Symbol: %1\nFootprint: %2\n%3").arg(sources_[0].path, sources_[1].path, keepRule));
 
   if (checked_ != doc) {
     checked_ = doc;
@@ -669,7 +686,8 @@ void ComponentEditor::showIssue(int row)
   showSide(side);
   if (list == List::Properties && item->value("hidden", false)) model_.setShowHidden(true);
   if (side == Side::Symbol && list != List::Properties) {
-    const int unit = static_cast<int>(numberAt(*item, "unit")), style = static_cast<int>(numberAt(*item, "style"));
+    const int unit = static_cast<int>(numberAt(*item, "unit")),
+              style = static_cast<int>(numberAt(*item, "style"));
     model_.setView(unit ? unit : model_.unit(), style ? style : model_.style());
   }
   model_.select(side, {ref});

@@ -2,6 +2,7 @@
 
 #include "component_model.h"
 
+#include <QPointer>
 #include <QWidget>
 
 #include <array>
@@ -115,7 +116,7 @@ private:
   QStringList errors_;
   Json checked_;
   Json violations_ = Json::array();
-  QWidget *watched_ = nullptr;
+  QPointer<QWidget> watched_;
   QAction *undo_ = nullptr;
   QAction *redo_ = nullptr;
   QAction *rotate_ = nullptr;
