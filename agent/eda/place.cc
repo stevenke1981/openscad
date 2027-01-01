@@ -1,6 +1,7 @@
 #include "eda/place.h"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <map>
 #include <optional>
@@ -13,6 +14,9 @@
 
 namespace scadagent::eda {
 namespace {
+
+// Fields of a library entry beside its component document. The library checks their values.
+constexpr std::array<const char *, 3> entryFields{"height", "model", "mesh"};
 
 void require(bool ok, const std::string& what)
 {
@@ -93,8 +97,8 @@ private:
 
 std::set<std::string> placeFields()
 {
-  return {"action", "project", "expectedRevision", "component", "library", "id",
-          "height", "part",    "connect",          "placement"};
+  return {"action", "project", "expectedRevision", "component", "library", "id", "height", "model",
+          "mesh",   "part",    "connect",          "placement"};
 }
 
 Json placeChanges(const Json& design, const Json& report, const Json& request)
@@ -106,8 +110,9 @@ Json placeChanges(const Json& design, const Json& report, const Json& request)
   Json entry;
   if (request.contains("library")) {
     library = request.at("library").get<std::string>();
-    require(!request.contains("id") && !request.contains("height"),
-            "id and height belong to a new component document");
+    require(std::ranges::none_of(entryFields, [&](const char *key) { return request.contains(key); }) &&
+              !request.contains("id"),
+            "id, height, model and mesh belong to a new component document");
     entry = electrical::libraryEntry(design, library);
   } else {
     const auto& component = request.at("component");
@@ -116,11 +121,14 @@ Json placeChanges(const Json& design, const Json& report, const Json& request)
     library = request.contains("id") ? request.at("id").get<std::string>()
                                      : token(component.at("name").get<std::string>());
     entry = {{"id", library}, {"component", component}};
-    if (request.contains("height")) entry["height"] = request.at("height");
+    for (const auto *key : entryFields)
+      if (request.contains(key)) entry[key] = request.at(key);
     const auto *known = find(design, "library", library);
     if (known) {
-      require(known->at("component") == component &&
-                (!request.contains("height") || known->value("height", Json()) == request.at("height")),
+      const auto same = [&](const char *key) {
+        return !request.contains(key) || known->value(key, Json()) == request.at(key);
+      };
+      require(known->at("component") == component && std::ranges::all_of(entryFields, same),
               "Library id " + library + " already holds another component. Choose a different id");
       entry = *known;
     } else changes.push_back({{"collection", "library"}, {"id", library}, {"after", entry}});
