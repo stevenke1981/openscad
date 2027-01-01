@@ -35,8 +35,8 @@ agent_library(openscad-agent-spice spice/engine.cc)
 target_link_libraries(openscad-agent-spice PUBLIC openscad-agent-models openscad-agent-advanced PRIVATE openscad-agent-process)
 # EDA model and in-memory operations. No session, Qt, renderer or GUI dependency. Schematic, ERC and
 # analysis come from OpenSCAD::Electrical. This target adds the board, enclosure and manufacturing.
-agent_library(openscad-agent-eda eda/board.cc eda/land.cc eda/place.cc eda/execute.cc eda/layout.cc
-              eda/enclosure.cc eda/readback.cc pcb.cc fabricate.cc)
+agent_library(openscad-agent-eda eda/board.cc eda/land.cc eda/convex.cc eda/place.cc eda/execute.cc
+              eda/layout.cc eda/enclosure.cc eda/readback.cc pcb.cc fabricate.cc)
 add_library(OpenSCAD::EDA ALIAS openscad-agent-eda)
 target_link_libraries(openscad-agent-eda PUBLIC openscad-agent-spice openscad-agent-footprints
                       openscad-agent-multilayer openscad-agent-schematic openscad-agent-rules
