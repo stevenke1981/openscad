@@ -710,6 +710,11 @@ void checkImport()
   open["faces"].erase(0);
   assert(refused({}, asciiStl(open)).contains("not closed"));
   assert(refused({}, "solid x\nendsolid").contains("triangle"));
+  // A huge coordinate is refused before it is turned into an integer.
+  auto huge = cube;
+  huge["points"][0][0] = 1e38;
+  for (const auto& file : {asciiStl(huge), binaryStl(huge)})
+    assert(refused({}, file).contains("from its origin"));
   assert(refused({}, "garbage").contains("neither"));
   assert(refused({}, "x", "part.wrl").contains(".step"));
   assert(refused({}, "x", "part.obj").contains(".stl"));
