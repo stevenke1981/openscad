@@ -3,6 +3,7 @@
 #include "agent.h"
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -55,6 +56,18 @@ struct Pose {
 };
 // OpenSCAD source of one placed part. Empty without "mesh" and "height".
 std::string scad(const Json& land, const Pose& pose, double thickness);
+
+// The room a part takes: its courtyard (land "body") together with its mesh or generated body. A part
+// can be larger than its courtyard, and can reach through the board and out of its far side.
+struct Occupied {
+  double x = 0, y = 0, width = 0, height = 0;  // bounds in the frame of the footprint, as land "body"
+  double below = 0;                            // past the far side of a board of this thickness
+};
+Occupied occupied(const Json& land, double thickness);
+
+// How far the material over the points that `beyond` selects reaches under the surface carrying the
+// part, for example a mid-mount connector past the board edge.
+double sunk(const Json& land, const std::function<bool(double x, double y)>& beyond);
 
 // Adds body "fab", "mesh" and the height of the mesh to the land of a library entry.
 void describe(Json& land, const Json& entry);

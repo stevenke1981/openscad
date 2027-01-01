@@ -63,6 +63,10 @@ struct Surface {
 
   std::size_t point(const Vector& p)
   {
+    // Far beyond every scale and offset that can end within the limit of a mesh, and small enough for
+    // the integer cells below.
+    require(std::ranges::all_of(p, [](double value) { return std::abs(value) <= 1e7; }),
+            "The model has a point more than 10000000 mm from its origin. Check its units");
     const auto cell = [](double value) { return static_cast<std::int64_t>(std::floor(value * 1e3)); };
     const auto key = [](std::int64_t x, std::int64_t y, std::int64_t z) {
       return static_cast<std::uint64_t>(x * 73856093) ^ static_cast<std::uint64_t>(y * 19349663) ^

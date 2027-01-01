@@ -347,6 +347,20 @@ Json mechanicalBoard(const Json& board, const Json& args)
       shell.Build();
       if (!shell.IsDone()) throw std::runtime_error("OCCT housing shell boolean failed");
       housingShell = shell.Shape();
+      // The wall openings of the case. They belong to the tray, the lid above it stays whole.
+      for (const auto& opening : generated.at("constraint_preview").value("openings", Json::array())) {
+        const auto at = [&](const char *axis, std::size_t end) {
+          return opening.at(axis).at(end).get<double>();
+        };
+        const double x = at("x", 0), y = at("y", 0), z = at("z", 0),
+                     top = std::min(at("z", 1), trayDepth);
+        if (at("x", 1) <= x || at("y", 1) <= y || top <= z) continue;
+        BRepAlgoAPI_Cut cut(housingShell, box(x, y, z, at("x", 1) - x, at("y", 1) - y, top - z));
+        cut.SetRunParallel(false);
+        cut.Build();
+        if (!cut.IsDone()) throw std::runtime_error("OCCT housing opening boolean failed");
+        housingShell = cut.Shape();
+      }
       builder.Add(assembly, housingShell);
     }
   }

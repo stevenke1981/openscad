@@ -48,6 +48,21 @@ double grid(double value)
   return std::round(value * 1e6) / 1e6 + 0.0;  // no "-0"
 }
 
+Mesh meshOf(const Json& land)
+{
+  return checkMesh(land.at("mesh"), "footprint " + land.value("name", "without a name"));
+}
+
+// Bounds of a rectangle with half sides hx and hy, turned about its centre.
+void addTurned(Rect& box, double x, double y, double hx, double hy, double degrees)
+{
+  const double angle = degrees * std::numbers::pi / 180;
+  const double c = std::abs(std::cos(angle)), s = std::abs(std::sin(angle));
+  const double ex = hx * c + hy * s, ey = hx * s + hy * c;
+  box.add(x - ex, y - ey);
+  box.add(x + ex, y + ey);
+}
+
 void addArc(Rect& box, const Json& arc)
 {
   const auto at = [&](const char *key) { return arc.at(key).get<double>(); };
@@ -384,7 +399,7 @@ std::string scad(const Json& land, const Pose& pose, double thickness)
   if (pose.bottom) out += " mirror([1,0,0]) mirror([0,0,1])";
   out += " {\n";
   if (land.contains("mesh")) {
-    meshSource(out, checkMesh(land.at("mesh"), "footprint " + land.value("name", "without a name")));
+    meshSource(out, meshOf(land));
   } else {
     auto solids = generate(land, thickness);
     // The mark is the highest point, so the total stays "height".
@@ -402,6 +417,68 @@ std::string scad(const Json& land, const Pose& pose, double thickness)
     }
   }
   return out + "}\n";
+}
+
+Occupied occupied(const Json& land, double thickness)
+{
+  const auto& area = land.at("body");
+  Occupied result{
+    .x = area.at("x"), .y = area.at("y"), .width = area.at("width"), .height = area.at("height")};
+  Rect box;  // of the 3D body
+  double lowest = 0;
+  if (land.contains("mesh")) {
+    const auto mesh = meshOf(land);
+    for (const auto& face : mesh.faces)
+      for (const auto point : face) box.add(mesh.points[point][0], mesh.points[point][1]);
+    lowest = mesh.bottom;
+  } else if (land.contains("height") && land.contains("pads")) {
+    const auto solids = generate(land, thickness);
+    const auto block = [&](const Block& item) {
+      addTurned(box, item.x, item.y, item.width / 2, item.depth / 2, item.rotation);
+      lowest = std::min(lowest, item.low);
+    };
+    block(solids.package);
+    for (const auto& item : solids.metal) block(item);
+    for (const auto& item : solids.wings) {
+      const double angle = item.rotation * std::numbers::pi / 180;
+      addTurned(box, item.x + item.reach / 2 * std::cos(angle),
+                item.y + item.reach / 2 * std::sin(angle), item.reach / 2, item.width / 2,
+                item.rotation);
+    }
+    for (const auto& item : solids.pins) {
+      addTurned(box, item.x, item.y, item.diameter / 2, item.diameter / 2, 0);
+      lowest = std::min(lowest, item.low);
+    }
+  }
+  result.below = std::max(0.0, grid(-lowest - thickness));
+  // A courtyard that holds everything keeps its numbers, so that such parts give the same output.
+  const double left = result.x - result.width / 2, right = result.x + result.width / 2,
+               bottom = result.y - result.height / 2, top = result.y + result.height / 2;
+  if (box.solid() && (box.left < left - 1e-6 || box.right > right + 1e-6 || box.bottom < bottom - 1e-6 ||
+                      box.top > top + 1e-6)) {
+    box.add(left, bottom);
+    box.add(right, top);
+    result.x = grid(box.x());
+    result.y = grid(box.y());
+    result.width = grid(box.right - box.left);
+    result.height = grid(box.top - box.bottom);
+  }
+  return result;
+}
+
+double sunk(const Json& land, const std::function<bool(double x, double y)>& beyond)
+{
+  // A generated body only reaches down with pins in its own pads, which lie on the board.
+  if (!land.contains("mesh")) return 0;
+  const auto mesh = meshOf(land);
+  double low = 0;
+  for (const auto& face : mesh.faces) {
+    if (std::ranges::none_of(
+          face, [&](std::size_t i) { return beyond(mesh.points[i][0], mesh.points[i][1]); }))
+      continue;
+    for (const auto i : face) low = std::min(low, mesh.points[i][2]);
+  }
+  return grid(-low);
 }
 
 void describe(Json& land, const Json& entry)
