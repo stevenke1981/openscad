@@ -43,10 +43,43 @@ $placed = & $agent --root $dir eda --input agent/examples/place-component.json |
 - The project keeps its own copy of the component under a library ID. Later edits in the editor do not change it. Place the new version under another ID, or replace the `library` entry.
 - `connect` maps pin numbers to net names. Existing nets are reused and a new name becomes a named junction. List open pins in `part.noConnect`.
 - `route` connects the new pads with the board router. Without it, the preview reports the open pads, and `apply` needs the traces in the same request.
-- A placed component has part type `U` and no electrical model. Analysis stops until `excludeFromSim` is set. The result then lists it under `excluded`. A component with exactly the pins 1 and 2 can instead be used by a part of type R, L, C, V or I through the part's `component` field. That part keeps its model.
-- `height` is the height above the board in mm. The 3D preview shows a block of that height over the courtyard. `case` and `fit` need it.
+- `height` is the height above the board in mm.
+- `placement` takes any `rotation` from 0 up to 360 degrees, `side` `top` or `bottom`, and `overhang`. A bottom part is mirrored in X, then rotated, as seen from the top. Its surface pads need a board with at least 2 `layers`. `overhang: true` lets the body pass the board edge. Copper and holes still have to stay inside. Positions are rounded to 0.0001 mm.
 
-Pads may be circles, ovals, rectangles or rounded rectangles at any angle, on the top or bottom copper, with round plated or unplated holes. These are refused with a message: custom, trapezoid and chamfered pads, slots, copper that is offset from its hole, copper rings on unplated holes, and more than 512 pads. Parts are placed on the top side in steps of 90 degrees, and the courtyard must lie inside the board. Solder paste, mask and silkscreen details of the footprint are not exported. The modules `copper`, `stackup`, `finish`, `zones`, `dfm` and `boardem` accept round pads only and say so. `mechanical` has no solid for custom footprints.
+Instead of step one, `componentPath` can name a component saved by `import`. The browser Studio has the same step under Library, Place component. It reads files up to 1 MiB.
+
+### Simulation model
+
+Add `model` to give the part a SPICE subcircuit. The text is stored in the project:
+
+```json
+"model": {"spice": ".SUBCKT REG IN GND OUT\nE1 OUT GND IN GND 0.66\nR1 IN GND 10k\n.ENDS", "pins": {"1": "IN", "2": "GND", "3": "OUT"}}
+```
+
+- `name`, `pins` and `params` default to the symbol fields `Sim.Name`, `Sim.Pins` and `Sim.Params`. `Sim.Library` is a file name and is never read.
+- The model takes part in `solve` and in the exported netlist. Results hold the pin currents as `u1.3`, positive from the net into the part.
+- Diodes, bipolar transistors and level 1 MOS transistors accept the `.MODEL` parameters that [devices.h](electrical/devices.h) lists. Parameters without effect at the operating point at 27 °C are listed in the result. Parameters that would change it, and unknown ones, are refused.
+- A part without a model stops the analysis until `excludeFromSim` is set. The result then lists it under `excluded`. A component with exactly the pins 1 and 2 can instead be used by a part of type R, L, C, V or I through the part's `component` field. That part keeps its own model.
+
+### 3D body
+
+`case`, `fit` and `mechanical` need `height` or `mesh`. With `height` alone the body is a package of the F.Fab size (else the courtyard less 0.25 mm) with a pin 1 mark, leads to surface pads and pins through drilled pads. It is a plain block, so an angled connector or a TO-220 needs a mesh.
+
+`mesh` is a closed triangle mesh of up to 20,000 points and 40,000 faces. Read it from a STEP or STL file in the workspace:
+
+```powershell
+& $agent --root $dir component '{"action":"body","modelPath":"part.step","component":{...}}'
+```
+
+STEP needs a build with OpenCASCADE. `.wrl` is not read. `offset`, `rotation` and `scale` follow KiCad and come from the `(model ...)` line of `component` when given. A project file holds at most 900 KiB, and one mesh takes several KB to over 100 KB.
+
+### Pads and holes
+
+All KiCad pad shapes are accepted: circle, oval, rectangle, rounded and chamfered rectangle, trapezoid and custom, at any angle and with copper offset from the hole. Curves in custom pads are approximated outwards by at most 0.005 mm. Holes may be round or slotted, plated or not. Copper of one pad number around an unplated hole may touch it. Copper of other nets keeps the clearance. Refused are footprints without a copper pad, more than 512 pads or unplated holes, pad stacks with a different shape per layer, and surface pads on both sides at once.
+
+The Gerber files draw such pads with aperture macros and regions. Slots are `G85` in the drill file, and unplated holes go to `-NPTH.drl`. Readback checks both. `pnp.csv` has a `Side` column and states the design angle. The position file of KiCad shows that angle plus 180 degrees for bottom parts. Ask the assembly house which one it expects.
+
+Solder paste, mask details and silkscreen of the footprint are not exported. Copper that a footprint gives a plated hole on one side only is drawn on all layers.
 
 ## Use in KiCad
 
@@ -54,4 +87,4 @@ Add the `.kicad_sym` file under Preferences, Manage Symbol Libraries. Put the `.
 
 ## Tests
 
-`agent-component` covers the document and file formats. `agent-custom` covers library parts from connectivity to the Gerber readback. `agent-component-files` publishes through CLI and MCP. `agent-component-kicad` is registered only when `KICAD_TEST_EXECUTABLE` points to `kicad-cli`. It lets KiCad read and save the exported files, then compares them. Check [EDA_PARITY_MATRIX.md](../EDA_PARITY_MATRIX.md) for what was run.
+`agent-component` covers the document and file formats. `agent-custom` covers library parts from connectivity to the Gerber readback. `agent-land`, `agent-pads`, `agent-boardshapes`, `agent-fabshapes`, `agent-sides`, `agent-bodies`, `agent-simmodel` and `agent-padmodules` cover pads, checks, manufacturing files, placement, bodies, models and the other board modules. `agent-studio-place` places a component through the HTTP server of Studio. `agent-component-files` publishes through CLI and MCP. `agent-component-kicad` is registered only when `KICAD_TEST_EXECUTABLE` points to `kicad-cli`. It lets KiCad read and save the exported files, then compares them. Check [EDA_PARITY_MATRIX.md](../EDA_PARITY_MATRIX.md) for what was run.
