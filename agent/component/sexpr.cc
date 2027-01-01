@@ -192,14 +192,16 @@ std::string quote(std::string_view text)
   return result;
 }
 
-std::string number(double value)
+std::string number(double value, int decimals)
 {
   if (!std::isfinite(value)) invalid("cannot write a non-finite number");
   if (value == 0) return "0";
 
   char buffer[1024];
   const auto converted =
-    std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed, 6);
+    decimals < 0
+      ? std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed)
+      : std::to_chars(buffer, buffer + sizeof(buffer), value, std::chars_format::fixed, decimals);
   if (converted.ec != std::errc{}) invalid("number is outside the writable range");
   std::string result(buffer, converted.ptr);
   const std::size_t dot = result.find('.');

@@ -84,8 +84,8 @@ Json parseGraphic(const Node& node, std::string_view text, int unit, int style)
     detail::keepUnknown(extra, text, node, {"pts", "stroke", "fill"});
   } else if (kind == "text") {
     const auto& at = need(node, "at");
-    const auto effects = detail::readEffects(node, text, extra);
-    if (effects.hidden || hidden(node) || effects.thickness != 0) return nullptr;
+    const auto effects = detail::readEffects(node, text, extra, {}, true);
+    if (effects.hidden || hidden(node)) return nullptr;
     graphic["text"] = node.atom(1);
     graphic["x"] = at.number(1);
     graphic["y"] = at.number(2);
@@ -120,7 +120,7 @@ Json parsePin(const Node& node, std::string_view text, int unit, int style)
   for (const auto& [head, size] : {std::pair{"name", "nameSize"}, std::pair{"number", "numberSize"}}) {
     const auto& label = need(node, head);
     pin[head] = label.atom(1);
-    pin[size] = detail::readEffects(label, text, extra, head).size;
+    pin[size] = detail::readEffects(label, text, extra, head, true).size;
     detail::keepUnknown(extra, text, label, {"effects"}, head);
   }
   detail::keepUnknown(extra, text, node, {"at", "length", "name", "number", "hide"});
@@ -138,7 +138,7 @@ void parseProperty(const Node& node, std::string_view text, Json& symbol, Json& 
   const auto& key = node.atom(1);
   const auto& at = need(node, "at");
   Json extra = Json::array();
-  const auto effects = detail::readEffects(node, text, extra);
+  const auto effects = detail::readEffects(node, text, extra, {}, true);
   Json property{{"key", key},           {"x", at.number(1)},
                 {"y", at.number(2)},    {"rotation", angle(at)},
                 {"size", effects.size}, {"hidden", effects.hidden || hidden(node)}};

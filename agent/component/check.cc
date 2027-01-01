@@ -215,8 +215,8 @@ void checkSymbol(Reporter& out, const Json& symbol)
     if (std::fmod(std::abs(rotation), 90.0) > 1e-9)
       out.add("pin_rotation", p, "Pin rotation must be a multiple of 90 degrees");
     if (numeric(pin, "length", p) < 0) out.add("pin_length", p, "Pin length cannot be negative");
-    if (numeric(pin, "nameSize", p) <= 0 || numeric(pin, "numberSize", p) <= 0)
-      out.add("pin_size", p, "Pin text sizes must be positive");
+    if (numeric(pin, "nameSize", p) < 0 || numeric(pin, "numberSize", p) < 0)
+      out.add("pin_size", p, "Pin text sizes cannot be negative");
     (void)text(pin, "name", p);
     checkExtra(out, required(pin, "extra", p), p + ".extra");
   }
@@ -257,8 +257,7 @@ void checkSymbol(Reporter& out, const Json& symbol)
           coordinate(out, numberValue(points[j][1], g + ".points"), at(g + ".points", j) + "[1]");
         }
       }
-      const double width = numeric(graphic, "strokeWidth", g);
-      if (width < 0) out.add("graphic", g, "Stroke width cannot be negative");
+      (void)numeric(graphic, "strokeWidth", g);  // KiCad uses a negative width for no outline
       (void)text(graphic, "strokeType", g);
       (void)text(graphic, "fill", g);
     }

@@ -27,6 +27,7 @@ struct Node {
 Node parse(std::string_view text);
 
 std::string quote(std::string_view text);  // adds quotes, escapes \ " \n \r \t
-std::string number(double value);          // shortest text, at most 6 decimals, "-0" becomes "0"
+// Shortest text, "-0" becomes "0". Negative decimals keep the exact value.
+std::string number(double value, int decimals = 6);
 
 }  // namespace scadagent::component

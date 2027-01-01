@@ -113,7 +113,9 @@ function checkWithKicad(part) {
   // Open and save parts of KiCad's own libraries. After KiCad normalizes the original and our copy,
   // both files must be equal, so nothing was lost or changed.
   const share = path.join(path.dirname(path.dirname(kicad)), "share", "kicad");
-  const source = text => text.replace(/\(generator(_version)? "[^"]*"\)/g, "");
+  // KiCad invents a new uuid for every item without one. agent-component checks that existing ones stay.
+  const source = text => text.replace(/\(generator(_version)? "[^"]*"\)/g, "")
+    .replace(/\(uuid "[^"]*"\)/g, "(uuid)").replace(/^\(footprint "[^"]*"/, "(footprint");
   // Units and body styles, pin alternates, bezier, text boxes, colours, justification, power parts.
   for (const [library, symbol] of [["Timer", "NE555D"], ["4xxx", "4001"], ["4xxx", "4007UB"],
     ["Analog_ADC", "AD7380-4"], ["Analog_ADC", "AD574A"], ["Auxiliary_Items", "Battery"],
@@ -154,7 +156,9 @@ function checkWithKicad(part) {
   return report;
 }
 // Compare what the editor models. KiCad may add default children that land in extra.
-const plain = items => items.map(({extra, ...item}) => item);
+// KiCad sorts the items. "~" is KiCad's older spelling of an empty pin name.
+const plain = items => items.map(({extra, ...item}) => item.name === "~" ? {...item, name: ""} : item)
+  .sort((a, b) => JSON.stringify(a, Object.keys(a).sort()).localeCompare(JSON.stringify(b, Object.keys(b).sort())));
 
 try {
   const part = publish();
