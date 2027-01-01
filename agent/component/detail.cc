@@ -127,6 +127,8 @@ void keepUnknown(Json& extra, std::string_view text, const Node& node,
 {
   ensureExtra(extra);
   for (const auto& child : node.children) {
+    if (wrap.empty() && child.kind == Node::Kind::Word && child.text == "locked")
+      extra.push_back("(locked yes)");
     if (child.kind != Node::Kind::List) continue;
     const auto head = headOf(child);
     bool recognized = false;

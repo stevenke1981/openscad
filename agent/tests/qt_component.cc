@@ -7,11 +7,13 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDockWidget>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMainWindow>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -619,6 +621,47 @@ void discardAndClose()
   expect(f.editor.close() && f.questions == 3, "a clean editor closes without a question");
 }
 
+// OpenSCAD shows the workbench in a floating dock and deletes it with the main window.
+void closeMainWindow()
+{
+  QMainWindow window;
+  auto *dock = new QDockWidget(&window);
+  auto *editor = new ComponentEditor(std::filesystem::path("."));
+  int questions = 0;
+  bool answer = false;
+  editor->confirm = [&](const QString&, const QString&) {
+    ++questions;
+    return answer;
+  };
+  dock->setWidget(editor);
+  window.addDockWidget(Qt::RightDockWidgetArea, dock);
+  window.show();
+  dock->setFloating(true);
+  dock->show();
+  editor->newComponent("resistor");
+  editor->model().edit([](Json& doc) { doc["value"] = "1k"; });
+  expect(dock->close() && questions == 0 && editor->model().doc().at("value") == "1k",
+         "closing the dock only hides the editor");
+  expect(!window.close() && window.isVisible() && questions == 1, "main window asks for a hidden dock");
+  dock->show();
+  expect(!window.close() && window.isVisible() && questions == 2,
+         "main window asks for a floating dock");
+  answer = true;
+  expect(window.close() && questions == 3, "main window closes after consent");
+}
+
+// A broken file or a typing error must not freeze the grid.
+void hugeCoordinate()
+{
+  Fixture f;
+  f.editor.newComponent("resistor");
+  for (const double x : {1e20, 1e300}) {
+    f.editor.model().edit([&](Json& doc) { doc["symbol"]["pins"][0]["x"] = x; });
+    f.editor.canvas(Side::Symbol)->zoomToFit();
+    expect(!f.editor.canvas(Side::Symbol)->grab().isNull(), "huge coordinate is drawn");
+  }
+}
+
 // KiCad uses a negative line width for "no outline" and text size 0 for "no text".
 void invisibleParts()
 {
@@ -707,6 +750,8 @@ int main(int argc, char **argv)
   run("saving", savingRules);
   run("footprint files", footprintFilesAndKeepRule);
   run("discard", discardAndClose);
+  run("main window", closeMainWindow);
+  run("huge", hugeCoordinate);
   run("invisible", invisibleParts);
   run("destroy", destroyWhileTyping);
   run("small", smallWindow);

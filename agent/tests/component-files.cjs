@@ -89,7 +89,7 @@ function plot(kind, name, label) {
   assert.ok((svg.match(/<(path|circle|rect|polyline)\b/g) ?? []).length >= 3, "empty drawing for " + name);
 }
 
-function checkWithKicad(part) {
+function checkWithKicad() {
   const report = {version: call(kicad, ["version"]).trim(), templates: [], symbols: [], footprints: []};
   for (const kind of ["resistor", "header"]) {
     const name = "Part_" + kind;
@@ -134,6 +134,44 @@ function checkWithKicad(part) {
       source(resave("sym", label + "-a.kicad_sym", label + "-a.out.kicad_sym")), label);
     report.symbols.push(`${library}:${symbol}`);
   }
+  // Files of KiCad 6 and 7, written by hand. KiCad must read the original and our copy alike.
+  const font = "(effects (font (size 1.27 1.27))";
+  fs.writeFileSync(path.join(root, "old-a.kicad_sym"), `(kicad_symbol_lib (version 20220914) (generator kicad_symbol_editor)
+  (symbol "Old" (pin_numbers hide) (pin_names (offset 0) hide) (in_bom yes) (on_board yes)
+    (property "Reference" "J" (at 0 5 0) ${font}))
+    (property "Value" "Old" (at 0 -5 0) ${font}))
+    (property "Footprint" "" (at 0 0 0) ${font} hide))
+    (property "Datasheet" "~" (at 0 0 0) ${font} hide))
+    (property "ki_keywords" "old" (at 0 0 0) ${font} hide))
+    (property "ki_description" "From KiCad 7" (at 0 0 0) ${font} hide))
+    (symbol "Old_1_1"
+      (rectangle (start -1 2) (end 1 -2) (stroke (width 0.254) (type default)) (fill (type background)))
+      (pin passive line (at -3.81 0 0) (length 2.54) hide (name "A" ${font})) (number "1" ${font}))))))
+`);
+  fs.writeFileSync(path.join(root, "old-a.kicad_mod"), `(footprint "Old" locked (version 20211014) (generator pcbnew) (layer "F.Cu")
+  (attr smd)
+  (fp_text reference "REF**" (at 0 -2) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+  (fp_text value "Old" (at 0 2) (layer "F.Fab") hide (effects (font (size 1 1) (thickness 0.15))))
+  (fp_line (start -1 -1) (end 1 -1) (layer "F.SilkS") (width 0.12))
+  (fp_circle (center 0 0) (end 1 0) (layer "F.Fab") (width 0.1) (fill solid))
+  (pad "1" smd rect locked (at 0 0) (size 1 1) (layers "F.Cu" "F.Paste" "F.Mask")))
+`);
+  const old = component({action: "import", libraryPath: "old-a.kicad_sym", footprintPath: "old-a.kicad_mod"}).component;
+  assert.equal(old.description, "From KiCad 7");
+  assert.match(component({action: "export", component: old, libraryPath: "old-a.kicad_sym"}, 1), /older than KiCad 8/);
+  component({action: "export", component: old, output: "old-b"});
+  const both = ["a", "b"].map(copy => component({action: "import",
+    symbolLibrary: resave("sym", `old-${copy}.kicad_sym`, `old-${copy}.out.kicad_sym`),
+    footprint: resave("fp", `old-${copy}.kicad_mod`, `old-${copy}-fp`)}).component);
+  assert.equal(both[1].description, "From KiCad 7");
+  for (const field of ["reference", "value", "footprint", "datasheet", "description", "keywords"])
+    assert.equal(both[1][field], both[0][field], "old " + field);
+  for (const field of ["pins", "graphics"]) assert.deepEqual(plain(both[1].symbol[field]), plain(both[0].symbol[field]));
+  for (const field of ["pads", "graphics", "properties"]) assert.deepEqual(plain(both[1].land[field]), plain(both[0].land[field]));
+  const locks = doc => JSON.stringify(doc.land).split("(locked yes)").length - 1;
+  assert.equal(locks(both[1]), locks(both[0]), "locked items");
+  report.old = {locked: locks(both[1])};
+
   for (const [library, name] of [["Resistor_SMD", "R_0805_2012Metric"], ["Package_TO_SOT_THT", "TO-92_Inline"],
     ["Package_SO", "SOIC-8_3.9x4.9mm_P1.27mm"], ["Connector_USB", "USB_C_Receptacle_GCT_USB4085"],
     ["Package_TO_SOT_SMD", "SOT-223-3_TabPin2"], ["Package_DFN_QFN", "QFN-16-1EP_3x3mm_P0.5mm_EP1.75x1.75mm"]]) {
@@ -143,9 +181,6 @@ function checkWithKicad(part) {
     const short = library + "_" + report.footprints.length;
     const land = component({action: "import", footprint: text}).component;
     fs.writeFileSync(path.join(root, short + "-a.kicad_mod"), text);
-    // Pin-to-pad matching belongs to a whole part. Give the symbol one pin for every pad number.
-    land.symbol.pins = [...new Set(land.land.pads.map(pad => pad.number).filter(Boolean))].map((number, i) => ({
-      ...part.symbol.pins[0], number, y: i * 2.54}));
     component({action: "export", component: land, output: short + "-b"});
     assert.equal(source(resave("fp", short + "-b.kicad_mod", short + "-b.out")),
       source(resave("fp", short + "-a.kicad_mod", short + "-a.out")), name);
@@ -161,8 +196,8 @@ const plain = items => items.map(({extra, ...item}) => item.name === "~" ? {...i
   .sort((a, b) => JSON.stringify(a, Object.keys(a).sort()).localeCompare(JSON.stringify(b, Object.keys(b).sort())));
 
 try {
-  const part = publish();
-  const report = kicad ? checkWithKicad(part) : {kicad: "NOT_RUN"};
+  publish();
+  const report = kicad ? checkWithKicad() : {kicad: "NOT_RUN"};
   console.log(JSON.stringify({published: true, ...report}, null, 1));
 } finally {
   fs.rmSync(top, {recursive: true, force: true});

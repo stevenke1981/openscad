@@ -13,12 +13,18 @@ $agent = "./build/agent/openscad-agent.exe"
 ```
 
 - `template` accepts `resistor`, `header` or `blank`.
-- `check` returns `valid` and `violations`. An invalid component has exit status 3.
+- `check` returns `valid`, `violations` and `warnings`. An invalid component has exit status 3. Pins and pads without a partner are warnings and do not block an export.
 - `export` returns both texts. With `output` it publishes `NAME.kicad_sym` and `NAME.kicad_mod` together. It never replaces a file and refuses an invalid component.
-- `export` with `symbolLibrary` or `libraryPath` replaces or appends one symbol in a copy of that library. Other symbols stay as they are.
+- `export` with `symbolLibrary` or `libraryPath` replaces or appends one symbol in a copy of that library. Other symbols stay as they are. A library saved before KiCad 8, or in an older format than the symbol, is refused, because KiCad would then reject the whole file. Save that library with the newer KiCad first, or export to a new file.
 - `import` reads a symbol, a footprint or both. `symbol` selects one by name. Inputs from the workspace are limited to 1 MiB.
 
-Children that the editor does not model are kept as text in `extra` and written back. Symbols that use `extends` are rejected. Import their parent instead.
+Files from KiCad 6 and later can be read. Exports use the KiCad 8 format or newer. Children that the editor does not model are kept as text in `extra` and written back. Symbols that use `extends` are rejected. Import their parent instead.
+
+## Editor
+
+Open the Component tab in `openscad-eda-qt` or in the OpenSCAD dock. Start from New or open a `.kicad_sym` or `.kicad_mod` file. Place pins, pads and shapes on the canvas, or use the Pins, Pads, Item and Fields tabs. The Issues tab lists problems, and a double click selects the item. Symbol and footprint are saved separately. Saving a symbol into an existing library replaces or appends that symbol only. The editor asks before it replaces something it did not open, or discards changes.
+
+Shapes are resized through their fields. Custom pads show their anchor only. Bezier curves are kept but not drawn.
 
 ## Use in KiCad
 

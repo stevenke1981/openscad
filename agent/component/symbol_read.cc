@@ -10,7 +10,7 @@
 
 namespace scadagent::component {
 namespace {
-constexpr int oldestVersion = 20231120;  // KiCad 8
+constexpr int oldestReadable = 20211014;  // KiCad 6. Older files spell overbars differently.
 
 int integer(std::string_view text, const char *what)
 {
@@ -158,7 +158,11 @@ std::pair<int, int> unitOf(std::string_view text, std::string_view name)
   const auto split = text.find('_');
   if (split == std::string_view::npos)
     throw std::invalid_argument("Unexpected unit name " + std::string(text));
-  return {integer(text.substr(0, split), "symbol unit"), integer(text.substr(split + 1), "body style")};
+  const std::pair unit{integer(text.substr(0, split), "symbol unit"),
+                       integer(text.substr(split + 1), "body style")};
+  if (unit.first > detail::largestUnit || unit.second > detail::largestUnit)
+    throw std::invalid_argument("Symbol unit or body style above 1000");
+  return unit;
 }
 
 void parseUnit(const Node& node, std::string_view text, std::string_view name, Json& symbol)
@@ -207,22 +211,24 @@ Json parseSymbol(std::string_view text, std::string_view name)
     throw std::invalid_argument("This symbol extends " + parent->atom(1) +
                                 ". Import that symbol instead");
 
-  const auto *version = root.find("version");
+  const auto *header = root.find("version");
+  const int version = header ? integer(header->atom(1), "library version") : 0;
+  if (version < oldestReadable)
+    throw std::invalid_argument("This library is older than KiCad 6. Save it with a newer KiCad first");
   const auto *names = node.find("pin_names");
   const auto *numbers = node.find("pin_numbers");
   const auto *offset = names ? names->find("offset") : nullptr;
-  Json symbol{
-    {"version", std::max(version ? integer(version->atom(1), "library version") : 0, oldestVersion)},
-    {"hidePinNumbers", numbers && hidden(*numbers)},
-    {"hidePinNames", names && hidden(*names)},
-    {"pinNameOffset", offset ? offset->number(1) : 0.508},
-    {"inBom", detail::flag(node, "in_bom", true)},
-    {"onBoard", detail::flag(node, "on_board", true)},
-    {"excludeFromSim", detail::flag(node, "exclude_from_sim", false)},
-    {"pins", Json::array()},
-    {"graphics", Json::array()},
-    {"properties", Json::array()},
-    {"extra", Json::array()}};
+  Json symbol{{"version", std::max(version, detail::oldestVersion)},
+              {"hidePinNumbers", numbers && hidden(*numbers)},
+              {"hidePinNames", names && hidden(*names)},
+              {"pinNameOffset", offset ? offset->number(1) : 0.508},
+              {"inBom", detail::flag(node, "in_bom", true)},
+              {"onBoard", detail::flag(node, "on_board", true)},
+              {"excludeFromSim", detail::flag(node, "exclude_from_sim", false)},
+              {"pins", Json::array()},
+              {"graphics", Json::array()},
+              {"properties", Json::array()},
+              {"extra", Json::array()}};
   Json document{{"format", "openscad.component/1"},
                 {"name", name},
                 {"reference", ""},
@@ -234,6 +240,17 @@ Json parseSymbol(std::string_view text, std::string_view name)
   for (const auto& child : node.children) {
     if (child.isList("property")) parseProperty(child, text, symbol, document);
     else if (child.isList("symbol")) parseUnit(child, text, name, symbol);
+  }
+  // KiCad 6 and 7 name the description field ki_description.
+  auto& properties = symbol["properties"];
+  const auto keyed = [&](std::string_view key) {
+    return std::ranges::find_if(properties, [&](const Json& item) { return item.at("key") == key; });
+  };
+  if (const auto old = keyed("ki_description");
+      old != properties.end() && keyed("Description") == properties.end()) {
+    document["description"] = old->at("value");
+    old->erase("value");
+    (*old)["key"] = "Description";
   }
   detail::keepUnknown(
     symbol["extra"], text, node,

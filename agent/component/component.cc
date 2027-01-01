@@ -235,7 +235,9 @@ Json execute(const Json& request)
     const auto it = request.find("component");
     if (it == request.end()) throw std::invalid_argument("missing component");
     const Json result = check(*it);
-    Json output{{"valid", result.at("valid")}, {"violations", result.at("violations")}};
+    Json output{{"valid", result.at("valid")},
+                {"violations", result.at("violations")},
+                {"warnings", result.at("warnings")}};
     if (!result.at("valid").get<bool>()) return output;
     const std::string existing = optionalText(request, "symbolLibrary");
     output["symbolLibrary"] = writeSymbol(*it, existing);

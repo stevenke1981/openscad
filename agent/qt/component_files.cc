@@ -68,8 +68,7 @@ bool belongTogether(const Json& component)
   return wanted == textAt(component.at("land"), "name");
 }
 
-// Lists what blocks a save. Mismatched pins and pads are shown to the user but do not block, because
-// each side is a file of its own and is often finished before the other.
+// Lists what blocks a save.
 void requireValid(const Json& violations)
 {
   if (violations.empty()) return;
@@ -119,7 +118,8 @@ QString pickSymbolName(const QStringList& names, QWidget *parent)
 void ComponentEditor::setQuestions()
 {
   confirm = [this](const QString& question, const QString& action) {
-    QMessageBox box(QMessageBox::Warning, "Component editor", question, QMessageBox::Cancel, this);
+    QMessageBox box(QMessageBox::Warning, "Component editor", question, QMessageBox::Cancel,
+                    isVisible() ? this : watched_.data());
     const auto *accept = box.addButton(action, QMessageBox::DestructiveRole);
     box.setDefaultButton(QMessageBox::Cancel);
     box.exec();
@@ -147,8 +147,7 @@ std::string ComponentEditor::footprintText()
   component["name"] = component.at("land").at("name");  // the footprint may have a name of its own
   auto violations = component::check(component).at("violations");
   for (std::size_t i = violations.size(); i-- > 0;)
-    if (!textAt(violations[i], "item").startsWith("land") || violations[i].at("type") == "unmatched_pad")
-      violations.erase(i);
+    if (!textAt(violations[i], "item").startsWith("land")) violations.erase(i);
   requireValid(violations);
   return component::writeFootprint(model_.doc());
 }

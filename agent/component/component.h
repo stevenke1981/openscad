@@ -57,11 +57,14 @@ namespace scadagent::component {
 
 // actions (unknown actions and unknown request fields throw std::invalid_argument):
 //   {"action":"template","kind":"resistor"|"header"|"blank","name"?}        -> {"component":doc}
-//   {"action":"check","component":doc}                  -> {"valid":bool,"violations":[...]}
+//   {"action":"check","component":doc}                  -> {"valid","violations","warnings"}
+//        Entries are {"type","item","message"}, where item is a path such as "symbol.pins[1]".
+//        Only violations make a document invalid. Pins and pads without a partner are warnings.
 //   {"action":"export","component":doc,"symbolLibrary"?}
-//        -> {"valid","violations","symbolLibrary":text,"footprint":text} (no texts if invalid).
-//        With "symbolLibrary" (existing library text) the symbol of the same name is replaced in
-//        place or appended. All other symbols and the library header stay as they are.
+//        -> {"valid","violations","warnings","symbolLibrary":text,"footprint":text} (no texts if
+//        invalid). With "symbolLibrary" (existing library text) the symbol of the same name is replaced
+//        in place or appended. All other symbols and the library header stay as they are. Throws if the
+//        library is older than KiCad 8 or older than the format of the symbol.
 //   {"action":"import","symbolLibrary"?,"symbol"?,"footprint"?}  (at least one text)
 //        -> {"component":doc,"symbols":[names in library]}. "symbol" selects one by name, the
 //        default is the first. A missing side is filled from the blank template.

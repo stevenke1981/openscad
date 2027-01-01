@@ -649,7 +649,9 @@ void ComponentEditor::refreshIssues()
   violations_ = Json::array();
   QString failure;
   try {
-    violations_ = component::check(model_.doc()).at("violations");
+    auto result = component::check(model_.doc());
+    violations_ = std::move(result.at("violations"));
+    for (auto& warning : result.at("warnings")) violations_.push_back(std::move(warning));
   } catch (const std::exception& error) {
     failure = QString("Check failed: %1").arg(QString::fromUtf8(error.what()));
   }
@@ -726,8 +728,11 @@ void ComponentEditor::keyPressEvent(QKeyEvent *event)
 void ComponentEditor::showEvent(QShowEvent *event)
 {
   QWidget::showEvent(event);
-  // Closing the window around the editor must not lose work.
-  if (auto *top = window(); top != watched_) {
+  // Closing the main window destroys the editor, also when it sits in a floating or hidden dock.
+  // Closing only the dock hides it and loses nothing.
+  auto *top = window();
+  while (top->parentWidget()) top = top->parentWidget()->window();
+  if (top != watched_) {
     if (watched_) watched_->removeEventFilter(this);
     watched_ = top;
     top->installEventFilter(this);

@@ -462,9 +462,13 @@ void ComponentCanvas::paintGrid(QPainter& painter) const
   const QRectF area = QRectF(a, b).normalized();
   painter.setPen(QPen(colors.grid, 1.6));
   std::vector<QPointF> dots;
-  for (double x = std::ceil(area.left() / step) * step; x <= area.right(); x += step)
-    for (double y = std::ceil(area.top() / step) * step; y <= area.bottom(); y += step)
-      dots.push_back(toScreen({x, y}));
+  // Counted loops, because adding a step to a huge coordinate does not change it.
+  const double left = std::ceil(area.left() / step), top = std::ceil(area.top() / step);
+  const int columns = static_cast<int>(std::clamp(area.width() / step + 1, 0.0, 2000.0));
+  const int rows = static_cast<int>(std::clamp(area.height() / step + 1, 0.0, 2000.0));
+  for (int column = 0; column < columns; ++column)
+    for (int row = 0; row < rows; ++row)
+      dots.push_back(toScreen({(left + column) * step, (top + row) * step}));
   painter.drawPoints(dots.data(), static_cast<int>(dots.size()));
   const QPointF origin = toScreen({0, 0});
   painter.setPen(QPen(colors.axis, 1));

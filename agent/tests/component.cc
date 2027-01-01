@@ -77,7 +77,7 @@ constexpr std::string_view library = R"KI((kicad_symbol_lib
 			(name "say \"hi\"" (effects (font (size 1.27 1.27)))) (number "7" (effects (font (size 1.27 1.27))))))
 		(embedded_fonts no)
 	)
-	(symbol "Amp:1"
+	(symbol "Amp.1"
 		(pin_numbers (hide yes))
 		(pin_names (offset 0.254) (hide yes))
 		(exclude_from_sim yes)
@@ -92,11 +92,11 @@ constexpr std::string_view library = R"KI((kicad_symbol_lib
 		(property "ki_keywords" "amp dual" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
 		(property "ki_fp_filters" "SOT*" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
 		(property "MPN" "X-1" (at 3 4 0) (effects (font (size 1 1) (thickness 0.3))))
-		(symbol "Amp:1_0_1"
+		(symbol "Amp.1_0_1"
 			(rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type background)))
 			(bezier (pts (xy 0 0) (xy 1 1) (xy 2 1) (xy 3 0)) (stroke (width 0) (type default)) (fill (type none)))
 		)
-		(symbol "Amp:1_2_1"
+		(symbol "Amp.1_2_1"
 			(pin output inverted (at 5.08 0 180) (length 2.54) (name "~{OUT}" (effects (font (size 1 1)))) (number "3" (effects (font (size 1.1 1.1))))
 				(alternate "ALT" input line))
 			(pin power_in line (at 0 5.08 270) (length 2.54) (hide yes) (name "V+" (effects (font (size 1.27 1.27)))) (number "4" (effects (font (size 1.27 1.27)))))
@@ -160,10 +160,10 @@ void sexpr()
 
 void symbolImport()
 {
-  expect(symbolNames(library) == Json({"Keep_Me", "Amp:1"}), "symbol names in file order");
-  const auto doc = parseSymbol(library, "Amp:1");
+  expect(symbolNames(library) == Json({"Keep_Me", "Amp.1"}), "symbol names in file order");
+  const auto doc = parseSymbol(library, "Amp.1");
   const auto& symbol = doc.at("symbol");
-  expect(doc.at("format") == "openscad.component/1" && doc.at("name") == "Amp:1", "identity");
+  expect(doc.at("format") == "openscad.component/1" && doc.at("name") == "Amp.1", "identity");
   expect(doc.at("reference") == "U" && doc.at("value") == "AMP" && doc.at("footprint") == "Lib:SOT" &&
            doc.at("datasheet") == "https://example.invalid/a" && doc.at("description") == "Two units" &&
            doc.at("keywords") == "amp dual",
@@ -212,16 +212,16 @@ void symbolImport()
 
 void symbolRoundTrip()
 {
-  const auto doc = parseSymbol(library, "Amp:1");
+  const auto doc = parseSymbol(library, "Amp.1");
   const auto text = writeSymbol(doc);
-  expect(symbolNames(text) == Json({"Amp:1"}), "single symbol library");
-  expect(parseSymbol(text, "Amp:1") == doc, "symbol document survives write and read");
-  expect(writeSymbol(parseSymbol(text, "Amp:1")) == text, "stable text");
+  expect(symbolNames(text) == Json({"Amp.1"}), "single symbol library");
+  expect(parseSymbol(text, "Amp.1") == doc, "symbol document survives write and read");
+  expect(writeSymbol(parseSymbol(text, "Amp.1")) == text, "stable text");
   for (const auto *kept :
        {"(bezier", "(alternate \"ALT\" input line)", "(in_pos_files yes)", "ki_fp_filters",
         "(embedded_fonts no)", "(thickness 0.3)", "(justify left)", "(show_name no)"})
     expect(has(text, kept), std::string("lost ") + kept);
-  expect(has(text, "(version 20251024)") && has(text, "\"Amp:1_0_1\"") && has(text, "\"Amp:1_2_1\""),
+  expect(has(text, "(version 20251024)") && has(text, "\"Amp.1_0_1\"") && has(text, "\"Amp.1_2_1\""),
          "version and unit names");
   expect(has(text, " 900)"), "symbol text rotation is written in tenths");
   expect(text.back() == '\n' && !has(text, "\r"), "line endings");
@@ -230,14 +230,54 @@ void symbolRoundTrip()
   auto edited = doc;
   edited["value"] = "AMP2";
   const auto merged = writeSymbol(edited, library);
-  const auto start = library.find("(symbol \"Amp:1\"");
+  const auto start = library.find("(symbol \"Amp.1\"");
   expect(merged.substr(0, start) == library.substr(0, start), "library prefix is untouched");
-  expect(symbolNames(merged) == Json({"Keep_Me", "Amp:1"}), "replace in place");
-  expect(parseSymbol(merged, "Amp:1").at("value") == "AMP2", "edited value");
+  expect(symbolNames(merged) == Json({"Keep_Me", "Amp.1"}), "replace in place");
+  expect(parseSymbol(merged, "Amp.1").at("value") == "AMP2", "edited value");
   edited["name"] = "Third";
   const auto added = writeSymbol(edited, library);
-  expect(symbolNames(added) == Json({"Keep_Me", "Amp:1", "Third"}), "append");
-  expect(has(added, "\"Third_2_1\"") && parseSymbol(added, "Amp:1") == doc, "renamed unit names");
+  expect(symbolNames(added) == Json({"Keep_Me", "Amp.1", "Third"}), "append");
+  expect(has(added, "\"Third_2_1\"") && parseSymbol(added, "Amp.1") == doc, "renamed unit names");
+}
+
+// One header covers the whole library, so symbols of another format must not get in.
+void versions()
+{
+  const auto doc = parseSymbol(library, "Amp.1");
+  const auto part = execute({{"action", "template"}, {"kind", "resistor"}}).at("component");
+  const auto with = [](const char *version) {
+    return "(kicad_symbol_lib (version " + std::string(version) + ") (generator x)\n\t(symbol \"A\"))\n";
+  };
+  expect(rejects([&] { writeSymbol(part, with("20220914")); }), "KiCad 7 library is not extended");
+  expect(rejects([&] { writeSymbol(part, "(kicad_symbol_lib (symbol \"A\"))"); }), "no version");
+  expect(rejects([&] { writeSymbol(doc, with("20231120")); }), "KiCad 10 symbol in a KiCad 8 library");
+  const auto old = writeSymbol(part, with("20231120")), young = writeSymbol(part, with("20251024"));
+  expect(has(old, "(pin_numbers hide)") && !has(old, "(pin_numbers (hide"), "KiCad 8 spelling");
+  expect(has(young, "(pin_numbers (hide yes))"), "KiCad 10 spelling");
+
+  constexpr std::string_view seven =
+    R"KI((kicad_symbol_lib (version 20220914) (generator kicad_symbol_editor)
+  (symbol "Old" (pin_numbers hide) (in_bom yes) (on_board yes)
+    (property "Reference" "J" (at 0 0 0) (effects (font (size 1.27 1.27))))
+    (property "ki_description" "From KiCad 7" (at 0 0 0) (effects (font (size 1.27 1.27)) hide))))KI";
+  const auto upgraded = parseSymbol(std::string(seven) + ")", "Old");
+  expect(upgraded.at("description") == "From KiCad 7" && upgraded.at("symbol").at("version") == 20231120,
+         "KiCad 7 description");
+  const auto text = writeSymbol(upgraded);
+  expect(has(text, "\"Description\" \"From KiCad 7\"") && !has(text, "ki_description"),
+         "description field of KiCad 8");
+  expect(rejects([] { parseSymbol("(kicad_symbol_lib (version 20201005) (symbol \"A\"))", "A"); }),
+         "files before KiCad 6");
+  expect(rejects([] {
+           parseSymbol(
+             "(kicad_symbol_lib (version 20231120) (symbol \"A\" (symbol \"A_2000000000_1\")))", "A");
+         }),
+         "absurd unit number");
+
+  const auto locked = parseFootprint(
+    "(footprint \"L\" locked (version 20211014) (layer \"F.Cu\") (pad \"1\" smd rect "
+    "locked (at 0 0) (size 1 1) (layers \"F.Cu\")))");
+  expect(count(writeFootprint({{"land", locked}}), "(locked yes)") == 2, "bare word locked");
 }
 
 void footprintImport()
@@ -361,8 +401,12 @@ void templatesAndChecks()
     pad["layers"] = {"*.Cu", "*.Mask"};
     pad["drill"] = pad["width"];
   });
-  violation("unmatched_pin", [](Json& c) { c["symbol"]["pins"][1]["number"] = "9"; });
-  violation("unmatched_pad", [](Json& c) { c["land"]["pads"][1]["number"] = "9"; });
+  violation("name", [](Json& c) { c["name"] = "Lib:R"; });
+  violation("unit", [](Json& c) { c["symbol"]["graphics"][0]["unit"] = -1; });
+  violation("unit", [](Json& c) { c["symbol"]["pins"][0]["style"] = 1001; });
+  violation("stroke", [](Json& c) { c["symbol"]["graphics"][0]["strokeType"] = ""; });
+  violation("stroke", [](Json& c) { c["land"]["graphics"][0]["strokeType"] = "solid) (x"; });
+  violation("fill", [](Json& c) { c["symbol"]["graphics"][0]["fill"] = "none) (x"; });
   violation("coordinate", [](Json& c) { c["symbol"]["pins"][0]["x"] = 1e7; });
   violation("graphic", [](Json& c) { c["symbol"]["graphics"][0]["kind"] = "magic"; });
   violation("extra", [](Json& c) { c["symbol"]["extra"] = {"(a) (pin"}; });  // must be one whole list
@@ -374,6 +418,15 @@ void templatesAndChecks()
   shared["symbol"]["pins"].push_back(second);
   shared["land"]["pads"].push_back(shared.at("land").at("pads")[0]);
   expect(check(shared).at("valid") == true, "shared pins and pads are allowed");
+
+  // Mounting pads have no pin, and a symbol can be finished before its footprint.
+  auto loose = good;
+  loose["land"]["pads"][1]["number"] = "MP";
+  const auto loosely = execute({{"action", "export"}, {"component", loose}});
+  expect(loosely.at("valid") == true && loosely.at("warnings").size() == 2 &&
+           byKey(loosely.at("warnings"), "type", "unmatched_pin").at("item") == "symbol.pins[1]" &&
+           byKey(loosely.at("warnings"), "type", "unmatched_pad").at("item") == "land.pads[1]",
+         "pins and pads that do not match are warnings");
 
   // KiCad's own libraries use a negative width for no outline and size 0 for invisible pin text.
   auto odd = good;
@@ -390,6 +443,8 @@ void templatesAndChecks()
   const auto half = execute({{"action", "import"}, {"footprint", module}}).at("component");
   expect(half.at("name") == "TO-92_Test" && half.at("symbol").at("pins").empty(),
          "footprint only import");
+  expect(execute({{"action", "export"}, {"component", half}}).contains("footprint"),
+         "footprint only export");
 
   const auto merged = execute({{"action", "export"}, {"component", good}, {"symbolLibrary", library}});
   expect(symbolNames(merged.at("symbolLibrary").get<std::string>()).size() == 3, "export into library");
@@ -407,6 +462,7 @@ int main()
   group("sexpr", sexpr);
   group("symbol import", symbolImport);
   group("symbol round trip", symbolRoundTrip);
+  group("versions", versions);
   group("footprint", footprintImport);
   group("templates and checks", templatesAndChecks);
   if (failures) std::cerr << failures << " expectation(s) failed\n";

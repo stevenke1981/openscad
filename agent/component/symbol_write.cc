@@ -94,11 +94,10 @@ std::string propertyText(const Json& property, const std::string& value)
          ")";
 }
 
-std::string symbolText(const Json& component)
+std::string symbolText(const Json& component, int version)
 {
   const auto& symbol = component.at("symbol");
   const auto name = textField(component, "name");
-  const auto version = detail::intField(symbol, "version");
   const auto yes = [&](const char *key) { return detail::boolField(symbol, key) ? " yes)" : " no)"; };
   std::string text = "\t(symbol " + quote(name) + "\n";
   const auto line = [&](const std::string& item) { text += "\t\t" + item + "\n"; };
@@ -158,14 +157,26 @@ std::string symbolText(const Json& component)
 
 std::string writeSymbol(const Json& component, std::string_view existing)
 {
-  const auto symbol = symbolText(component);
+  const auto version = detail::intField(component.at("symbol"), "version");
   if (existing.empty()) {
-    return "(kicad_symbol_lib\n\t(version " +
-           std::to_string(detail::intField(component.at("symbol"), "version")) +
-           ")\n\t(generator \"openscad_eda\")\n\t(generator_version \"1.0\")\n" + symbol + "\n)\n";
+    return "(kicad_symbol_lib\n\t(version " + std::to_string(version) +
+           ")\n\t(generator \"openscad_eda\")\n\t(generator_version \"1.0\")\n" +
+           symbolText(component, version) + "\n)\n";
   }
   const auto root = parse(existing);
   if (!root.isList("kicad_symbol_lib")) throw std::invalid_argument("Expected a .kicad_sym library");
+  // The header sets the format of every symbol in the file. A newer symbol in it would make KiCad
+  // refuse the whole library.
+  const auto *header = root.find("version");
+  const double target = header ? header->number(1) : 0;
+  if (target < detail::oldestVersion)
+    throw std::invalid_argument(
+      "This library is older than KiCad 8. Save it with a newer KiCad first, or choose a new file");
+  if (target < version)
+    throw std::invalid_argument(
+      "The symbol uses a newer KiCad format than this library. Save the library with that KiCad "
+      "first, or choose a new file");
+  const auto symbol = symbolText(component, static_cast<int>(target));
   const auto name = textField(component, "name");
   std::string result(existing);
   for (const auto& node : root.children) {

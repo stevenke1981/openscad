@@ -1,5 +1,6 @@
 #include "agent.h"
 #include "component/component.h"
+#include "component/detail.h"
 #include "component/sexpr.h"
 
 #include <algorithm>
@@ -78,9 +79,16 @@ bool hasOnly(const std::string& value, std::initializer_list<std::string_view> c
 
 struct Reporter {
   Json violations = Json::array();
+  Json warnings = Json::array();
   void add(std::string type, std::string item, std::string message)
   {
     violations.push_back(
+      Json{{"type", std::move(type)}, {"item", std::move(item)}, {"message", std::move(message)}});
+  }
+  // Worth a look, but each file is fine on its own. Mounting pads often have no pin.
+  void warn(std::string type, std::string item, std::string message)
+  {
+    warnings.push_back(
       Json{{"type", std::move(type)}, {"item", std::move(item)}, {"message", std::move(message)}});
   }
 };
@@ -94,7 +102,7 @@ bool validName(const std::string& value)
 {
   if (value.empty()) return false;
   for (const unsigned char c : value) {
-    if (c < 32 || c == 127 || c == '/' || c == '\\') return false;
+    if (c < 32 || c == 127 || c == '/' || c == '\\' || c == ':') return false;
   }
   return true;
 }
@@ -117,6 +125,25 @@ std::string text(const Json& obj, const char *key, const std::string& path)
 bool boolean(const Json& obj, const char *key, const std::string& path)
 {
   return boolValue(required(obj, key, path), path + "." + key);
+}
+
+// Both end up as bare words in the file.
+void checkStroke(Reporter& out, const Json& graphic, const std::string& path)
+{
+  (void)numeric(graphic, "strokeWidth", path);  // KiCad uses a negative width for no outline
+  if (!hasOnly(text(graphic, "strokeType", path),
+               {"default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"}))
+    out.add("stroke", path, "Unsupported line type");
+}
+
+// KiCad names units by number. The editor lists them all, so the range has a limit.
+void checkUnit(Reporter& out, const Json& item, const std::string& path)
+{
+  for (const char *key : {"unit", "style"}) {
+    const int value = intValue(required(item, key, path), path + "." + key);
+    if (value < 0 || value > detail::largestUnit)
+      out.add("unit", path + "." + key, "Unit and body style must be 0 to 1000");
+  }
 }
 
 void checkExtra(Reporter& out, const Json& values, const std::string& path)
@@ -206,7 +233,7 @@ void checkSymbol(Reporter& out, const Json& symbol)
       }
       seen.push_back({number, unit, style});
     }
-    if (unit < 0 || style < 0) out.add("pin_unit", p, "Pin unit and style cannot be negative");
+    checkUnit(out, pin, p);
     const double x = numeric(pin, "x", p);
     const double y = numeric(pin, "y", p);
     coordinate(out, x, p + ".x");
@@ -257,12 +284,11 @@ void checkSymbol(Reporter& out, const Json& symbol)
           coordinate(out, numberValue(points[j][1], g + ".points"), at(g + ".points", j) + "[1]");
         }
       }
-      (void)numeric(graphic, "strokeWidth", g);  // KiCad uses a negative width for no outline
-      (void)text(graphic, "strokeType", g);
-      (void)text(graphic, "fill", g);
+      checkStroke(out, graphic, g);
+      if (!hasOnly(text(graphic, "fill", g), {"none", "outline", "background"}))
+        out.add("fill", g, "Unsupported fill");
     }
-    (void)intValue(required(graphic, "unit", g), g + ".unit");
-    (void)intValue(required(graphic, "style", g), g + ".style");
+    checkUnit(out, graphic, g);
     checkExtra(out, required(graphic, "extra", g), g + ".extra");
   }
   checkPropertyList(out, symbol, root, false);
@@ -351,8 +377,7 @@ void checkLand(Reporter& out, const Json& land)
         }
       }
       if (!graphic.contains("fill") || !graphic["fill"].is_boolean()) badType(g + ".fill", "a boolean");
-      (void)numeric(graphic, "strokeWidth", g);
-      (void)text(graphic, "strokeType", g);
+      checkStroke(out, graphic, g);
       (void)text(graphic, "layer", g);
     }
     checkExtra(out, required(graphic, "extra", g), g + ".extra");
@@ -370,8 +395,7 @@ Json check(const Json& component)
     out.add("format", "format", "Unsupported component document format");
   const std::string name = text(component, "name", "component");
   if (!validName(name))
-    out.add("name", "name",
-            "Name must be nonempty and cannot contain path separators or control characters");
+    out.add("name", "name", "Name must be nonempty and cannot contain / \\ : or control characters");
   const std::string reference = text(component, "reference", "component");
   if (reference.empty()) out.add("reference", "reference", "Reference prefix cannot be empty");
   (void)text(component, "value", "component");
@@ -386,7 +410,8 @@ Json check(const Json& component)
   checkLand(out, land);
   const std::string landName = text(land, "name", "land");
   if (!validName(landName))
-    out.add("name", "land.name", "Footprint name must be nonempty and cannot contain path separators");
+    out.add("name", "land.name",
+            "Footprint name must be nonempty and cannot contain / \\ : or control characters");
 
   const auto& pads = array(land, "pads", "land");
   if (!pads.empty()) {
@@ -401,7 +426,7 @@ Json check(const Json& component)
       const std::string n = text(pins[i], "number", p);
       const bool hidden = boolean(pins[i], "hidden", p);
       if (!hidden && !n.empty() && !numbers.contains(n))
-        out.add("unmatched_pin", p, "Visible pin number has no matching footprint pad");
+        out.warn("unmatched_pin", p, "Visible pin number has no matching footprint pad");
     }
     std::set<std::string> pinNumbers;
     for (const auto& pin : pins) {
@@ -412,10 +437,12 @@ Json check(const Json& component)
       const std::string p = at("land.pads", i);
       const std::string n = text(pads[i], "number", p);
       if (!n.empty() && !pinNumbers.contains(n))
-        out.add("unmatched_pad", p, "Footprint pad number has no matching symbol pin");
+        out.warn("unmatched_pad", p, "Footprint pad number has no matching symbol pin");
     }
   }
-  return Json{{"valid", out.violations.empty()}, {"violations", std::move(out.violations)}};
+  return Json{{"valid", out.violations.empty()},
+              {"violations", std::move(out.violations)},
+              {"warnings", std::move(out.warnings)}};
 }
 
 }  // namespace scadagent::component

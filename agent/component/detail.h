@@ -19,11 +19,15 @@
 // is kept whole: in land.extra verbatim, in symbol.extra as "(symbol UNIT STYLE (bezier ...))".
 namespace scadagent::component::detail {
 
+constexpr int oldestVersion = 20231120;  // KiCad 8 symbol libraries and later
+constexpr int largestUnit = 1000;        // units and body styles of a symbol
+
 // Input text of a node.
 std::string source(std::string_view text, const Node& node);
 
 // Append every child list of `node` whose head is not in `known` to `extra`. With a non-empty
 // `wrap` such as "effects" or "name effects" the entry is wrapped in these heads, outermost first.
+// The bare word locked of KiCad 6 and 7 becomes (locked yes).
 void keepUnknown(Json& extra, std::string_view text, const Node& node,
                  std::initializer_list<std::string_view> known, std::string_view wrap = {});
 
