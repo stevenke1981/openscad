@@ -3,6 +3,7 @@
 #include "component/component.h"
 #include "eda/mna.h"
 #include "electrical/electrical.h"
+#include "subckt/flatten.h"
 
 #include <algorithm>
 #include <array>
@@ -864,10 +865,29 @@ void checks()
   mesh["library"][0]["mesh"] = 1;
   assert(contains(failure([&] { create(mesh); }), "Mesh of"));
 }
+// Subcircuits that add nothing are bounded too, and text fields of a .MODEL are not shown as values.
+void parser()
+{
+  std::string nested = ".SUBCKT E0 A\n.ENDS\n";
+  for (int level = 1; level <= 10; ++level) {
+    nested += ".SUBCKT E" + std::to_string(level) + " A\n";
+    for (int i = 0; i < 3; ++i)
+      nested += "X" + std::to_string(i) + " A E" + std::to_string(level - 1) + "\n";
+    nested += ".ENDS\n";
+  }
+  assert(contains(refusal({{"spice", nested}, {"name", "E10"}, {"pins", {{"1", "A"}}}}, device({"1"})),
+                  "16384 subcircuit instances"));
+
+  const auto deck = scadagent::eda::parseSubcircuits(
+    ".MODEL DM D IS=1n MFG=ACME TYPE=SCHOTTKY\n.SUBCKT S A K\nD1 A K DM\n.ENDS\n");
+  const auto values = scadagent::eda::inspectSubcircuits(deck).at("models").at(0).at("values");
+  assert(values.size() == 1 && values.contains("is"));
+}
 }  // namespace
 
 int main()
 {
+  parser();
   divider();
   symbolFields();
   dependentSources();
