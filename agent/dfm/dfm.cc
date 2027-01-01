@@ -3,6 +3,7 @@
 #include "eda/project.h"
 #include "multilayer/multilayer.h"
 #include "multilayer/factory.h"
+#include "pads/pads.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -43,6 +44,7 @@ Json fabricationBoard(const Json& args)
          "Use explicit polygon zones instead of full-plane artwork");
   expect(board.value("placements", Json::array()).empty() || board.contains("pads"),
          "Expand PCB placements first or provide a project");
+  pads::requireRound(board, "dfm");
   (void)multilayerFiles(board);
   return board;
 }

@@ -1,6 +1,7 @@
 #include "agent.h"
 #include "eda/project.h"
 #include "eda/enclosure.h"
+#include "eda/place.h"
 #include "eda/readback.h"
 #include "electrical/electrical.h"
 #include <set>
@@ -66,7 +67,9 @@ Json manufacturing(const Json& assembly, const Json& args)
 {
   const auto board = pcb(assembly);
   const auto& placements = assembly.at("placements");
-  const auto& bom = board.at("bom");
+  Json bom = Json::array();
+  for (const auto& part : board.at("bom"))
+    if (part.value("inBom", true)) bom.push_back(part);
   const auto& action = args.at("action");
   if (action == "pnp") return {{"csv", pnpCsv(placements)}};
   if (action == "bom") return {{"csv", bomCsv(bom)}};
@@ -96,7 +99,8 @@ void validate(const Json& args, const std::string& action)
   auto allowed = electrical::requestFields(action);
   if (allowed.empty()) {
     allowed = {"action", "project"};
-    if (action == "verify") allowed.insert("artifacts");
+    if (action == "place") allowed = placeFields();
+    else if (action == "verify") allowed.insert("artifacts");
     else if (action == "case") allowed.insert("housing");
     else if (action == "fit") allowed.insert("caseSource");
     else if (action != "pcb" && action != "pnp" && action != "bom" && action != "manufacture")
@@ -113,6 +117,17 @@ Json execute(const Json& args)
 {
   const auto action = args.at("action").get<std::string>();
   validate(args, action);
+  if (action == "place") {
+    // Same result as preview plus the changes to apply.
+    const auto base = project({{"action", "inspect"}, {"project", args.at("project")}});
+    auto changes = placeChanges(base.at("design"), electrical::inspect(base.at("design")), args);
+    auto preview = execute({{"action", "preview"},
+                            {"project", args.at("project")},
+                            {"expectedRevision", args.at("expectedRevision")},
+                            {"changes", changes}});
+    preview["changes"] = std::move(changes);
+    return preview;
+  }
   auto state = project(args);
   auto report = inspect(state.at("design"));
   const bool valid = report.at("valid").get<bool>();
@@ -125,7 +140,7 @@ Json execute(const Json& args)
     state["revision"] = state.at("project").at("revision");
     return state;
   }
-  if (electrical::isAnalysis(action)) return electrical::analyze(args, report);
+  if (electrical::isAnalysis(action)) return electrical::analyze(args, state.at("design"), report);
   if (report.at("erc").at("valid") != true || !report.at("violations").empty())
     throw std::invalid_argument("Resolve connectivity and ERC findings before analysis or export");
   if (!valid || !report.contains("assembly"))

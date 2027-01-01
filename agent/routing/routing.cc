@@ -137,6 +137,7 @@ Json view(const Json& args)
              {"traces", expanded.value("traces", Json::array())},
              {"vias", expanded.value("vias", Json::array())},
              {"placements", assembly.value("placements", Json::array())}};
+  if (expanded.contains("drills")) board["drills"] = expanded.at("drills");
   if (assembly.contains("layers")) board["layers"] = assembly.at("layers");
   Json nets = Json::array();
   std::set<std::string> unique;

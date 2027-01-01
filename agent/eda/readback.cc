@@ -20,6 +20,7 @@
 #include <system_error>
 #include <vector>
 #include "agent.h"
+#include "pads/pads.h"
 
 namespace scadagent::eda {
 namespace {
@@ -67,9 +68,24 @@ std::string joinPoint(Point p)
   return std::to_string(p.first) + "," + std::to_string(p.second);
 }
 
+// Aperture in nanometres and microdegrees: rectangle with a corner radius, turned counterclockwise.
+struct ApertureSize {
+  std::int64_t width = 0, height = 0, bend = 0, rotation = 0;  // bend is twice the corner radius
+  bool round() const { return width == height && bend == width; }
+};
+
+std::string flashKey(char polarity, const ApertureSize& size, Point p)
+{
+  std::string key = std::string(1, polarity) + ":F:" + std::to_string(size.width);
+  if (!size.round())
+    key += "x" + std::to_string(size.height) + "r" + std::to_string(size.bend) + "a" +
+           std::to_string(size.rotation);
+  return key + ":" + joinPoint(p);
+}
+
 std::string flashKey(char polarity, std::int64_t diameter, Point p)
 {
-  return std::string(1, polarity) + ":F:" + std::to_string(diameter) + ":" + joinPoint(p);
+  return flashKey(polarity, {.width = diameter, .height = diameter, .bend = diameter}, p);
 }
 
 std::string strokeKey(char polarity, std::int64_t width, Point a, Point b)
@@ -139,6 +155,7 @@ std::string csvNumber(double value)
 struct ParsedGerber {
   std::vector<std::string> events;
   std::vector<std::string> regions;
+  std::map<std::string, ApertureSize> macros;
   bool format46 = false;
   bool metric = false;
   bool ended = false;
@@ -154,7 +171,84 @@ std::int64_t integer(std::string_view text, const std::string& what)
   return result;
 }
 
-void gerberCommand(std::string_view token, ParsedGerber& parsed, std::map<int, std::int64_t>& apertures,
+std::vector<std::int64_t> gerberNumbers(std::string_view text, char separator)
+{
+  std::vector<std::int64_t> values;
+  while (true) {
+    const auto end = text.find(separator);
+    const std::string item(text.substr(0, end));
+    std::size_t used = 0;
+    double value = 0;
+    try {
+      value = std::stod(item, &used);
+    } catch (...) {
+      throw std::invalid_argument("invalid Gerber aperture dimension");
+    }
+    if (used != item.size()) throw std::invalid_argument("invalid Gerber aperture dimension");
+    values.push_back(scaled(value, 6, "Gerber aperture"));
+    if (end == std::string_view::npos) return values;
+    text.remove_prefix(end + 1);
+  }
+}
+
+// Reads the pad macros back from their primitives and accepts only a complete rounded rectangle:
+// one or two centred bars (21) and the circles (1) of every distinct corner, all with one rotation.
+ApertureSize padMacro(std::string_view body)
+{
+  constexpr std::int64_t unit = 1'000'000;
+  std::vector<std::pair<std::int64_t, std::int64_t>> bars;
+  std::set<Point> corners;
+  std::int64_t diameter = 0, rotation = 0;
+  bool first = true;
+  const auto require = [](bool ok) {
+    if (!ok) throw std::invalid_argument("unsupported Gerber aperture macro");
+  };
+  while (!body.empty()) {
+    const auto end = body.find('*');
+    const auto values = gerberNumbers(body.substr(0, end), ',');
+    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+    require(values.size() >= 2 && values[1] == unit);  // exposure on
+    if (first) rotation = values.back();
+    require(values.back() == rotation);
+    first = false;
+    if (values[0] == 21 * unit) {
+      require(values.size() == 7 && values[2] > 0 && values[3] > 0 && values[4] == 0 && values[5] == 0);
+      bars.emplace_back(values[2], values[3]);
+    } else {
+      require(values[0] == unit && values.size() == 6 && values[2] > 0 &&
+              (diameter == 0 || diameter == values[2]) && corners.emplace(values[3], values[4]).second);
+      diameter = values[2];
+    }
+  }
+  require(!bars.empty() && bars.size() <= 2);
+  ApertureSize size{.width = bars[0].first, .height = bars[0].second, .bend = 0, .rotation = rotation};
+  if (corners.empty()) {
+    require(bars.size() == 1);
+    return size;
+  }
+  size.bend = diameter;
+  const bool across = corners.begin()->first != corners.rbegin()->first;
+  if (bars.size() == 2) {
+    // (width, height-bend) and (width-bend, height)
+    if (bars[0].first < bars[1].first) std::swap(bars[0], bars[1]);
+    size.width = bars[0].first;
+    size.height = bars[1].second;
+    require(bars[0].second == size.height - diameter && bars[1].first == size.width - diameter &&
+            corners.size() == 4);
+  } else {
+    require(corners.size() == 2 && (across ? size.height : size.width) == diameter);
+    (across ? size.width : size.height) += diameter;
+  }
+  // Corner centres may be rounded to the nearest nanometre.
+  const std::int64_t x = size.width - diameter, y = size.height - diameter;
+  for (const auto& [cx, cy] : corners)
+    require(std::abs(std::abs(2 * cx) - x) <= 1 && std::abs(std::abs(2 * cy) - y) <= 1);
+  return size;
+}
+
+using ApertureTable = std::map<int, ApertureSize>;
+
+void gerberCommand(std::string_view token, ParsedGerber& parsed, ApertureTable& apertures,
                    int& activeAperture, char& polarity, Point& cursor, bool& haveCursor, bool& inRegion,
                    std::vector<Point>& region)
 {
@@ -181,25 +275,38 @@ void gerberCommand(std::string_view token, ParsedGerber& parsed, std::map<int, s
     return;
   }
   if (token == "G01") return;
+  if (token.starts_with("AM")) {
+    const auto end = token.find('*');
+    if (end == std::string_view::npos || end == 2 ||
+        !parsed.macros.emplace(token.substr(2, end - 2), padMacro(token.substr(end + 1))).second)
+      throw std::invalid_argument("unsupported Gerber aperture macro");
+    return;
+  }
   if (token.starts_with("ADD")) {
-    const auto c = token.find('C', 3);
-    const auto comma = token.find(',', c == std::string_view::npos ? 3 : c);
-    if (c == std::string_view::npos || comma == std::string_view::npos)
+    const auto shapeAt = token.find_first_not_of("0123456789", 3);
+    if (shapeAt == std::string_view::npos || shapeAt == 3)
       throw std::invalid_argument("unsupported Gerber aperture definition");
-    const int code = static_cast<int>(integer(token.substr(3, c - 3), "aperture code"));
+    const int code = static_cast<int>(integer(token.substr(3, shapeAt - 3), "aperture code"));
     if (code < 10 || apertures.contains(code))
       throw std::invalid_argument("invalid Gerber aperture code");
-    double diameter = 0.0;
-    const std::string value(token.substr(comma + 1));
-    std::size_t used = 0;
-    try {
-      diameter = std::stod(value, &used);
-    } catch (...) {
-      throw std::invalid_argument("invalid Gerber aperture diameter");
+    const auto comma = token.find(',', shapeAt);
+    const auto shape = token.substr(shapeAt, comma == std::string_view::npos ? comma : comma - shapeAt);
+    ApertureSize size;
+    if (comma == std::string_view::npos) {
+      const auto macro = parsed.macros.find(std::string(shape));
+      if (macro == parsed.macros.end()) throw std::invalid_argument("undefined Gerber aperture macro");
+      size = macro->second;
+    } else {
+      const auto values = gerberNumbers(token.substr(comma + 1), 'X');
+      if ((shape != "C" && shape != "R" && shape != "O") || values.size() != (shape == "C" ? 1u : 2u) ||
+          std::ranges::min(values) <= 0)
+        throw std::invalid_argument("unsupported Gerber aperture shape");
+      size = {.width = values.front(),
+              .height = values.back(),
+              .bend = shape == "R" ? 0 : std::ranges::min(values),
+              .rotation = 0};
     }
-    if (used != value.size() || diameter <= 0.0)
-      throw std::invalid_argument("unsupported Gerber aperture shape");
-    apertures.emplace(code, scaled(diameter, 6, "Gerber aperture"));
+    apertures.emplace(code, size);
     ++parsed.apertureCount;
     return;
   }
@@ -251,7 +358,11 @@ void gerberCommand(std::string_view token, ParsedGerber& parsed, std::map<int, s
       if (!haveCursor || (!inRegion && activeAperture == 0))
         throw std::invalid_argument("Gerber stroke lacks aperture or start");
       if (inRegion) region.push_back(point);
-      else parsed.events.push_back(strokeKey(polarity, apertures.at(activeAperture), cursor, point));
+      else {
+        const auto& pen = apertures.at(activeAperture);
+        if (!pen.round()) throw std::invalid_argument("Gerber strokes need a round aperture");
+        parsed.events.push_back(strokeKey(polarity, pen.width, cursor, point));
+      }
       cursor = point;
     } else if (operation == 3) {
       if (inRegion || activeAperture == 0) throw std::invalid_argument("Gerber flash lacks aperture");
@@ -267,7 +378,7 @@ void gerberCommand(std::string_view token, ParsedGerber& parsed, std::map<int, s
 ParsedGerber parseGerber(std::string_view text)
 {
   ParsedGerber parsed;
-  std::map<int, std::int64_t> apertures;
+  ApertureTable apertures;
   int activeAperture = 0;
   char polarity = 'P';
   Point cursor{};
@@ -331,17 +442,29 @@ std::vector<std::string> boardLayerEvents(const Json& board, int layer)
   const Json *plane = nullptr;
   for (const auto& item : planes)
     if (item.at("layer").get<int>() == layer) plane = &item;
+  const auto addPad = [&](char polarity, const pads::Aperture& shape, Point pos) {
+    expected.push_back(flashKey(polarity,
+                                {.width = scaled(shape.width, 6, "pad width"),
+                                 .height = scaled(shape.height, 6, "pad height"),
+                                 .bend = std::llround(2 * shape.corner * 1e6),
+                                 .rotation = std::llround(shape.rotation * 1e6)},
+                                pos));
+  };
+  const double inset =
+    plane ? fieldNumber(*plane, "clearance", fieldNumber(board, "clearance", 0.2)) : 0.0;
+  if (plane)
+    for (const auto& hole : pads::unplated(board))
+      addFlash('N', hole.diameter + 2.0 * inset,
+               {scaled(hole.center[0], 6, "hole.x"), scaled(hole.center[1], 6, "hole.y")});
   for (const auto& pad : pads) {
     const int padLayer = pad.value("layer", 1);
     const bool through = fieldString(pad, "net").size() > 0 && fieldNumber(pad, "drill", 0.0) > 0.0;
     if (through || padLayer == layer) {
       const Point pos = point(pad, "x", "y", "pad");
-      const double diameter = numeric(pad, "diameter");
-      addFlash('P', diameter, pos);
+      const auto shape = pads::outline(pad);
+      addPad('P', pads::aperture(shape), pos);
       if (plane && fieldString(pad, "net") != fieldString(*plane, "net"))
-        addFlash('N',
-                 diameter + 2.0 * fieldNumber(*plane, "clearance", fieldNumber(board, "clearance", 0.2)),
-                 pos);
+        addPad('N', pads::aperture(shape, inset), pos);
     }
   }
   for (const auto& via : vias) {
@@ -699,6 +822,25 @@ Json readback(const Json& args)
       checks.push_back(check("drill", std::move(errors), {{"holes", expected.size()}}));
     } catch (const std::exception& e) {
       checks.push_back(check("drill", {e.what()}));
+    }
+  }
+  const auto unplated = pads::unplated(board);
+  if (!unplated.empty() || artifacts.contains("drillUnplated")) {
+    try {
+      if (!artifacts.contains("drillUnplated") || !artifacts.at("drillUnplated").is_string())
+        throw std::invalid_argument("missing Excellon string for unplated holes");
+      std::vector<std::string> wanted;
+      wanted.reserve(unplated.size());
+      for (const auto& hole : unplated)
+        wanted.push_back(std::to_string(scaled(hole.diameter, 4, "hole.diameter")) + ":" +
+                         std::to_string(scaled(hole.center[0], 4, "hole.x")) + "," +
+                         std::to_string(scaled(hole.center[1], 4, "hole.y")));
+      auto errors =
+        compareEvents(parseExcellon(artifacts.at("drillUnplated").get_ref<const std::string&>()), wanted,
+                      "unplated drill");
+      checks.push_back(check("drillUnplated", std::move(errors), {{"holes", wanted.size()}}));
+    } catch (const std::exception& e) {
+      checks.push_back(check("drillUnplated", {e.what()}));
     }
   }
   const Json emptyDrillLayers = Json::array();

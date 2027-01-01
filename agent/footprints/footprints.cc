@@ -4,11 +4,13 @@
 #include <cstddef>
 #include <utility>
 #include "footprints.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <iomanip>
+#include <map>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -173,8 +175,9 @@ struct Placement {
   double x;
   double y;
   int rotation;
-  const Footprint *definition;
+  const Footprint *definition;  // null for a placement with its own land
   std::vector<std::string> nets;
+  Json land;
 };
 
 struct Rect {
@@ -214,18 +217,78 @@ bool collides(const Rect& a, const Rect& b, double clearance)
   return true;
 }
 
-std::vector<Pin> bodyCorners(double x, double y, const Footprint& item, int angle)
+// Area that a placement occupies. The centre of a custom land may differ from its origin.
+Rect bodyRect(const Placement& p)
 {
-  const std::array<Pin, 4> local{{{.x = -item.body_width / 2, .y = -item.body_height / 2},
-                                  {.x = -item.body_width / 2, .y = item.body_height / 2},
-                                  {.x = item.body_width / 2, .y = -item.body_height / 2},
-                                  {.x = item.body_width / 2, .y = item.body_height / 2}}};
-  std::vector<Pin> result;
-  for (const Pin corner : local) {
-    const Pin rotated = rotatePin(corner, angle);
-    result.push_back({.x = x + rotated.x, .y = y + rotated.y});
+  if (p.definition)
+    return {.x = p.x,
+            .y = p.y,
+            .hx = p.definition->body_width / 2,
+            .hy = p.definition->body_height / 2,
+            .rotation = p.rotation};
+  const auto& body = p.land.at("body");
+  const Pin offset = rotatePin({.x = body.at("x"), .y = body.at("y")}, p.rotation);
+  return {.x = p.x + offset.x,
+          .y = p.y + offset.y,
+          .hx = body.at("width").get<double>() / 2,
+          .hy = body.at("height").get<double>() / 2,
+          .rotation = p.rotation};
+}
+
+std::array<Pin, 4> bodyCorners(const Rect& rect)
+{
+  std::array<Pin, 4> result{{{.x = -rect.hx, .y = -rect.hy},
+                             {.x = -rect.hx, .y = rect.hy},
+                             {.x = rect.hx, .y = -rect.hy},
+                             {.x = rect.hx, .y = rect.hy}}};
+  for (Pin& corner : result) {
+    const Pin rotated = rotatePin(corner, rect.rotation);
+    corner = {.x = rect.x + rotated.x, .y = rect.y + rotated.y};
   }
   return result;
+}
+
+// Board pads and unplated holes of a custom land. Pads that share a number get the suffixes @2, @3, ..
+void expandLand(const Placement& p, int layers, Json& pads, Json& drills)
+{
+  std::map<std::string, int> uses;
+  const auto& source = p.land.at("pads");
+  for (std::size_t i = 0; i < source.size(); ++i) {
+    const auto& item = source[i];
+    const Pin offset = rotatePin({.x = item.at("x"), .y = item.at("y")}, p.rotation);
+    const auto number = item.at("number").get<std::string>();
+    const int use = ++uses[number];
+    Json pad{{"name", p.name + "." + number + (use > 1 ? "@" + std::to_string(use) : "")},
+             {"net", p.nets[i]},
+             {"x", p.x + offset.x},
+             {"y", p.y + offset.y},
+             {"diameter", item.at("diameter")}};
+    if (item.contains("drill")) pad["drill"] = item.at("drill");
+    if (item.contains("outline")) {
+      pad["outline"] = item.at("outline");
+      pad["outline"]["rotation"] = item.at("outline").at("rotation").get<double>() + p.rotation;
+      const auto outline = pads::outline(pad);
+      pad["outline"] = {{"width", outline.width},
+                        {"height", outline.height},
+                        {"corner", outline.corner},
+                        {"rotation", outline.rotation}};
+    }
+    if (item.value("bottom", false)) {
+      if (layers < 2)
+        throw std::invalid_argument(p.name + ": pad " + number +
+                                    " is on the bottom side. Set board layers to 2 or more");
+      pad["layer"] = layers;
+    }
+    pads.push_back(std::move(pad));
+  }
+  const auto& holes = p.land.at("holes");
+  for (std::size_t i = 0; i < holes.size(); ++i) {
+    const Pin offset = rotatePin({.x = holes[i].at("x"), .y = holes[i].at("y")}, p.rotation);
+    drills.push_back({{"name", p.name + ".hole" + std::to_string(i + 1)},
+                      {"x", p.x + offset.x},
+                      {"y", p.y + offset.y},
+                      {"diameter", holes[i].at("diameter")}});
+  }
 }
 
 double mountingGap(const Footprint& f)
@@ -245,6 +308,17 @@ double mountedHeight(const Footprint& f)
 
 void emitBody(std::ostringstream& scad, const Placement& p, double thickness)
 {
+  if (!p.definition) {
+    // Only the reserved area and the height are known, so the preview is a plain block.
+    if (!p.land.contains("height")) return;
+    const auto& body = p.land.at("body");
+    scad << "translate([" << format(p.x) << "," << format(p.y) << ",0]) rotate([0,0," << p.rotation
+         << "]) color([0.24,0.26,0.30]) translate([" << format(body.at("x")) << ","
+         << format(body.at("y")) << "," << format(thickness + p.land.at("height").get<double>() / 2)
+         << "]) cube([" << format(body.at("width")) << "," << format(body.at("height")) << ","
+         << format(p.land.at("height")) << "],center=true);\n";
+    return;
+  }
   const auto& f = *p.definition;
   const double body_bottom = thickness + mountingGap(f);
   const double center_z = body_bottom + f.body_z / 2;
@@ -379,14 +453,15 @@ Json place(const Json& board)
     if (!placement_names.insert(name).second)
       throw std::invalid_argument("placement names must be unique");
     const std::string id = fieldString(value, "footprint");
-    const auto& definition = findFootprint(id);
+    const Footprint *definition = value.contains("land") ? nullptr : &findFootprint(id);
+    const std::size_t padCount =
+      definition ? definition->pins.size() : value.at("land").at("pads").size();
     if (!value.contains("x") || !value.contains("y"))
       throw std::invalid_argument("placement x and y are required");
     const double x = numeric(value.at("x"), "x");
     const double y = numeric(value.at("y"), "y");
     const int angle = rotation(value);
-    if (!value.contains("nets") || !value.at("nets").is_array() ||
-        value.at("nets").size() != definition.pins.size())
+    if (!value.contains("nets") || !value.at("nets").is_array() || value.at("nets").size() != padCount)
       throw std::invalid_argument("placement nets must match footprint pin count");
     std::vector<std::string> nets;
     for (const auto& net : value.at("nets")) {
@@ -406,26 +481,39 @@ Json place(const Json& board)
                           .x = x,
                           .y = y,
                           .rotation = angle,
-                          .definition = &definition,
-                          .nets = std::move(nets)});
+                          .definition = definition,
+                          .nets = std::move(nets),
+                          .land = definition ? Json() : value.at("land")});
   }
 
   Json violations = Json::array();
   std::vector<Rect> bodies;
+  Json drills = Json::array();
+  const int layers = board.contains("layers") && board.at("layers").is_number_integer()
+                       ? board.at("layers").get<int>()
+                       : 1;
   for (const auto& placement : placements) {
-    const auto& item = *placement.definition;
-    for (const Pin corner : bodyCorners(placement.x, placement.y, item, placement.rotation)) {
+    const Rect body = bodyRect(placement);
+    for (const Pin corner : bodyCorners(body)) {
       if (corner.x < clearance - 1e-9 || corner.y < clearance - 1e-9 ||
           corner.x > width - clearance + 1e-9 || corner.y > height - clearance + 1e-9) {
         violations.push_back({{"type", "body_out_of_bounds"}, {"item", placement.name}});
         break;
       }
     }
-    bodies.push_back({.x = placement.x,
-                      .y = placement.y,
-                      .hx = item.body_width / 2,
-                      .hy = item.body_height / 2,
-                      .rotation = placement.rotation});
+    bodies.push_back(body);
+    if (!placement.definition) {
+      Json own = Json::array();
+      expandLand(placement, layers, own, drills);
+      for (auto& pad : own) {
+        const auto pad_name = pad.at("name").get<std::string>();
+        if (!pad_names.insert(pad_name).second)
+          throw std::invalid_argument("generated pad name collides with an existing pad: " + pad_name);
+        pads.push_back(std::move(pad));
+      }
+      continue;
+    }
+    const auto& item = *placement.definition;
     for (std::size_t i = 0; i < item.pins.size(); ++i) {
       const Pin offset = rotatePin(item.pins[i], placement.rotation);
       const std::string pad_name = placement.name + "." + std::to_string(i + 1);
@@ -452,15 +540,20 @@ Json place(const Json& board)
   Json expanded = board;
   expanded.erase("placements");
   expanded["pads"] = std::move(pads);
+  if (!drills.empty()) expanded["drills"] = std::move(drills);
   std::ostringstream scad;
   for (const auto& placement : placements) emitBody(scad, placement, thickness);
   Json bom = Json::array();
   for (const auto& placement : placements) {
     Json pins = Json::array();
-    for (std::size_t i = 0; i < placement.nets.size(); ++i)
-      pins.push_back({{"number", i + 1},
-                      {"name", placement.name + "." + std::to_string(i + 1)},
-                      {"net", placement.nets[i]}});
+    for (std::size_t i = 0; i < placement.nets.size(); ++i) {
+      const Json number = placement.definition ? Json(i + 1) : placement.land.at("pads")[i].at("number");
+      pins.push_back(
+        {{"number", number},
+         {"name", placement.name + "." +
+                    (number.is_string() ? number.get<std::string>() : std::to_string(i + 1))},
+         {"net", placement.nets[i]}});
+    }
     bom.push_back({{"name", placement.name},
                    {"footprint", placement.footprint},
                    {"value", placement.value},
@@ -468,6 +561,7 @@ Json place(const Json& board)
                    {"y", placement.y},
                    {"rotation", placement.rotation},
                    {"pins", pins}});
+    if (!placement.definition && placement.land.at("inBom") != true) bom.back()["inBom"] = false;
   }
   return {{"board", std::move(expanded)},
           {"bodies", scad.str()},

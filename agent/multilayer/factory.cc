@@ -16,14 +16,17 @@
 #include <utility>
 #include <vector>
 #include "agent.h"
+#include "pads/pads.h"
 
 namespace scadagent {
 namespace {
 struct Pad {
   std::string name, net;
-  double x, y, diameter, drill;
+  pads::Outline outline;
+  double x, y, drill;
   int layer;
 };
+using Apertures = std::map<pads::Aperture, int>;
 struct Trace {
   std::string net;
   double width;
@@ -110,31 +113,41 @@ std::string drillXY(double x, double y, const std::string& field)
   return "X" + fixedGrid(x, 4, field + ".x") + "Y" + fixedGrid(y, 4, field + ".y");
 }
 
-void addAperture(std::map<double, int>& apertures, double diameter)
+void addAperture(Apertures& apertures, const pads::Aperture& shape)
 {
-  if (!apertures.contains(diameter))
-    apertures.emplace(diameter, static_cast<int>(apertures.size()) + 10);
+  (void)gridValue(shape.width, 6, "aperture width");
+  (void)gridValue(shape.height, 6, "aperture height");
+  apertures.emplace(shape, static_cast<int>(apertures.size()) + 10);
 }
 
-std::string header(const std::map<double, int>& apertures)
+void addAperture(Apertures& apertures, double diameter)
 {
-  std::ostringstream out;
-  out << "%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\n";
-  for (const auto& [diameter, aperture] : apertures)
-    out << "%ADD" << aperture << "C," << fixedGrid(diameter, 6, "aperture diameter") << "*%\n";
-  return out.str();
+  addAperture(apertures, pads::roundAperture(diameter));
 }
 
-void flash(std::ostringstream& out, const std::map<double, int>& apertures, double diameter, double x,
+std::string header(const Apertures& apertures)
+{
+  std::string out = "%FSLAX46Y46*%\n%MOMM*%\n%LPD*%\n";
+  for (const auto& [shape, code] : apertures) out += pads::apertureText(code, shape);
+  return out;
+}
+
+void flash(std::ostringstream& out, const Apertures& apertures, const pads::Aperture& shape, double x,
            double y, const std::string& field)
 {
-  out << 'D' << apertures.at(diameter) << "*\n" << xy(x, y, field) << "D03*\n";
+  out << 'D' << apertures.at(shape) << "*\n" << xy(x, y, field) << "D03*\n";
 }
 
-void stroke(std::ostringstream& out, const std::map<double, int>& apertures, double width,
+void flash(std::ostringstream& out, const Apertures& apertures, double diameter, double x, double y,
+           const std::string& field)
+{
+  flash(out, apertures, pads::roundAperture(diameter), x, y, field);
+}
+
+void stroke(std::ostringstream& out, const Apertures& apertures, double width,
             const std::vector<std::pair<double, double>>& points, const std::string& field)
 {
-  out << 'D' << apertures.at(width) << "*\n";
+  out << 'D' << apertures.at(pads::roundAperture(width)) << "*\n";
   for (std::size_t i = 0; i < points.size(); ++i)
     out << xy(points[i].first, points[i].second, field) << (i == 0 ? "D02*\n" : "D01*\n");
 }
@@ -167,16 +180,17 @@ Json multilayerFiles(const Json& board)
     if (!item.is_object()) throw std::invalid_argument("each pad must be an object");
     Pad pad{.name = fieldString(item, "name"),
             .net = fieldString(item, "net"),
+            .outline = pads::outline(item),
             .x = number(item.at("x"), "pad.x"),
             .y = number(item.at("y"), "pad.y"),
-            .diameter = number(item.at("diameter"), "pad.diameter"),
             .drill = fieldNumber(item, "drill", 0.0),
             .layer = layerNumber(item, layerCount)};
-    if (pad.diameter <= 0.0 || pad.drill < 0.0 || pad.drill >= pad.diameter)
+    if (pad.drill < 0.0 || pad.drill >= pad.outline.narrow())
       throw std::invalid_argument("pad drill must be non-negative and smaller than pad diameter");
     (void)gridValue(pad.x, 6, pad.name + ".x");
     (void)gridValue(pad.y, 6, pad.name + ".y");
-    (void)gridValue(pad.diameter, 6, pad.name + ".diameter");
+    (void)gridValue(pad.outline.width, 6, pad.name + ".width");
+    (void)gridValue(pad.outline.height, 6, pad.name + ".height");
     if (pad.drill > 0.0) {
       (void)gridValue(pad.x, 4, pad.name + ".drill.x");
       (void)gridValue(pad.y, 4, pad.name + ".drill.y");
@@ -274,18 +288,21 @@ Json multilayerFiles(const Json& board)
     planes.push_back(std::move(plane));
   }
 
+  const auto unplated = pads::unplated(board);
   Json copperLayers = Json::array();
   for (int layer = 1; layer <= layerCount; ++layer) {
     const auto plane =
       std::ranges::find_if(planes, [layer](const Plane& item) { return item.layer == layer; });
-    std::map<double, int> apertures;
+    Apertures apertures;
     for (const auto& pad : pads) {
       if (pad.drill > 0.0 || pad.layer == layer) {
-        addAperture(apertures, pad.diameter);
+        addAperture(apertures, pads::aperture(pad.outline));
         if (plane != planes.end() && pad.net != plane->net)
-          addAperture(apertures, pad.diameter + 2.0 * plane->clearance);
+          addAperture(apertures, pads::aperture(pad.outline, plane->clearance));
       }
     }
+    if (plane != planes.end())
+      for (const auto& hole : unplated) addAperture(apertures, hole.diameter + 2.0 * plane->clearance);
     for (const auto& via : vias) {
       if (layer < via.fromLayer || layer > via.toLayer) continue;
       addAperture(apertures, via.diameter);
@@ -315,9 +332,12 @@ Json multilayerFiles(const Json& board)
              << xy(left, bottom, "plane corner") << "D01*\nG37*\n%LPC*%\n";
       for (const auto& pad : pads) {
         if ((pad.drill > 0.0 || pad.layer == layer) && pad.net != plane->net)
-          flash(gerber, apertures, pad.diameter + 2.0 * plane->clearance, pad.x, pad.y,
+          flash(gerber, apertures, pads::aperture(pad.outline, plane->clearance), pad.x, pad.y,
                 pad.name + " plane clearance");
       }
+      for (const auto& hole : unplated)
+        flash(gerber, apertures, hole.diameter + 2.0 * plane->clearance, hole.center[0], hole.center[1],
+              hole.name + " plane clearance");
       for (const auto& via : vias) {
         if (layer >= via.fromLayer && layer <= via.toLayer && via.net != plane->net)
           flash(gerber, apertures, via.diameter + 2.0 * plane->clearance, via.x, via.y,
@@ -332,7 +352,7 @@ Json multilayerFiles(const Json& board)
     }
     for (const auto& pad : pads) {
       if (pad.drill > 0.0 || pad.layer == layer)
-        flash(gerber, apertures, pad.diameter, pad.x, pad.y, pad.name);
+        flash(gerber, apertures, pads::aperture(pad.outline), pad.x, pad.y, pad.name);
     }
     for (const auto& via : vias)
       if (layer >= via.fromLayer && layer <= via.toLayer)
@@ -384,10 +404,18 @@ Json multilayerFiles(const Json& board)
   for (const auto& [span, hits] : spanHits)
     drillLayers.push_back(
       {{"fromLayer", span.first}, {"toLayer", span.second}, {"data", makeDrill(hits)}});
-  return {{"copperLayers", copperLayers},
-          {"outline", outline.str()},
-          {"drill", makeDrill(throughHits)},
-          {"drillLayers", drillLayers}};
+  Json files{{"copperLayers", copperLayers},
+             {"outline", outline.str()},
+             {"drill", makeDrill(throughHits)},
+             {"drillLayers", drillLayers}};
+  if (!unplated.empty()) {
+    std::vector<std::array<double, 4>> hits;
+    hits.reserve(unplated.size());
+    for (const auto& hole : unplated)
+      hits.push_back({hole.center[0], hole.center[1], hole.diameter, 0.0});
+    files["drillUnplated"] = makeDrill(hits);
+  }
+  return files;
 }
 
 }  // namespace scadagent

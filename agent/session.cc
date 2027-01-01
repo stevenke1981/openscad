@@ -5,6 +5,7 @@
 #include "bsim/bsim.h"
 #include "component/component.h"
 #include "agent.h"
+#include "boardroute/boardroute.h"
 #include "studio/studio.h"
 #include "eda/project.h"
 #include "eda/mna.h"
@@ -412,6 +413,7 @@ Json Session::call(const std::string& name, const Json& args)
     } else publish(".gtl", files.at("copper"));
     publish(".gko", files.at("outline"));
     publish(".drl", files.at("drill"));
+    if (files.contains("drillUnplated")) publish("-NPTH.drl", files.at("drillUnplated"));
     if (files.contains("drillLayers")) {
       for (const auto& span : files.at("drillLayers")) {
         publish(".L" + std::to_string(span.at("fromLayer").get<int>()) + "-L" +
@@ -608,14 +610,22 @@ Json Session::call(const std::string& name, const Json& args)
       result.erase("project");
       return result;
     }
+    if (request.contains("componentPath")) {
+      if (request.contains("component"))
+        throw std::invalid_argument("Choose component or componentPath");
+      request["component"] =
+        parseProject(readSource(root / filename(request.at("componentPath"), ".json")));
+      request.erase("componentPath");
+    }
     if (request.contains("casePath")) {
       request["caseSource"] = readSource(root / filename(request.at("casePath"), ".scad"));
       request.erase("casePath");
     }
-    auto result = eda::execute(request);
+    auto result = request.at("action") == "place" ? eda::placeComponent(request) : eda::execute(request);
     if (!args.contains("output")) return result;
     const auto& action = request.at("action");
-    if (action == "preview" || action == "inspect" || action == "fit" || action == "verify")
+    if (action == "preview" || action == "place" || action == "inspect" || action == "fit" ||
+        action == "verify")
       throw std::invalid_argument("Read-only EDA action cannot publish");
     if (action == "create" || action == "apply" || action == "undo" || action == "redo") {
       result["output"] = save(".json", result.at("project").dump() + "\n");

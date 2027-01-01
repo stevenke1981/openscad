@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "pads/pads.h"
 #include <cstddef>
 #include "shove.h"
 
@@ -233,7 +234,8 @@ double traceLength(const Trace& trace)
 }
 
 std::optional<Trace> endpointPreservingDetour(const Trace& stationary, const Trace& movable,
-                                              const Trace& original, const Json& pads, double required,
+                                              const Trace& original, const Json& pads,
+                                              const std::vector<pads::Hole>& holes, double required,
                                               double boardWidth, double boardHeight, double clearance,
                                               double maxPush, std::size_t& work)
 {
@@ -295,16 +297,22 @@ std::optional<Trace> endpointPreservingDetour(const Trace& stationary, const Tra
       for (std::size_t i = 1; i < proposed.points.size() && safe; ++i)
         for (const auto& pad : pads) {
           if (pad.at("net") == movable.net) continue;
-          const auto center = readPoint(Json::array({pad.at("x"), pad.at("y")}));
-          const double radius =
-            finite(pad.at("diameter"), "pad.diameter") / 2 + movable.width / 2 + clearance;
-          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], center, center) +
+          const auto shape = pads::capsule(pad);
+          const double radius = shape.radius + movable.width / 2 + clearance;
+          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], shape.a, shape.b) +
                 epsilon <
               radius) {
             safe = false;
             break;
           }
         }
+      for (std::size_t i = 1; i < proposed.points.size() && safe; ++i)
+        for (const auto& hole : holes)
+          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], hole.center,
+                                         hole.center) +
+                epsilon <
+              hole.diameter / 2 + movable.width / 2 + clearance)
+            safe = false;
       if (!safe) continue;
       double deviation = 0;
       for (const auto& p : proposed.points)
@@ -370,6 +378,7 @@ Json shove(const Json& args)
   const auto& board = state.at("design").at("board");
   const auto expanded = scadagent::pcb(state.at("report").at("assembly")).at("expanded");
   const auto pads = expanded.value("pads", Json::array());
+  const auto holes = pads::unplated(expanded);
   const double boardWidth = finite(board.at("width"), "board.width");
   const double boardHeight = finite(board.at("height"), "board.height");
   const double clearance =
@@ -428,13 +437,13 @@ Json shove(const Json& args)
         auto& movable = traces.at(moving);
         const bool movableIsB = moving == second->first;
         const Trace& stationary = movableIsB ? a : b;
-        const auto estimate =
-          (24 + 4 * stationary.points.size()) * 3 * (stationary.points.size() + pads.size());
+        const auto estimate = (24 + 4 * stationary.points.size()) * 3 *
+                              (stationary.points.size() + pads.size() + holes.size());
         require(estimate <= workRemaining, "Shove search limit exceeded. Shorten the route");
         workRemaining -= estimate;
         const auto detour =
-          endpointPreservingDetour(stationary, movable, originals.at(moving), pads, required, boardWidth,
-                                   boardHeight, clearance, maxPush, workRemaining);
+          endpointPreservingDetour(stationary, movable, originals.at(moving), pads, holes, required,
+                                   boardWidth, boardHeight, clearance, maxPush, workRemaining);
         if (!detour)
           throw std::invalid_argument("no endpoint-preserving detour fits for trace: " + moving);
         movable = *detour;

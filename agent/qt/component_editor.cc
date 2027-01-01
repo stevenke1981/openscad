@@ -175,7 +175,7 @@ void focusable(QToolBar const *bar)
 }  // namespace
 
 ComponentEditor::ComponentEditor(const std::filesystem::path& root, QWidget *parent)
-  : QWidget(parent), folder_(QString::fromStdU16String(root.u16string()))
+  : QWidget(parent), root_(root), folder_(QString::fromStdU16String(root.u16string()))
 {
   setObjectName("componentEditor");
   const auto report = [this](const QString& text) { addError(text); };
@@ -348,6 +348,8 @@ void ComponentEditor::buildToolbar(QToolBar *bar)
                 [this] { askSave(Side::Footprint, false); }),
         command("saveFootprintAs", "Save footprint as...", {}, "Write another footprint file",
                 [this] { askSave(Side::Footprint, true); })});
+  bar->addAction(command("placeComponent", "Place...", {},
+                         "Put the component into the project and board", [this] { askPlace(); }));
   bar->addSeparator();
   undo_ =
     command("undoEdit", "Undo", QKeySequence::Undo, "Undo the last change", [this] { model_.undo(); });

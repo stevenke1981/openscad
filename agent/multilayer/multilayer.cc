@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 #include "agent.h"
+#include "pads/pads.h"
 
 namespace scadagent {
 namespace {
@@ -29,6 +30,7 @@ struct Shape {
   std::vector<std::pair<Point, Point>> segments;
   bool through;
   std::string barrel;
+  bool filled = false;
 };
 
 struct Hole {
@@ -123,11 +125,7 @@ std::string fmt(double value)
 
 double shapeDistance(const Shape& a, const Shape& b)
 {
-  double result = std::numeric_limits<double>::infinity();
-  for (const auto& x : a.segments)
-    for (const auto& y : b.segments)
-      result = std::min(result, segmentDistance(x.first, x.second, y.first, y.second));
-  return result - a.radius - b.radius;
+  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
 }
 
 bool inBounds(Point p, double radius, double width, double height)
@@ -137,24 +135,18 @@ bool inBounds(Point p, double radius, double width, double height)
 
 double distanceToPoint(const Shape& shape, Point p)
 {
-  double result = std::numeric_limits<double>::infinity();
-  for (const auto& segment : shape.segments)
-    result = std::min(result, segmentDistance(p, p, segment.first, segment.second));
-  return result - shape.radius;
+  return pads::coreDistance(shape.segments, shape.filled, {{p, p}}, false) - shape.radius;
 }
 
 struct Obstacle {
   std::vector<std::pair<Point, Point>> segments;
   double radius;
+  bool filled = false;
 };
 
 double obstacleDistance(const Obstacle& a, const Obstacle& b)
 {
-  double result = std::numeric_limits<double>::infinity();
-  for (const auto& x : a.segments)
-    for (const auto& y : b.segments)
-      result = std::min(result, segmentDistance(x.first, x.second, y.first, y.second));
-  return result - a.radius - b.radius;
+  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
 }
 
 std::array<double, 4> obstacleBounds(const Obstacle& obstacle)
@@ -249,13 +241,14 @@ Json multilayer(const Json& board)
     const auto net = stringField(value, "net");
     if (!pad_names.insert(name).second) throw std::invalid_argument("pad names must be unique");
     const Point center{number(value, "x", 0, true), number(value, "y", 0, true)};
-    const double diameter = number(value, "diameter", 0, true);
     const double drill = number(value, "drill", 0);
-    if (diameter <= 0 || drill < 0 || drill >= diameter)
+    const auto outline = pads::outline(value);
+    if (drill < 0 || drill >= outline.narrow())
       throw std::invalid_argument("pad diameter must be positive; drill must be smaller than pad");
     const int pad_layer = layer(value, layers);
-    if (!inBounds(center, diameter / 2, width, height))
+    if (!pads::inBounds(outline, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", name}});
+    const auto core = pads::core(outline);
     const int first = drill > 0 ? 1 : pad_layer;
     const int last = drill > 0 ? layers : pad_layer;
     if (shapes.size() + static_cast<std::size_t>(last - first + 1) > 8192)
@@ -264,10 +257,11 @@ Json multilayer(const Json& board)
       shapes.push_back({.net = net,
                         .label = name,
                         .layer = current,
-                        .radius = diameter / 2,
-                        .segments = {{center, center}},
+                        .radius = core.radius,
+                        .segments = core.edges,
                         .through = drill > 0,
-                        .barrel = drill > 0 ? "pad:" + name : ""});
+                        .barrel = drill > 0 ? "pad:" + name : "",
+                        .filled = core.filled});
     if (drill > 0)
       holes.push_back({.net = net,
                        .label = name,
@@ -356,6 +350,18 @@ Json multilayer(const Json& board)
                      .diameter = drill,
                      .fromLayer = from_layer,
                      .toLayer = to_layer});
+  }
+
+  // Unplated holes have no net, so the checks below keep copper of every net away from them.
+  for (const auto& hole : pads::unplated(board)) {
+    if (!inBounds(hole.center, hole.diameter / 2, width, height))
+      violations.push_back({{"type", "out_of_bounds"}, {"item", hole.name}});
+    holes.push_back({.net = "",
+                     .label = hole.name,
+                     .center = hole.center,
+                     .diameter = hole.diameter,
+                     .fromLayer = 1,
+                     .toLayer = layers});
   }
 
   std::set<int> plane_layers;
@@ -452,12 +458,18 @@ Json multilayer(const Json& board)
     for (const auto& shape : shapes) {
       if (shape.layer == plane.layer && shape.net != plane.net) {
         if (shape.label.starts_with("trace ")) unsupported_trace = true;
-        else obstacles.push_back({.segments = shape.segments, .radius = shape.radius + plane.clearance});
+        else
+          obstacles.push_back({.segments = shape.segments,
+                               .radius = shape.radius + plane.clearance,
+                               .filled = shape.filled});
       }
     }
     for (const auto& hole : holes) {
       if (hole.net == plane.net && plane.layer >= hole.fromLayer && plane.layer <= hole.toLayer)
         obstacles.push_back({.segments = {{hole.center, hole.center}}, .radius = hole.diameter / 2});
+      else if (hole.net.empty())
+        obstacles.push_back(
+          {.segments = {{hole.center, hole.center}}, .radius = hole.diameter / 2 + plane.clearance});
     }
     if (obstacles.size() > 2048)
       throw std::invalid_argument("plane obstacle count exceeds supported limit");
@@ -565,9 +577,7 @@ Json multilayer(const Json& board)
       const double drill =
         pad.contains("drill") && !pad.at("drill").is_null() ? number(pad, "drill", 0) : 0;
       if (drill <= 0 && layer(pad, layers) != current) continue;
-      scad << "      translate([" << fmt(number(pad, "x", 0, true)) << ","
-           << fmt(number(pad, "y", 0, true)) << "]) circle(d=" << fmt(number(pad, "diameter", 0, true))
-           << ");\n";
+      scad << "      " << pads::scad(pads::outline(pad)) << "\n";
     }
     for (const auto& trace : traces_json) {
       if (layer(trace, layers) != current) continue;
@@ -601,12 +611,16 @@ Json multilayer(const Json& board)
                << fmt(number(pad, "y", 0, true) - plane.clearance) << "]) circle(d=" << fmt(drill)
                << ");\n";
         } else if (pad_net != plane.net && (drill > 0 || layer(pad, layers) == plane.layer)) {
-          scad << "        translate([" << fmt(number(pad, "x", 0, true) - plane.clearance) << ","
-               << fmt(number(pad, "y", 0, true) - plane.clearance)
-               << "]) circle(d=" << fmt(number(pad, "diameter", 0, true) + 2 * plane.clearance)
-               << ");\n";
+          auto antipad = pads::outline(pad);
+          for (auto& coordinate : antipad.center) coordinate -= plane.clearance;
+          scad << "        " << pads::scad(antipad, plane.clearance) << "\n";
         }
       }
+      for (const auto& hole : holes)
+        if (hole.net.empty())
+          scad << "        translate([" << fmt(hole.center[0] - plane.clearance) << ","
+               << fmt(hole.center[1] - plane.clearance)
+               << "]) circle(d=" << fmt(hole.diameter + 2 * plane.clearance) << ");\n";
       for (const auto& via : vias_json) {
         const int via_from = layerValue(via, "fromLayer", layers, 1);
         const int via_to = layerValue(via, "toLayer", layers, layers);

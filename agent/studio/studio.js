@@ -13,7 +13,14 @@ const esc = (value) =>
   );
 const fmt = (n) => Number(n.toPrecision(6));
 const units = { R: "Ω", L: "H", C: "F", I: "A", V: "V" };
-const val = (item) => fmt(item.value) + " " + units[item.type];
+const isCustom = (item) => item.component && !units[item.type];
+const val = (item) =>
+  isCustom(item) ? item.value || item.component : fmt(item.value) + " " + units[item.type];
+// Copper of a pad. Boards without outlines have round pads.
+const padShape = (p, h, attr) => {
+  const o = p.outline || { width: p.diameter, height: p.diameter, corner: p.diameter / 2, rotation: 0 };
+  return `<rect x="${-o.width / 2}" y="${-o.height / 2}" width="${o.width}" height="${o.height}" rx="${o.corner}" transform="translate(${p.x} ${h - p.y}) rotate(${-o.rotation})" ${attr}/>`;
+};
 let state,
   layout,
   board,
@@ -255,9 +262,42 @@ async function edit(op) {
   tree();
   drawSheet();
 }
+// A component of the editor: its own drawing with a wire end at every pin.
+function customPart(p, i, active, terminal) {
+  const s = layout.symbols[p.component];
+  const line = (pts) =>
+    "M" + pts.map(([x, y]) => x.toFixed(2) + " " + y.toFixed(2)).join("L");
+  const label = (q) => {
+    const side = q.bodyX - q.x;
+    const text = q.name && q.name !== "~" ? q.name : q.number;
+    return side
+      ? `<text x="${q.bodyX + Math.sign(side) * 2}" y="${q.bodyY + 2}" style="font-size:5px" text-anchor="${side > 0 ? "start" : "end"}" stroke="none">${esc(text)}</text>`
+      : `<text x="${q.bodyX}" y="${q.bodyY + (q.bodyY > q.y ? 6 : -2)}" style="font-size:5px" text-anchor="middle" stroke="none">${esc(text)}</text>`;
+  };
+  return (
+    `<g transform="translate(${p.x} ${p.y})" data-pick="${i}" stroke="${active ? "#ffc376" : "#dbe7ee"}" stroke-width="1.25" fill="none" stroke-linejoin="round">
+      <rect x="${s.left}" y="${s.top}" width="${s.right - s.left}" height="${s.bottom - s.top}" fill="transparent" stroke="none"/>
+      ${s.strokes.map((pts) => `<path d="${line(pts)}"/>`).join("")}
+      ${s.pins
+        .map(
+          (q) =>
+            `<path d="${line([
+              [q.x, q.y],
+              [q.bodyX, q.bodyY],
+            ])}"/>` + label(q),
+        )
+        .join("")}
+      <text x="${s.left}" y="${s.top - 11}" class="label" stroke="none">${esc(p.name)}</text><text x="${s.left}" y="${s.top - 3}" stroke="none">${esc(val(p))}</text></g>` +
+    s.pins.map((q) => terminal("pin:" + p.id + "." + q.number, p.x + q.x, p.y + q.y)).join("")
+  );
+}
 function drawSheet() {
   const locations = new Map();
   const coords = [...layout.parts, ...layout.junctions];
+  for (const p of layout.parts.filter(isCustom)) {
+    const s = layout.symbols[p.component];
+    coords.push({ x: p.x + s.left, y: p.y + s.top }, { x: p.x + s.right, y: p.y + s.bottom });
+  }
   const x0 = Math.min(30, ...coords.map((p) => p.x - 40)),
     x1 = Math.max(345, ...coords.map((p) => p.x + 65));
   const y0 = Math.min(0, ...coords.map((p) => p.y - 35)),
@@ -269,6 +309,10 @@ function drawSheet() {
   };
   for (const [i, p] of layout.parts.entries()) {
     const active = p === selected;
+    if (isCustom(p)) {
+      foreground += customPart(p, i, active, terminal);
+      continue;
+    }
     foreground += `<g transform="translate(${p.x} ${p.y})" data-pick="${i}" stroke="${active ? "#ffc376" : "#dbe7ee"}" stroke-width="1.25" fill="none" stroke-linejoin="round">
       <rect x="-17" y="-19" width="34" height="38" rx="4" fill="${active ? "#253038" : "transparent"}" stroke-width=".5" stroke="${active ? "#ba905c" : "none"}" stroke-dasharray="2 2"/>
       <path d="M0 -23V-13M0 13V23"/>${symbol(p)}
@@ -308,13 +352,20 @@ function drawSheet() {
   on("addPart", () => {
     $("properties").innerHTML =
       head("New component") +
-      '<label>Type<select id="kind"><option>R</option><option>V</option><option>C</option><option>I</option><option>L</option></select></label>' +
+      '<label>Type<select id="kind"><option>R</option><option>V</option><option>C</option><option>I</option><option>L</option>' +
+      Object.keys(layout.symbols || {})
+        .map((id) => `<option value="U:${esc(id)}">${esc(id)}</option>`)
+        .join("") +
+      "</select></label>" +
       field("newRef", "Reference", "R" + (layout.parts.length + 1), "text") +
       field("newValue", "Value (SI)", 1000) +
       button("putPart", "Add to preview");
     $("kind").onchange = () => {
       const kind = $("kind").value;
-      $("newRef").value = kind + (layout.parts.length + 1);
+      const custom = kind.startsWith("U:");
+      $("newRef").value = (custom ? "U" : kind) + (layout.parts.length + 1);
+      $("newValue").disabled = custom;
+      if (custom) return;
       $("newValue").value = { R: 1000, V: 5, I: 0.001, C: 1e-6, L: 0.001 }[kind];
     };
     on("putPart", async () => {
@@ -329,8 +380,9 @@ function drawSheet() {
           id: name,
           sheet: selected?.sheet || layout.sheets[0].id,
           name,
-          type: $("kind").value,
-          value: read("newValue"),
+          ...($("kind").value.startsWith("U:")
+            ? { type: "U", component: $("kind").value.slice(2), excludeFromSim: true }
+            : { type: $("kind").value, value: read("newValue") }),
           x: 80 + 100 * (i % 3),
           y: 95 + 80 * Math.floor(i / 3),
         },
@@ -426,7 +478,9 @@ function drawSheet() {
     head("Inspector") +
     `<h2>${esc(p.name)} · ${esc(val(p))}</h2><p>${esc(p.sheet)} / ${esc(p.id)}</p>` +
     field("ref", "Reference", p.name, "text") +
-    field("value", "Value (" + units[p.type] + ")", p.value) +
+    (isCustom(p)
+      ? field("value", "Value", p.value || "", "text")
+      : field("value", "Value (" + units[p.type] + ")", p.value)) +
     field("posX", "Symbol X", p.x) +
     field("posY", "Symbol Y", p.y) +
     button("preview", "Preview edit");
@@ -434,11 +488,12 @@ function drawSheet() {
     const item = {
       ...p,
       name: $("ref").value,
-      value: read("value"),
+      value: isCustom(p) ? $("value").value : read("value"),
       x: read("posX"),
       y: read("posY"),
     };
     delete item.positionGenerated;
+    if (isCustom(p) && !item.value) delete item.value;
     return edit({ op: "put", collection: "parts", item });
   });
 }
@@ -469,8 +524,10 @@ function drawBoard() {
     body += `<text style="font-size:1.2px" text-anchor="middle" x="${p.x}" y="${h - p.y - 2.5}">${esc(p.name)}</text>`;
   }
   for (const [i, p] of board.pads.entries()) {
-    body += `<g data-pad="${i}"><title>${esc(p.name)} · ${esc(p.net)}</title><circle cx="${p.x}" cy="${h - p.y}" r="${p.diameter / 2}" fill="#ffc777"/><circle cx="${p.x}" cy="${h - p.y}" r="${(p.drill || 0.5) / 2}" fill="#101c20"/></g>`;
+    body += `<g data-pad="${i}"><title>${esc(p.name)} · ${esc(p.net)}</title>${padShape(p, h, 'fill="#ffc777"')}${p.outline && !p.drill ? "" : `<circle cx="${p.x}" cy="${h - p.y}" r="${(p.drill || 0.5) / 2}" fill="#101c20"/>`}</g>`;
   }
+  for (const d of board.drills || [])
+    body += `<circle cx="${d.x}" cy="${h - d.y}" r="${d.diameter / 2}" fill="#101c20" stroke="#54b79f" stroke-width=".1"/>`;
   for (const v of renderedBoard.vias || [])
     body += `<circle cx="${v.x}" cy="${h - v.y}" r="${v.diameter / 2}" fill="#78bed7"/>`;
   const svg = art(-3, -3, w + 6, h + 6, body);

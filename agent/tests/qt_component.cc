@@ -15,13 +15,22 @@
 #include "component/component.h"
 #include "qt/component_canvas.h"
 #include "qt/component_editor.h"
+#include "live/live.h"
 #include "qt/component_model.h"
+#include "qt/component_place.h"
+#include "qt/panel.h"
 
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDialog>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
+#include <QGraphicsItem>
+#include <QGraphicsView>
+#include <QGroupBox>
+#include <QPushButton>
 #include <QDir>
 #include <QFile>
 #include <QLabel>
@@ -43,6 +52,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace {
 using namespace scadagent::qt;
@@ -744,6 +754,74 @@ void smallWindow()
     if (!widget->styleSheet().isEmpty()) expect(false, "style sheets are not allowed");
 }
 
+// The demo project is the routed divider: vin, mid and 0.
+void placeInProject()
+{
+  QTemporaryDir const folder;
+  const std::filesystem::path root = folder.path().toStdU16String();
+  const auto read = [&] { return scadagent::live::execute(root, {{"action", "read"}}); };
+  const auto before = read();
+  auto part =
+    component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
+  const auto pins = part.at("symbol").at("pins").size();
+  expect(pins >= 2, "the header template has pins");
+  PlaceDialog dialog(root, part);
+  const auto net = [&](int row) {
+    return dialog.findChild<QComboBox *>("placeNet" + QString::number(row));
+  };
+  const auto *message = dialog.findChild<QLabel *>("placeMessage");
+  expect(net(0)->findText("vin") >= 0 && net(0)->findText("mid") >= 0, "existing nets are offered");
+
+  // Open pins keep the project unchanged.
+  expect(!dialog.place() && message->text().startsWith("Not placed"), "an unconnected pin is refused");
+  expect(message->text().contains("unconnected pin"), "the finding names the problem");
+  expect(read().at("revision") == before.at("revision"), "a refused part changes nothing");
+
+  for (int row = 0; std::cmp_less(row, pins); ++row) net(row)->setCurrentText("(no connect)");
+  net(0)->setCurrentText("mid");
+  dialog.findChild<QLineEdit *>("placeName")->setText("J9");
+  dialog.findChild<QDoubleSpinBox *>("placeHeight")->setValue(8.5);
+  dialog.findChild<QDoubleSpinBox *>("placeX")->setValue(20);
+  dialog.findChild<QDoubleSpinBox *>("placeY")->setValue(24);
+  expect(dialog.preview(), "preview passes: " + message->text().toStdString());
+  expect(read().at("revision") == before.at("revision"), "preview changes nothing");
+  QTest::mouseClick(dialog.findChild<QPushButton *>("placeApply"), Qt::LeftButton);
+  expect(dialog.result() == QDialog::Accepted, "Place closes the dialog");
+  const auto after = read();
+  expect(after.at("valid") == true && after.at("revision") == 1, "the part is one revision");
+  expect(after.at("design").at("library")[0].at("component") == part, "the project holds the component");
+  expect(after.at("design").at("library")[0].at("height") == 8.5, "the height is stored");
+  expect(after.at("design").at("board").at("traces").size() >
+           before.at("design").at("board").at("traces").size(),
+         "the new pad is routed");
+
+  // The project panel draws the part, edits its text value and undoes it as one step.
+  Panel panel(root);
+  const auto shows = [&](const char *text) {
+    const auto views = panel.findChildren<QGraphicsView *>();
+    return std::ranges::count_if(views, [&](const QGraphicsView *view) {
+      return view->scene() &&
+             std::ranges::any_of(view->scene()->items(), [&](const QGraphicsItem *item) {
+               const auto *label = dynamic_cast<const QGraphicsSimpleTextItem *>(item);
+               return label && label->text() == text;
+             });
+    });
+  };
+  expect(shows("J9") >= 2, "schematic and board show the part");
+  auto *selector = panel.findChild<QComboBox *>("componentSelector");
+  selector->setCurrentIndex(selector->findText("J9", Qt::MatchStartsWith));
+  auto *value = panel.findChild<QLineEdit *>("componentValue");
+  expect(value->text() == QString::fromStdString(part.at("value").get<std::string>()),
+         "the value comes from the component");
+  value->setText("Header A");
+  panel.findChild<QPushButton *>("previewButton")->click();
+  panel.findChild<QPushButton *>("applyButton")->click();
+  expect(read().at("design").at("parts").back().value("value", "") == "Header A",
+         "text values are editable");
+  for (int i = 0; i < 2; ++i) panel.findChild<QPushButton *>("undoButton")->click();
+  expect(read().at("design") == before.at("design"), "undo removes the part");
+}
+
 void run(const char *name, const std::function<void()>& test)
 {
   try {
@@ -770,6 +848,7 @@ int main(int argc, char **argv)
   run("invisible", invisibleParts);
   run("destroy", destroyWhileTyping);
   run("small", smallWindow);
+  run("place", placeInProject);
   if (failures) std::cerr << failures << " expectation(s) failed\n";
   return failures ? 1 : 0;
 }

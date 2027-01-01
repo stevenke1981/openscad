@@ -42,6 +42,7 @@ public:
   bool openFootprint(const QString& path);
   bool saveSymbol(const QString& path);
   bool saveFootprint(const QString& path);
+  void askPlace();  // opens the dialog that puts the component into the live project
 
   // Modal questions. Tests replace them.
   std::function<bool(const QString& question, const QString& action)> confirm;
@@ -96,6 +97,7 @@ private:
   void askSave(Side side, bool choosePath);
 
   ComponentModel model_;
+  std::filesystem::path root_;
   QString folder_;
   std::array<Page, 2> pages_;
   std::array<Source, 2> sources_;

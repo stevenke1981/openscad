@@ -1,5 +1,6 @@
 #include "rules.h"
 #include "agent.h"
+#include "pads/pads.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -52,9 +53,13 @@ Json designRules(const Json& board)
       } else if (std::string_view(group) == "planes") {
         check("minEdge", id, item.value("clearance", board.value("clearance", 0.2)));
       } else {
-        const double x = item.at("x"), y = item.at("y"), diameter = item.at("diameter");
+        const double x = item.at("x"), y = item.at("y");
+        // Measure the real outline of pads, vias are always round.
+        const auto shape = pads::outline(item);
+        const double diameter = shape.narrow();
+        const auto reach = shape.extent();
         if (std::string_view(group) == "vias") check("minVia", id, diameter);
-        check("minEdge", id, edge(x, y) - diameter / 2);
+        check("minEdge", id, std::min({x - reach[0], w - x - reach[0], y - reach[1], h - y - reach[1]}));
         const double drill = item.value("drill", 0.0);
         if (drill == 0) continue;
         check("minDrill", id, drill);
@@ -65,6 +70,15 @@ Json designRules(const Json& board)
         holes.push_back({.x = x, .y = y, .r = drill / 2, .id = id});
       }
     }
+  }
+  for (const auto& hole : pads::unplated(board)) {
+    const double x = hole.center[0], y = hole.center[1], r = hole.diameter / 2;
+    check("minDrill", hole.name, hole.diameter);
+    check("minEdge", hole.name, edge(x, y) - r);
+    for (const auto& other : holes)
+      check("minHoleGap", other.id + " / " + hole.name,
+            std::hypot(x - other.x, y - other.y) - other.r - r);
+    holes.push_back({.x = x, .y = y, .r = r, .id = hole.name});
   }
   return {
     {"valid", violations.empty()}, {"rules", std::move(limits)}, {"violations", std::move(violations)}};

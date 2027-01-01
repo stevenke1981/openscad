@@ -10,6 +10,7 @@
 
 #include "component/component.h"
 #include "component_canvas.h"
+#include "component_place.h"
 #include "qt/component_model.h"
 
 #include <QDialog>
@@ -186,6 +187,18 @@ bool ComponentEditor::attempt(const QString& what, const std::function<bool()>& 
   errors_.clear();
   refreshIssues();
   return true;
+}
+
+void ComponentEditor::askPlace()
+{
+  attempt("Place failed", [&] {
+    const auto component = model_.doc();
+    requireValid(component::check(component).at("violations"));
+    PlaceDialog dialog(root_, component, this);
+    if (dialog.exec() != QDialog::Accepted) return false;
+    say("Placed in the project. Undo is in the project panel.");
+    return true;
+  });
 }
 
 bool ComponentEditor::newComponent(const std::string& kind)

@@ -11,6 +11,7 @@
 #include <utility>
 #include <vector>
 #include "agent.h"
+#include "electrical/library.h"
 
 namespace scadagent::eda {
 namespace {
@@ -136,6 +137,9 @@ struct PinPart {
   std::string type;
   double value;
   Json optional = Json::object();
+  std::vector<electrical::Pin> pins;  // type U only
+  std::set<std::string> noConnect;
+  Json custom;
 };
 
 struct Node {
@@ -217,6 +221,7 @@ Json connectivity(const Json& design)
     return index;
   };
 
+  electrical::checkLibrary(design);
   std::vector<PinPart> parts;
   std::set<std::string> part_names;
   std::map<std::string, std::string> pin_sheet;
@@ -226,7 +231,8 @@ Json connectivity(const Json& design)
     for (const auto& [key, unused] : item.items()) {
       (void)unused;
       if (key != "id" && key != "sheet" && key != "name" && key != "type" && key != "value" &&
-          key != "ac" && key != "phase" && key != "waveform" && key != "x" && key != "y")
+          key != "ac" && key != "phase" && key != "waveform" && key != "x" && key != "y" &&
+          key != "component" && key != "noConnect" && key != "excludeFromSim")
         throw std::invalid_argument("unsupported part field: " + key);
     }
     PinPart part;
@@ -241,8 +247,32 @@ Json connectivity(const Json& design)
     if (!part_names.insert(canonical_name).second)
       throw std::invalid_argument("duplicate part name: " + part.name);
     part.type = upperAscii(requiredString(item, "type"));
+    if (part.type == "U") {
+      for (const char *field : {"ac", "phase", "waveform"})
+        if (item.contains(field))
+          throw std::invalid_argument(part.name + " source fields are only valid on V and I parts");
+      const auto library = item.at("component").get<std::string>();
+      const auto& component = electrical::libraryEntry(design, library).at("component");
+      part.value = 0;
+      part.pins = electrical::componentPins(component);
+      if (item.contains("noConnect")) part.noConnect = item.at("noConnect").get<std::set<std::string>>();
+      for (const auto& pin : part.pins)
+        if (pin.type == "no_connect") part.noConnect.insert(pin.number);
+      part.custom = {
+        {"id", part.id},
+        {"name", part.name},
+        {"component", library},
+        {"value", item.value("value", component.at("value").get<std::string>())},
+        {"excludeFromSim",
+         item.value("excludeFromSim", component.at("symbol").at("excludeFromSim").get<bool>())}};
+      for (const auto& pin : part.pins)
+        addNode(
+          {.ref = "pin:" + part.id + "." + pin.number, .sheet = part.sheet, .kind = "pin", .label = ""});
+      parts.push_back(std::move(part));
+      continue;
+    }
     if (part.type != "R" && part.type != "L" && part.type != "C" && part.type != "V" && part.type != "I")
-      throw std::invalid_argument(part.name + ".type must be R, L, C, V, or I");
+      throw std::invalid_argument(part.name + ".type must be R, L, C, V, I, or U");
     part.value = finiteNumber(item, "value");
     if ((part.type == "R" || part.type == "L" || part.type == "C") && part.value <= 0)
       throw std::invalid_argument(part.name + " value must be greater than zero");
@@ -415,6 +445,9 @@ Json connectivity(const Json& design)
   for (const auto& labels : group_labels)
     if (labels.size() == 1) reserved_labels.insert(upperAscii(*labels.begin()));
   std::set<std::string> used_net_names;
+  std::set<std::string> open_pins;
+  for (const auto& part : parts)
+    for (const auto& number : part.noConnect) open_pins.insert("pin:" + part.id + "." + number);
   std::map<std::string, std::string> endpoint_net;
   Json nets = Json::array();
   for (std::size_t i = 0; i < ordered_groups.size(); ++i) {
@@ -441,7 +474,9 @@ Json connectivity(const Json& design)
       members.push_back(
         {{"ref", nodes[index].ref}, {"kind", nodes[index].kind}, {"sheet", nodes[index].sheet}});
     }
-    if (ordered_groups[i].size() == 1 && nodes[ordered_groups[i][0]].kind == "pin")
+    if (ordered_groups[i].size() == 1 && open_pins.contains(nodes[ordered_groups[i][0]].ref)) {
+      // A pin with a no-connect flag stays open on purpose.
+    } else if (ordered_groups[i].size() == 1 && nodes[ordered_groups[i][0]].kind == "pin")
       violations.push_back({{"type", "unconnected_pin"}, {"pin", nodes[ordered_groups[i][0]].ref}});
     else if (ordered_groups[i].size() == 1 && nodes[ordered_groups[i][0]].kind == "junction")
       violations.push_back(
@@ -450,7 +485,37 @@ Json connectivity(const Json& design)
   }
 
   Json components = Json::array();
+  Json custom = Json::array();
+  std::map<std::string, std::pair<std::string, std::string>> drivers;  // net, then part and endpoint
+  std::map<std::string, std::size_t> net_size;
+  for (const auto& net : nets) net_size[net.at("name").get<std::string>()] = net.at("nodes").size();
   for (const auto& part : parts) {
+    if (part.type == "U") {
+      Json pins = Json::array();
+      for (const auto& pin : part.pins) {
+        const std::string ref = "pin:" + part.id + "." + pin.number;
+        const auto& net = endpoint_net.at(ref);
+        const bool open = part.noConnect.contains(pin.number);
+        if (open && net_size.at(net) > 1)
+          violations.push_back({{"type", "no_connect_wired"}, {"pin", ref}, {"net", net}});
+        if (pin.type == "output" || pin.type == "power_out") {
+          const auto [other, first] = drivers.emplace(net, std::pair{part.id, ref});
+          if (!first && other->second.first != part.id)
+            violations.push_back({{"type", "output_conflict"},
+                                  {"net", net},
+                                  {"pins", Json::array({other->second.second, ref})}});
+        }
+        pins.push_back({{"number", pin.number},
+                        {"name", pin.name},
+                        {"type", pin.type},
+                        {"net", net},
+                        {"noConnect", open}});
+      }
+      auto item = part.custom;
+      item["pins"] = std::move(pins);
+      custom.push_back(std::move(item));
+      continue;
+    }
     const auto& pins = part_pins.at(part.id);
     const std::string& a = endpoint_net.at(pins[0]);
     const std::string& b = endpoint_net.at(pins[1]);
@@ -460,16 +525,18 @@ Json connectivity(const Json& design)
     components.push_back(std::move(component));
   }
 
-  return {{"valid", violations.empty()},
-          {"violations", violations},
-          {"components", components},
-          {"nets", nets},
-          {"summary",
-           {{"sheets", sheets_json.size()},
-            {"parts", parts.size()},
-            {"junctions", junctions_json.size()},
-            {"wires", wires.size()},
-            {"nets", nets.size()}}}};
+  Json report{{"valid", violations.empty()},
+              {"violations", violations},
+              {"components", components},
+              {"nets", nets},
+              {"summary",
+               {{"sheets", sheets_json.size()},
+                {"parts", parts.size()},
+                {"junctions", junctions_json.size()},
+                {"wires", wires.size()},
+                {"nets", nets.size()}}}};
+  if (!custom.empty()) report["custom"] = std::move(custom);
+  return report;
 }
 
 }  // namespace scadagent::eda

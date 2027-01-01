@@ -75,10 +75,34 @@ std::vector<Placement> parsePlacements(const Json& board)
         !item.contains("y"))
       throw std::invalid_argument("each placement needs string name/footprint and numeric x/y");
     const std::string id = item.at("footprint").get<std::string>();
+    const int angle = rotation(item);
+    if (item.contains("land")) {
+      const auto& shape = item.at("land");
+      const auto name = item.at("name").get<std::string>();
+      if (!shape.contains("height"))
+        throw std::invalid_argument("Set height in mm on the library component of " + name +
+                                    " before checking a case");
+      const auto& area = shape.at("body");
+      double dx = numeric(area.at("x"), "body x"), dy = numeric(area.at("y"), "body y");
+      double width = numeric(area.at("width"), "body width"),
+             depth = numeric(area.at("height"), "body height");
+      for (int turn = 0; turn < angle; turn += 90) {
+        std::swap(width, depth);
+        dx = -std::exchange(dy, dx);
+      }
+      result.push_back({.name = name,
+                        .footprint = id,
+                        .x = numeric(item.at("x"), "placement x") + dx,
+                        .y = numeric(item.at("y"), "placement y") + dy,
+                        .width = width,
+                        .depth = depth,
+                        .body_z = numeric(shape.at("height"), "component height"),
+                        .rotation = angle});
+      continue;
+    }
     const auto found = std::ranges::find_if(all, [&](const Json& fp) { return fp.at("id") == id; });
     if (found == all.end()) throw std::invalid_argument("unknown footprint: " + id);
     const Json& body = found->at("body");
-    const int angle = rotation(item);
     double width = numeric(body.at("width"), "footprint body width");
     double depth = numeric(body.at("height"), "footprint body height");
     if (angle == 90 || angle == 270) std::swap(width, depth);

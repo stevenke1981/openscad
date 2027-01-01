@@ -295,6 +295,9 @@ Json mechanical(const Json& args)
       throw std::invalid_argument("placement needs name and footprint");
     const auto name = place.at("name").get<std::string>();
     const auto footprintId = place.at("footprint").get<std::string>();
+    if (place.contains("land"))
+      throw std::invalid_argument("mechanical has no solid for the custom footprint of " + name +
+                                  ". Use eda case or fit for this board");
     const auto fp =
       std::ranges::find_if(all, [&](const Json& item) { return item.at("id") == footprintId; });
     if (fp == all.end()) throw std::invalid_argument("unknown footprint: " + footprintId);

@@ -8,6 +8,7 @@
 #include <filesystem>
 
 class QComboBox;
+class QDoubleValidator;
 class QColor;
 class QGraphicsScene;
 class QGraphicsView;
@@ -31,6 +32,7 @@ private:
   void buildUi();
   void acceptState(Json state, bool discardPending = true, bool preserveDraft = false);
   void refreshSelection();
+  std::string customValue(const Json& part) const;
   void editPreview();
   void applyPreview();
   void runHistoryAction(const std::string& action);
@@ -54,6 +56,7 @@ private:
   QComboBox *componentSelector_ = nullptr;
   QLineEdit *nameEdit_ = nullptr;
   QLineEdit *valueEdit_ = nullptr;
+  QDoubleValidator *valueValidator_ = nullptr;
   QPushButton *previewButton_ = nullptr;
   QPushButton *applyButton_ = nullptr;
   QPushButton *undoButton_ = nullptr;

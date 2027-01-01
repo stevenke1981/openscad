@@ -2,6 +2,20 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 自製元件放入電路專案與 PCB
+
+基準為 `3698fd3`，在分支 `eda/custom-components` 實作。用法與限制見 [元件說明](agent/COMPONENT.md)，範例為 [place-component.json](agent/examples/place-component.json)。
+
+| 參考能力 | 實作與測試證據 | 尚未驗收與優先順序 |
+|---|---|---|
+| 專案元件庫、接線與 ERC | PASS。[library](agent/electrical/library.h) 將元件文件存入專案，零件以 `component` 引用。[測試](agent/tests/custom.cc) 涵蓋多腳接線、不接腳、輸出互接、還原，以及拒絕刪除使用中的元件。 | P1。無電氣模型的零件須設 `excludeFromSim` 才能分析其餘電路，尚不能附加 SPICE 子電路。P2。ERC 只檢查未接、不接腳與輸出衝突，沒有 KiCad 的完整腳位矩陣。 |
+| 任意角度的焊墊 | PASS。[pads](agent/pads/pads.h) 支援圓形、長圓、矩形與圓角矩形，用於 DRC、Gerber、鑽孔、電源層淨空、佈線器與讀回。非鍍通孔另存 `-NPTH.drl`。改動尺寸、形狀、角度或孔徑都會讓讀回失敗。gerbonara 讀取五種焊墊，外框與理論值相同。 | P1。custom、梯形、倒角焊墊與槽孔會拒絕。鋼網、阻焊細節與絲印不輸出。板廠 CAM NOT_RUN。 |
+| KiCad 官方封裝上板 | PASS。KiCad 10.0.9 的 15,472 個封裝中，14,397 個可轉換並產生板面，1,075 個拒絕並說明原因。[檔案測試](agent/tests/component-files.cjs) 將官方 NE555D 與 SOIC-8 放入分壓板，自動佈線後輸出製造檔。 | P1。板面掃描未逐一佈線或輸出 Gerber。P2。僅能放在頂面，旋轉以 90° 為單位，超出板邊的元件會拒絕。 |
+| 操作入口 | PASS。`eda` 與 `live` 的 `place` 一次處理元件、零件、接線、位置與走線，套用後為一個版本。Qt 的 [Place 對話框](agent/qt/component_place.h) 由 [事件測試](agent/tests/qt_component.cc) 驗證。瀏覽器版 Studio 可顯示、改值與新增專案內的元件。 | P1。實體螢幕 NOT_RUN。P2。瀏覽器版不能匯入新元件。 |
+| 外殼與 3D | PASS。以封裝的 courtyard 與輸入高度產生方塊，用於預覽與外殼檢查。 | P1。無實際 3D 外形，`mechanical` 拒絕含自製元件的板子。`copper`、`stackup`、`finish`、`zones`、`dfm`、`boardem` 僅接受圓形焊墊。 |
+
+Windows 11、GCC 16.2、Release。含 Qt 與 OCCT23 為 126/126，無 Qt、無 OCCT23 為 116/116，單獨建置 electrical 為 4/4。兩套完整測試同時執行時，`agent-qt-workbench` 曾因負載逾時，單獨重跑整套後通過。P4 Rev B 命令的執行時間與基準 `ff30c4f` 相同，約 1.06 秒。暫時移除繞孔、封裝 Y 軸轉換、ERC 與缺模型檢查後，新測試都會失敗。新增與修改的 C++ 行以 clang-tidy 檢查為零警告。Linux、macOS、MSVC 與完整 OpenSCAD 主程式重建均為 NOT_RUN。
+
 ## 純電氣 target 與 KiCad 元件編輯器
 
 基準為 `ff30c4f`，在獨立分支 `eda/electrical-kicad` 實作。[OpenSCAD::Electrical](agent/electrical/electrical.h) 沿用 `OpenSCAD::EDA` 的 JSON 要求與 `openscad.eda/1` 專案格式，可用 `cmake -S agent/electrical` 單獨建置，不需 PCB、幾何、Qt 或外部程序。
@@ -24,7 +38,7 @@ P1 分壓案例為 5 V 與兩顆 1 kΩ。同一份 [eda-create.json](agent/examp
 | KiCad 符號與封裝檔 | PASS。[讀寫](agent/component/component.h) `.kicad_sym` 與 `.kicad_mod`，未支援的內容以原文保留。KiCad 10.0.9 附帶的 10,597 個符號與 15,472 個封裝讀入、寫出再讀入，資料相同。67 個封裝的空白 tags 欄位會省略。10 個符號可讀取，但因重複或空白腳號而無法匯出。 | P1。使用 `extends` 的 12,340 個衍生符號拒絕匯入，需改開母符號。P2。KiCad 5 以前的格式不支援。 |
 | KiCad 實際開檔 | PASS。[測試](agent/tests/component-files.cjs) 用 kicad-cli 10.0.9 讀取並重存兩種範本、官方庫的 11 個符號與 6 個封裝，以及手寫的 KiCad 6／7 格式舊檔，再比對內容。兩種範本另輸出非空 SVG。 | P1。KiCad 8 與 9 開檔 NOT_RUN，僅查閱公開原始碼的部分語法。KiCad 圖形介面開檔 NOT_RUN。 |
 | 元件編輯畫面 | PASS。Qt 的 Component 分頁可編輯符號與封裝。[事件測試](agent/tests/qt_component.cc) 以滑鼠與鍵盤放置、移動、旋轉、復原，並驗證屬性表、多單元、存檔衝突、關閉前詢問及 640 × 420 視窗。以離屏視窗檢視亮色與暗色畫面。 | P1。實體螢幕、原生檔案對話框與高 DPI NOT_RUN。P2。圖形沒有拖曳控制點，自訂焊盤僅顯示錨點，Bézier 保留但不顯示，也不能新增自訂欄位。 |
-| CLI、MCP 與專案整合 | PASS。`component` 提供 template、check、export、import，CLI 與 MCP 輸出檔逐位元組相同。已有檔案不覆寫。 | P1。自製元件放入電路專案或 PCB 尚未實作。P2。3D 模型編輯與供應商同步尚未實作。 |
+| CLI、MCP 與專案整合 | PASS。`component` 提供 template、check、export、import，CLI 與 MCP 輸出檔逐位元組相同。已有檔案不覆寫。 | P2。3D 模型編輯與供應商同步尚未實作。 |
 
 Windows 11、GCC 16.2、Release。含 Qt 與 OCCT23 為 125/125，無 Qt、無 OCCT23 為 115/115，基準 `ff30c4f` 為 118/118。基準首輪有 8 項因執行環境的 PATH 與 Python 設定失敗，修正設定後單獨重跑通過。新增的 C++ 檔以 clang-tidy 23.1.7 檢查為零警告。Linux、macOS、MSVC、`EXPERIMENTAL=OFF` 與完整 OpenSCAD 主程式重建均為 NOT_RUN。
 

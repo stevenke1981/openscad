@@ -1,6 +1,7 @@
 #include "schematic.h"
 #include "agent.h"
 #include "models/models.h"
+#include "schematic/custom.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -170,7 +171,9 @@ int coordinate(const Json& entry, const char *field, int max)
 Json schematic(const Json& args)
 {
   const auto& parts = args.at("components");
-  if (!parts.is_array() || parts.empty() || parts.size() > 128)
+  const Json custom = args.value("custom", Json::array());
+  const auto total = parts.size() + custom.size();
+  if (!parts.is_array() || total == 0 || total > 128)
     throw std::invalid_argument("Provide 1 to 128 schematic components");
   std::vector<Symbol> items;
   std::map<std::string, std::size_t> refs;
@@ -185,7 +188,17 @@ Json schematic(const Json& args)
          {"terminal", item.pins[i].label},
          {"pad", part.contains("pinMap") ? part.at("pinMap")[i].get<std::size_t>() : i + 1}});
   }
+  for (const auto& part : custom) {
+    const auto name = part.at("name").get<std::string>();
+    if (!refs.emplace(name, refs.size()).second)
+      throw std::invalid_argument("Duplicate schematic reference");
+    for (const auto& pin : part.at("pins"))
+      if (pin.at("noConnect") != true)
+        nets[pin.at("net").get<std::string>()].push_back(
+          {{"ref", name}, {"terminal", pin.at("name")}, {"pad", pin.at("number")}});
+  }
   const bool ladder =
+    custom.empty() &&
     std::ranges::all_of(
       items, [](const Symbol& item) { return item.name.size() <= 14 && item.value.size() <= 20; }) &&
     !args.contains("symbols") && items.size() == 3 && items[0].nets.size() == 2 &&
@@ -213,7 +226,7 @@ Json schematic(const Json& args)
     int columns = 1, rows = 1;
     for (const auto& entry : positions) {
       const auto ref = entry.at("name").get<std::string>();
-      if (!refs.contains(ref) || !placed.insert(ref).second)
+      if (!refs.contains(ref) || refs.at(ref) >= items.size() || !placed.insert(ref).second)
         throw std::invalid_argument("Unknown or duplicate symbol " + ref);
       const int x = coordinate(entry, "x", 15), y = coordinate(entry, "y", 63);
       if (!grid.emplace(x, y).second) throw std::invalid_argument("Schematic symbols overlap");
@@ -228,7 +241,15 @@ Json schematic(const Json& args)
     width = std::max(720, 44 + 500 * columns);
     if (columns == 1)
       for (auto& item : items) item.x = width / 2;
-    height = 176 + 252 * rows;
+    height = items.empty() ? 150 : 176 + 252 * rows;
+  }
+  // Symbols of the component editor have any size and pin count. Stack them below the grid.
+  std::string extra;
+  for (const auto& part : custom) {
+    const auto drawing = custom_symbol::draw(part, height - 50);
+    extra += drawing.svg;
+    width = std::max(width, drawing.width);
+    height += drawing.height + 20;
   }
   const auto title = args.value("title", std::string("Circuit schematic"));
   if (title.size() > 48) throw std::invalid_argument("Schematic title exceeds 48 UTF-8 bytes");
@@ -260,16 +281,26 @@ text{font-family:Arial,sans-serif;fill:#172c45;font-size:18px}
     text(svg, 485, 442, "0", "net");
   }
   for (const auto& item : items) draw(svg, item, ladder);
+  svg << extra;
   text(svg, 34, height - 23,
        ladder ? "0   /   Ground" : "Matching net labels are connected.   0 = ground", "caption",
        "start");
   text(svg, width - 34, height - 23,
-       std::to_string(items.size()) + " devices   /   " + std::to_string(nets.size()) + " nets",
-       "caption", "end");
+       std::to_string(total) + " devices   /   " + std::to_string(nets.size()) + " nets", "caption",
+       "end");
   svg << "</svg>\n";
-  return {{"svg", svg.str()},
-          {"components", parts},
-          {"nets", nets},
-          {"layout", ladder ? "wired" : "named_ports"}};
+  Json result{{"svg", svg.str()},
+              {"components", parts},
+              {"nets", nets},
+              {"layout", ladder ? "wired" : "named_ports"}};
+  if (!custom.empty()) {
+    Json list = Json::array();
+    for (auto part : custom) {
+      part.erase("symbol");
+      list.push_back(std::move(part));
+    }
+    result["custom"] = std::move(list);
+  }
+  return result;
 }
 }  // namespace scadagent

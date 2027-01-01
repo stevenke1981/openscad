@@ -6,6 +6,7 @@
 #include "../sparsefem/sparsefem.h"
 #include "../fem/fem.h"
 #include "../agent.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <array>
@@ -145,6 +146,7 @@ Json boardem(const Json& args)
     need(checked.at("valid").get<bool>(), "boardem requires a valid PCB board");
     board = checked.value("expanded", args.at("board"));
   }
+  pads::requireRound(board, "boardem");
   need(!args.at("simulation").contains("materials"),
        "simulation must omit materials; boardem derives them from PCB geometry");
   const Json empty = Json::array();

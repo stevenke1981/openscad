@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "pads/pads.h"
 #include "finish.h"
 
 #include "../precision/detail.h"
@@ -285,6 +286,7 @@ Json finish(const Json& args)
   for (std::size_t i = 0; i < finalLayers.size(); ++i)
     layerResultIndex[finalLayers.at(i).at("name").get<std::string>()] = i;
   const auto placed = place(assembly).at("board");
+  pads::requireRound(placed, "finish");
   for (TopExp_Explorer it(source, TopAbs_SOLID); it.More(); it.Next()) {
     const TopoDS_Shape& solid = it.Current();
     Bnd_Box bounds;

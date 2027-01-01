@@ -1,10 +1,14 @@
 #include "layout.h"
 
 #include "agent.h"
+#include "eda/land.h"
+#include "electrical/library.h"
 #include "footprints/footprints.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <format>
 #include <iomanip>
 #include <limits>
 #include <locale>
@@ -195,7 +199,31 @@ Json netClassViolations(const Json& design, const Json& board)
 
 }  // namespace
 
-Json layout(const Json& design, const Json& components)
+namespace {
+// Net of every pad of a custom land, in pad order.
+std::vector<std::string> landNets(const std::string& name,
+                                  const std::map<std::string, std::string>& pins, const Json& land,
+                                  Json& violations)
+{
+  std::vector<std::string> nets;
+  std::set<std::string> covered;
+  for (const auto& pad : land.at("pads")) {
+    const auto number = pad.at("number").get<std::string>();
+    const auto pin = pins.find(number);
+    covered.insert(number);
+    // Pads without a pin are mechanical. Give each its own net, so nothing may touch it.
+    nets.push_back(pin == pins.end() ? "NC_" + name + "_" + std::to_string(nets.size() + 1)
+                                     : pin->second);
+  }
+  for (const auto& [number, net] : pins)
+    if (!net.empty() && !covered.contains(number))
+      violations.push_back(
+        {{"type", "pin_without_pad"}, {"pin", std::format("{}.{}", name, number)}, {"net", net}});
+  return nets;
+}
+}  // namespace
+
+Json layout(const Json& design, const Json& components, const Json& custom)
 {
   if (!design.is_object()) throw std::invalid_argument("design must be an object");
   if (!design.contains("board") || !design.at("board").is_object())
@@ -211,16 +239,20 @@ Json layout(const Json& design, const Json& components)
       throw std::invalid_argument("duplicate component reference: " + name);
   }
 
+  std::map<std::string, const Json *> customByName;
+  for (const auto& item : custom) customByName.emplace(requiredText(item, "name", "component"), &item);
+
   std::map<std::string, const Json *> partById;
   std::map<std::string, const Json *> partByName;
   for (const auto& part : design.at("parts")) {
     const auto id = requiredText(part, "id", "part");
     const auto name = requiredText(part, "name", "part");
     (void)requiredText(part, "sheet", "part");
-    const auto type = canonicalType(part);
     if (!partById.emplace(id, &part).second) throw std::invalid_argument("duplicate part id: " + id);
     if (!partByName.emplace(name, &part).second)
       throw std::invalid_argument("duplicate part name: " + name);
+    if (customByName.contains(name)) continue;
+    const auto type = canonicalType(part);
     const auto found = componentByName.find(name);
     if (found == componentByName.end())
       throw std::invalid_argument("part '" + name + "' has no derived electrical component");
@@ -243,6 +275,7 @@ Json layout(const Json& design, const Json& components)
   std::set<std::string> placementIds;
   std::set<std::string> placedParts;
   Json placements = Json::array();
+  Json landViolations = Json::array();
   for (const auto& placement : assembly.at("placements")) {
     if (!placement.is_object()) throw std::invalid_argument("board placements must be objects");
     for (const auto& [key, value] : placement.items()) {
@@ -261,10 +294,6 @@ Json layout(const Json& design, const Json& components)
       throw std::invalid_argument("placement references unknown part id: " + partId);
     const Json& part = *partFound->second;
     const auto name = requiredText(part, "name", "part");
-    const auto componentFound = componentByName.find(name);
-    if (componentFound == componentByName.end())
-      throw std::invalid_argument("placement part has no component: " + name);
-    const auto footprint = requiredText(placement, "footprint", "placement '" + id + "'");
     (void)requiredNumber(placement, "x", "placement '" + id + "'");
     (void)requiredNumber(placement, "y", "placement '" + id + "'");
     if (placement.contains("rotation")) {
@@ -274,17 +303,52 @@ Json layout(const Json& design, const Json& components)
       if (angle != 0 && angle != 90 && angle != 180 && angle != 270)
         throw std::invalid_argument("placement '" + id + "' rotation must be 0, 90, 180, or 270");
     }
+    Json converted{{"name", name},
+                   {"x", placement.at("x")},
+                   {"y", placement.at("y")},
+                   {"rotation", placement.value("rotation", Json(0))}};
+    if (part.contains("component")) {
+      const auto library = part.at("component").get<std::string>();
+      const auto shape = land(electrical::libraryEntry(design, library));
+      const auto& footprint = shape.at("name");
+      if (placement.contains("footprint") && placement.at("footprint") != footprint)
+        throw std::invalid_argument(
+          std::format("placement '{}' takes the footprint {} from library component {}", id,
+                      footprint.get<std::string>(), library));
+      std::map<std::string, std::string> pins;
+      if (const auto own = customByName.find(name); own != customByName.end()) {
+        for (const auto& pin : own->second->at("pins"))
+          pins[pin.at("number").get<std::string>()] = pin.at("net").get<std::string>();
+        converted["value"] = own->second->at("value");
+        // An open pin may miss in the footprint.
+        for (const auto& pin : own->second->at("pins"))
+          if (pin.at("noConnect") == true &&
+              std::ranges::none_of(
+                shape.at("pads"), [&](const Json& pad) { return pad.at("number") == pin.at("number"); }))
+            pins.erase(pin.at("number").get<std::string>());
+      } else {
+        const auto& component = *componentByName.at(name);
+        const auto nets = terminalNets(component);
+        pins = {{"1", nets.at(0)}, {"2", nets.at(1)}};
+        converted["value"] = partValue(part, component);
+      }
+      converted["footprint"] = footprint;
+      converted["nets"] = landNets(name, pins, shape, landViolations);
+      converted["land"] = shape;
+      placements.push_back(std::move(converted));
+      continue;
+    }
+    const auto componentFound = componentByName.find(name);
+    if (componentFound == componentByName.end())
+      throw std::invalid_argument("placement part has no component: " + name);
+    const auto footprint = requiredText(placement, "footprint", "placement '" + id + "'");
     const Json catalog = footprints(Json{{"id", footprint}}).at("footprints");
     if (catalog.size() != 1)
       throw std::invalid_argument("footprint lookup did not return one definition");
     const auto padCount = catalog.at(0).at("pins").size();
     const auto nets = physicalNets(*componentFound->second, padCount);
-    Json converted{{"name", name},
-                   {"footprint", footprint},
-                   {"x", placement.at("x")},
-                   {"y", placement.at("y")},
-                   {"rotation", placement.value("rotation", Json(0))},
-                   {"nets", nets}};
+    converted["footprint"] = footprint;
+    converted["nets"] = nets;
     converted["value"] = partValue(part, *componentFound->second);
     placements.push_back(std::move(converted));
   }
@@ -292,6 +356,7 @@ Json layout(const Json& design, const Json& components)
 
   const Json placed = place(assembly);
   Json violations = placed.at("violations");
+  for (const auto& violation : landViolations) violations.push_back(violation);
   const Json widthViolations = netClassViolations(design, assembly);
   for (const auto& violation : widthViolations) violations.push_back(violation);
   return {{"assembly", assembly}, {"valid", violations.empty()}, {"violations", std::move(violations)}};

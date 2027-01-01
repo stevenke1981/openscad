@@ -10,8 +10,10 @@
 
 #include "component_editor.h"
 #include "editor/editor.h"
+#include "electrical/library.h"
 #include "footprints/footprints.h"
 #include "live/live.h"
+#include "pads/pads.h"
 #include "qt/route_controls.h"
 #include "routing/routing.h"
 #include "waves.h"
@@ -43,6 +45,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTimer>
+#include <QTransform>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -149,6 +152,62 @@ void paintSymbol(QGraphicsScene *scene, const Json& component, double cx, double
   }
 }
 
+// Wire ends of a custom component in scene coordinates.
+std::map<std::string, QPointF> customPins(const Json& symbol, const std::string& id, double cx,
+                                          double cy, double scale)
+{
+  std::map<std::string, QPointF> result;
+  for (const auto& pin : symbol.at("pins"))
+    result.emplace(
+      "pin:" + id + "." + pin.at("number").get<std::string>(),
+      QPointF(cx + pin.at("x").get<double>() * scale, cy + pin.at("y").get<double>() * scale));
+  return result;
+}
+
+void paintCustom(QGraphicsScene *scene, const Json& symbol, double cx, double cy, double scale)
+{
+  const QColor ink = color("#17364a");
+  const QPen pen(ink, 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+  const auto at = [&](double x, double y) { return QPointF(cx + x * scale, cy + y * scale); };
+  for (const auto& stroke : symbol.at("strokes")) {
+    QPainterPath path;
+    for (std::size_t i = 0; i < stroke.size(); ++i) {
+      const auto point = at(stroke[i][0].get<double>(), stroke[i][1].get<double>());
+      if (i == 0) path.moveTo(point);
+      else path.lineTo(point);
+    }
+    scene->addPath(path, pen)->setZValue(2);
+  }
+  for (const auto& pin : symbol.at("pins")) {
+    const auto tip = at(pin.at("x").get<double>(), pin.at("y").get<double>()),
+               body = at(pin.at("bodyX").get<double>(), pin.at("bodyY").get<double>());
+    scene->addLine(QLineF(tip, body), pen);
+    addNode(scene, tip.x(), tip.y(), color("#288b79"));
+    auto label = QString::fromStdString(pin.at("name").get<std::string>());
+    if (label.isEmpty() || label == "~")
+      label = QString::fromStdString(pin.at("number").get<std::string>());
+    auto *text = addText(scene, 0, 0, label, 8, color("#526b78"));
+    const auto box = text->boundingRect();
+    // Inside the body, next to the end of the pin.
+    if (body.x() != tip.x())
+      text->setPos(body.x() > tip.x() ? body.x() + 3 : body.x() - 3 - box.width(),
+                   body.y() - box.height() / 2);
+    else
+      text->setPos(body.x() - box.width() / 2,
+                   body.y() > tip.y() ? body.y() + 2 : body.y() - 2 - box.height());
+    text->setZValue(3);
+  }
+}
+
+// Copper of a pad around the origin, board Y up turned into scene Y down.
+QPainterPath padPath(const pads::Outline& shape, double scale)
+{
+  const double width = shape.width * scale, height = shape.height * scale, corner = shape.corner * scale;
+  QPainterPath path;
+  path.addRoundedRect(QRectF(-width / 2, -height / 2, width, height), corner, corner);
+  return QTransform().rotate(-shape.rotation).map(path);
+}
+
 QPen tracePen(const std::string& net, double width)
 {
   static const std::array<QColor, 8> colors{color("#36b49f"), color("#eba655"), color("#6d93eb"),
@@ -248,9 +307,9 @@ void Panel::buildUi()
   valueEdit_ = new QLineEdit(inspector);
   valueEdit_->setObjectName("componentValue");
   valueEdit_->setPlaceholderText("1000");
-  auto *validator = new QDoubleValidator(-1e12, 1e12, 9, valueEdit_);
-  validator->setNotation(QDoubleValidator::ScientificNotation);
-  valueEdit_->setValidator(validator);
+  valueValidator_ = new QDoubleValidator(-1e12, 1e12, 9, valueEdit_);
+  valueValidator_->setNotation(QDoubleValidator::ScientificNotation);
+  valueEdit_->setValidator(valueValidator_);
   inspectorLayout->addWidget(valueEdit_);
 
   auto *divider = new QFrame(inspector);
@@ -430,6 +489,15 @@ void Panel::acceptState(Json state, bool discardPending, bool preserveDraft)
   if (routeControls_) routeControls_->syncState(state_);
 }
 
+// Value of the library component, for parts that do not set their own.
+std::string Panel::customValue(const Json& part) const
+{
+  return electrical::libraryEntry(state_.at("design"), part.at("component").get<std::string>())
+    .at("component")
+    .at("value")
+    .get<std::string>();
+}
+
 void Panel::refreshSelection()
 {
   draftDirty_ = false;
@@ -446,7 +514,9 @@ void Panel::refreshSelection()
     const QSignalBlocker nameBlock(nameEdit_);
     const QSignalBlocker valueBlock(valueEdit_);
     nameEdit_->setText(QString::fromStdString(part.at("name").get<std::string>()));
-    const Json& value = part.at("value");
+    const bool custom = part.at("type") == "U";
+    valueEdit_->setValidator(custom ? nullptr : valueValidator_);
+    const Json value = custom ? part.value("value", Json(customValue(part))) : part.at("value");
     valueEdit_->setText(value.is_string() ? QString::fromStdString(value.get<std::string>())
                                           : QString::number(value.get<double>(), 'g', 12));
     break;
@@ -467,14 +537,17 @@ void Panel::refreshNow()
 void Panel::editPreview()
 {
   if (!state_.is_object() || componentSelector_->currentIndex() < 0) return;
-  bool valueOk = false;
-  const double value = QLocale::c().toDouble(valueEdit_->text(), &valueOk);
+  const std::string id = componentSelector_->currentData().toString().toStdString();
+  const auto& parts = state_.at("design").at("parts");
+  const bool custom = std::ranges::any_of(
+    parts, [&](const Json& part) { return part.at("id") == id && part.at("type") == "U"; });
+  bool valueOk = custom;
+  const double value = custom ? 0 : QLocale::c().toDouble(valueEdit_->text(), &valueOk);
   if (!valueOk || !std::isfinite(value)) {
     setStatus("Enter a finite numeric component value", color("#a34c38"), true);
     applyButton_->setEnabled(false);
     return;
   }
-  const std::string id = componentSelector_->currentData().toString().toStdString();
   Json after;
   for (const auto& part : state_.at("design").at("parts")) {
     if (part.at("id").get<std::string>() == id) {
@@ -484,7 +557,8 @@ void Panel::editPreview()
   }
   if (after.is_null()) return;
   after["name"] = nameEdit_->text().trimmed().toStdString();
-  after["value"] = value;
+  if (custom) after["value"] = valueEdit_->text().trimmed().toStdString();
+  else after["value"] = value;
   draftDirty_ = false;
   pendingChanges_ =
     Json::array({Json{{"collection", "parts"}, {"id", id}, {"after", std::move(after)}}});
@@ -590,23 +664,44 @@ void Panel::drawSchematicFrom(const Json& source)
     std::map<std::string, Json> byName;
     for (const auto& component : components) byName[component.at("name").get<std::string>()] = component;
 
+    std::map<std::string, Json> customByName;
+    for (const auto& part : source.at("report").value("custom", Json::array()))
+      customByName[part.at("name").get<std::string>()] = part;
+
     addText(schematicScene_, 30, 20, "SCHEMATIC  /  EDITOR LAYOUT", 11, color("#257d76"), true);
     addText(schematicScene_, 30, 42,
             QString("%1 devices  ·  revision %2")
-              .arg(static_cast<qulonglong>(components.size()))
+              .arg(static_cast<qulonglong>(components.size() + customByName.size()))
               .arg(static_cast<qulonglong>(source.value("revision", 0uz))),
             13, color("#526b78"));
 
+    // The drawing of a part without a model, or null.
+    const auto customSymbol = [&](const Json& part) -> const Json * {
+      const auto found = customByName.find(part.at("name").get<std::string>());
+      return found == customByName.end()
+               ? nullptr
+               : &layout.at("symbols").at(found->second.at("component").get<std::string>());
+    };
     std::map<std::string, QPointF> endpoints;
+    std::map<std::string, double> outward;  // side on which a custom pin leaves its body, 0 if upright
     std::map<std::string, QPointF> junctions;
     constexpr double scale = 1.45;
     for (const auto& part : layout.at("parts")) {
       const auto id = part.at("id").get<std::string>();
       const auto name = part.at("name").get<std::string>();
-      const auto found = byName.find(name);
-      if (found == byName.end()) continue;
       const double cx = 90 + part.at("x").get<double>() * scale;
       const double cy = 100 + part.at("y").get<double>() * scale;
+      if (const auto *symbol = customSymbol(part)) {
+        endpoints.merge(customPins(*symbol, id, cx, cy, scale));
+        for (const auto& pin : symbol->at("pins")) {
+          const double side = pin.at("x").get<double>() - pin.at("bodyX").get<double>();
+          outward["pin:" + id + "." + pin.at("number").get<std::string>()] =
+            side == 0 ? 0.0 : std::copysign(1.0, side);
+        }
+        continue;
+      }
+      const auto found = byName.find(name);
+      if (found == byName.end()) continue;
       endpoints["pin:" + id + ".1"] = QPointF(cx - 50, cy);
       endpoints["pin:" + id + ".2"] = QPointF(cx + 50, cy);
       addNode(schematicScene_, cx - 50, cy, color("#288b79"));
@@ -632,7 +727,11 @@ void Panel::drawSchematicFrom(const Json& source)
       const bool firstPin = endpoints.contains(from);
       const auto& pin = firstPin ? *a : *b;
       const auto& joint = firstPin ? *b : *a;
-      const auto direction = (firstPin ? from : to).ends_with(".1") ? -1.0 : 1.0;
+      const auto& pinRef = firstPin ? from : to;
+      const auto known = outward.find(pinRef);
+      const auto direction = known != outward.end()   ? known->second
+                             : pinRef.ends_with(".1") ? -1.0
+                                                      : 1.0;
       // Leave a terminal on its outward side before turning back toward the net label.
       if (firstPin != endpoints.contains(to) && direction * (joint.x() - pin.x()) < 0 &&
           std::abs(joint.y() - pin.y()) > 45) {
@@ -648,10 +747,20 @@ void Panel::drawSchematicFrom(const Json& source)
     for (const auto& part : layout.at("parts")) {
       const std::string id = part.at("id").get<std::string>();
       const std::string name = part.at("name").get<std::string>();
-      const auto found = byName.find(name);
-      if (found == byName.end()) continue;
       const double cx = 90 + part.at("x").get<double>() * scale;
       const double cy = 100 + part.at("y").get<double>() * scale;
+      if (const auto *symbol = customSymbol(part)) {
+        paintCustom(schematicScene_, *symbol, cx, cy, scale);
+        const double x = cx + symbol->at("left").get<double>() * scale;
+        const double y = cy + symbol->at("top").get<double>() * scale;
+        addText(schematicScene_, x, y - 44, QString::fromStdString(name), 13, color("#17364a"), true);
+        addText(schematicScene_, x, y - 22,
+                QString::fromStdString(customByName.at(name).at("value").get<std::string>()), 11,
+                color("#627887"));
+        continue;
+      }
+      const auto found = byName.find(name);
+      if (found == byName.end()) continue;
       const Json& component = found->second;
       paintSymbol(schematicScene_, component, cx, cy);
       addText(schematicScene_, cx - 38, cy - 58, QString::fromStdString(name), 13, color("#17364a"),
@@ -732,16 +841,22 @@ void Panel::drawBoardFrom(const Json& source)
     std::map<std::string, Json> footprintInfo;
     for (const auto& placement : board.value("placements", Json::array())) {
       const std::string footprint = placement.at("footprint").get<std::string>();
-      if (!footprintInfo.contains(footprint)) {
+      const bool custom = placement.contains("land");
+      if (!custom && !footprintInfo.contains(footprint)) {
         const Json found = scadagent::footprints(Json{{"id", footprint}}).at("footprints").at(0);
         footprintInfo[footprint] = found;
       }
-      const Json& definition = footprintInfo.at(footprint);
+      const Json& definition = custom ? placement.at("land") : footprintInfo.at(footprint);
       const double bodyWidth = definition.at("body").at("width").get<double>() * scale;
       const double bodyHeight = definition.at("body").at("height").get<double>() * scale;
-      const double x = left + placement.at("x").get<double>() * scale;
-      const double y = top + (height - placement.at("y").get<double>()) * scale;
       const int rotation = placement.value("rotation", 0);
+      // The reserved area of a custom footprint need not be centred on its origin.
+      QPointF offset(0, 0);
+      if (custom)
+        offset = QTransform().rotate(rotation).map(QPointF(definition.at("body").at("x").get<double>(),
+                                                           definition.at("body").at("y").get<double>()));
+      const double x = left + (placement.at("x").get<double>() + offset.x()) * scale;
+      const double y = top + (height - placement.at("y").get<double>() - offset.y()) * scale;
       const double shownWidth = rotation == 90 || rotation == 270 ? bodyHeight : bodyWidth;
       const double shownHeight = rotation == 90 || rotation == 270 ? bodyWidth : bodyHeight;
       QPainterPath body;
@@ -767,18 +882,25 @@ void Panel::drawBoardFrom(const Json& source)
     for (const auto& pad : board.value("pads", Json::array())) {
       const double x = left + pad.at("x").get<double>() * scale;
       const double y = top + (height - pad.at("y").get<double>()) * scale;
-      const double diameter = std::max(5.0, pad.value("diameter", 1.0) * scale);
       const std::string net = pad.value("net", std::string{});
       const QColor copper = tracePen(net, 1).color();
       boardScene_
-        ->addEllipse(x - diameter / 2, y - diameter / 2, diameter, diameter, QPen(copper, 1.6),
-                     QBrush(color("#fcf6d7")))
+        ->addPath(padPath(pads::outline(pad), scale).translated(x, y), QPen(copper, 1.6),
+                  QBrush(color("#fcf6d7")))
         ->setZValue(6);
       const double bore = pad.value("drill", 0.0) * scale;
       if (bore > 0)
         boardScene_
           ->addEllipse(x - bore / 2, y - bore / 2, bore, bore, QPen(Qt::NoPen), QBrush(color("#294447")))
           ->setZValue(7);
+    }
+    for (const auto& hole : pads::unplated(board)) {
+      const double bore = hole.diameter * scale;
+      boardScene_
+        ->addEllipse(left + hole.center[0] * scale - bore / 2,
+                     top + (height - hole.center[1]) * scale - bore / 2, bore, bore,
+                     QPen(color("#395b5a"), 1.5), QBrush(color("#eef3f3")))
+        ->setZValue(7);
     }
     for (const auto& via : board.value("vias", Json::array())) {
       const double x = left + via.at("x").get<double>() * scale;

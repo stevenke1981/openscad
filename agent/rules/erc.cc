@@ -36,7 +36,9 @@ std::set<std::string> reachable(const Graph& graph)
 Json erc(const Json& circuit)
 {
   const auto& parts = circuit.at("components");
-  if (!parts.is_array() || parts.empty() || parts.size() > 2048)
+  // Parts without a model. Each connects its nets, since nothing is known about the inside.
+  const Json custom = circuit.value("custom", Json::array());
+  if (!parts.is_array() || parts.size() + custom.size() == 0 || parts.size() > 2048)
     throw std::invalid_argument("ERC needs 1 to 2048 components");
   Json errors = Json::array(), warnings = Json::array();
   std::set<std::string> refs, ids, driven;
@@ -44,6 +46,14 @@ Json erc(const Json& circuit)
   std::map<std::string, std::vector<std::string>> pins;
   Graph connected, conducting;
   std::map<std::string, std::vector<std::pair<std::string, double>>> sources;
+  const auto use = [&](const std::string& net, const std::string& ref) {
+    const auto [it, added] = nets.emplace(key(net), net);
+    if (!added && it->second != net)
+      errors.push_back({{"type", "ambiguous_net"}, {"net", net}, {"other", it->second}});
+    if (added && it->first == "GND")
+      errors.push_back({{"type", "ground_alias"}, {"net", net}, {"message", "Use 0 for SPICE ground"}});
+    pins[net].push_back(ref);
+  };
   for (const auto& item : parts) {
     if (!item.is_object()) throw std::invalid_argument("Each component must be an object");
     const auto ref = item.value("name", std::string{});
@@ -64,13 +74,7 @@ Json erc(const Json& circuit)
     const auto terminals = info.at("pins").get<std::vector<std::string>>();
     const auto& first = terminals.front();
     for (const auto& net : terminals) {
-      const auto [it, added] = nets.emplace(key(net), net);
-      if (!added && it->second != net)
-        errors.push_back({{"type", "ambiguous_net"}, {"net", net}, {"other", it->second}});
-      if (added && it->first == "GND")
-        errors.push_back(
-          {{"type", "ground_alias"}, {"net", net}, {"message", "Use 0 for SPICE ground"}});
-      pins[net].push_back(ref);
+      use(net, ref);
       connected[first].insert(net);
       connected[net].insert(first);
       if (type != "C" && type != "I") {
@@ -103,12 +107,30 @@ Json erc(const Json& circuit)
       sources[first].emplace_back(second, -volts);
     }
   }
-  if (!pins.contains("0")) errors.push_back({{"type", "missing_ground"}});
+  for (const auto& item : custom) {
+    const auto ref = item.at("name").get<std::string>();
+    if (!refs.insert(key(ref)).second) errors.push_back({{"type", "duplicate_reference"}, {"ref", ref}});
+    std::string first;
+    for (const auto& pin : item.at("pins")) {
+      if (pin.at("noConnect") == true) continue;
+      const auto net = pin.at("net").get<std::string>();
+      use(net, ref);
+      if (first.empty()) first = net;
+      for (auto *graph : {&connected, &conducting}) {
+        (*graph)[first].insert(net);
+        (*graph)[net].insert(first);
+      }
+    }
+  }
+  // Without a modelled part there is no simulation that needs a reference node.
+  const bool modelled = !parts.empty();
+  if (modelled && !pins.contains("0")) errors.push_back({{"type", "missing_ground"}});
   const auto path = reachable(connected);
   const auto dc = reachable(conducting);
   for (const auto& [node, users] : pins) {
-    if (!path.contains(node)) errors.push_back({{"type", "floating_net"}, {"net", node}});
-    else if (!dc.contains(node)) warnings.push_back({{"type", "no_dc_return"}, {"net", node}});
+    if (modelled && !path.contains(node)) errors.push_back({{"type", "floating_net"}, {"net", node}});
+    else if (modelled && !dc.contains(node))
+      warnings.push_back({{"type", "no_dc_return"}, {"net", node}});
     if (users.size() == 1 && node != "0")
       warnings.push_back({{"type", "single_pin_net"}, {"net", node}, {"ref", users.front()}});
   }
@@ -118,6 +140,6 @@ Json erc(const Json& circuit)
   return {{"valid", errors.empty()},
           {"violations", std::move(errors)},
           {"warnings", std::move(warnings)},
-          {"summary", {{"components", parts.size()}, {"nets", pins.size()}}}};
+          {"summary", {{"components", parts.size() + custom.size()}, {"nets", pins.size()}}}};
 }
 }  // namespace scadagent

@@ -2,6 +2,7 @@
 #include "live/live.h"
 #include "live/scope.h"
 #include "agent.h"
+#include "boardroute/boardroute.h"
 #include "studio/studio.h"
 #include "eda/project.h"
 #include <chrono>
@@ -157,13 +158,16 @@ Json execute(const fs::path& root, const Json& args)
     if (file.is_null()) publish(root, state.at("project"));
     return state;
   }
-  if (action != "preview" && action != "apply" && action != "undo" && action != "redo")
-    throw std::invalid_argument("Use live init, read, preview, apply, undo or redo");
+  if (action != "preview" && action != "place" && action != "apply" && action != "undo" &&
+      action != "redo")
+    throw std::invalid_argument("Use live init, read, preview, place, apply, undo or redo");
   if (file.is_null()) throw std::invalid_argument("Start with live read or init");
   if (args.contains("project"))
     throw std::invalid_argument("Live edits always target the current workspace");
   auto request = args;
   request["project"] = file;
+  // place only proposes changes. Publish them with apply.
+  if (action == "place") return eda::placeComponent(request);
   auto result = eda::execute(request);
   if (action != "preview") publish(root, result.at("project"));
   return result;

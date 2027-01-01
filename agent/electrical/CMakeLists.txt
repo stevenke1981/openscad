@@ -9,10 +9,14 @@ endif()
 set(AGENT_DIR "${CMAKE_CURRENT_SOURCE_DIR}/..")
 include("${AGENT_DIR}/base.cmake")
 
+if(NOT TARGET openscad-agent-component)
+  add_subdirectory("${AGENT_DIR}/component" component)
+endif()
 agent_library(openscad-agent-vendor "${AGENT_DIR}/vendor/vendor.cc")
 agent_library(openscad-agent-models "${AGENT_DIR}/models/models.cc")
 target_link_libraries(openscad-agent-models PUBLIC openscad-agent-vendor)
-agent_library(openscad-agent-schematic "${AGENT_DIR}/schematic/schematic.cc")
+agent_library(openscad-agent-schematic "${AGENT_DIR}/schematic/schematic.cc"
+              "${AGENT_DIR}/schematic/custom.cc")
 target_link_libraries(openscad-agent-schematic PUBLIC openscad-agent-models)
 # SPICE deck text in and out. Running ngspice belongs to openscad-agent-spice.
 agent_library(openscad-agent-netlist "${AGENT_DIR}/spice/import.cc" "${AGENT_DIR}/spice/netlist.cc"
@@ -28,11 +32,11 @@ configure_file("${AGENT_DIR}/waveform/viewer.h.in" viewer_data.h @ONLY NEWLINE_S
 agent_library(openscad-agent-waveform "${AGENT_DIR}/waveform/waveform.cc")
 target_include_directories(openscad-agent-waveform PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 
-agent_library(openscad-agent-electrical electrical.cc project.cc "${AGENT_DIR}/rules/erc.cc"
+agent_library(openscad-agent-electrical electrical.cc project.cc library.cc "${AGENT_DIR}/rules/erc.cc"
               "${AGENT_DIR}/eda/connectivity.cc" "${AGENT_DIR}/eda/mna.cc" "${AGENT_DIR}/eda/samples.cc")
 add_library(OpenSCAD::Electrical ALIAS openscad-agent-electrical)
 target_link_libraries(openscad-agent-electrical PUBLIC openscad-agent-netlist openscad-agent-schematic
-                      openscad-agent-waveform)
+                      openscad-agent-waveform OpenSCAD::Component)
 
 # One JSON request on stdin, one JSON result on stdout.
 add_executable(openscad-electrical main.cc)

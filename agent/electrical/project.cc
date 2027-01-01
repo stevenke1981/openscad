@@ -60,7 +60,7 @@ Json& collection(Json& design, const std::string& key)
 {
   const bool physical = key == "placements" || key == "traces" || key == "vias" || key == "planes";
   require(physical || key == "parts" || key == "wires" || key == "sheets" || key == "junctions" ||
-            key == "netClasses",
+            key == "netClasses" || key == "library",
           "Unknown EDA collection: " + key);
   auto& owner = physical ? design.at("board") : design;
   if (!owner.contains(key)) owner[key] = Json::array();
@@ -136,7 +136,7 @@ Json edit(Json& design, const Json& changes)
 
 void checkIds(const Json& design)
 {
-  fields(design, {"sheets", "parts", "wires", "junctions", "board", "netClasses"});
+  fields(design, {"sheets", "parts", "wires", "junctions", "board", "netClasses", "library"});
   const auto check = [](const Json& owner, const char *key) {
     if (!owner.contains(key)) return;
     std::set<std::string> ids;
@@ -145,9 +145,11 @@ void checkIds(const Json& design)
     for (const auto& item : items)
       require(ids.insert(identifier(item)).second, "Duplicate ID in " + std::string(key));
   };
-  for (const auto *name : {"sheets", "parts", "wires", "junctions", "netClasses"}) check(design, name);
+  for (const auto *name : {"sheets", "parts", "wires", "junctions", "netClasses", "library"})
+    check(design, name);
   for (const auto& item : design.at("parts")) {
-    fields(item, {"id", "name", "sheet", "type", "value", "ac", "phase", "waveform", "x", "y"});
+    fields(item, {"id", "name", "sheet", "type", "value", "ac", "phase", "waveform", "x", "y",
+                  "component", "noConnect", "excludeFromSim"});
     checkSchematicPosition(item, "part '" + identifier(item) + "'");
   }
   for (const auto& item : design.at("junctions")) {
@@ -257,9 +259,13 @@ Json inspect(const Json& design)
   checkIds(design);
   auto report = eda::connectivity(design);
   // An empty sheet is a valid editing base but cannot pass electrical checks.
-  if (report.at("components").empty())
+  if (report.at("components").empty() && !report.contains("custom"))
     report["erc"] = {{"valid", false}, {"violations", Json::array({Json{{"type", "empty_circuit"}}})}};
-  else report["erc"] = erc({{"components", report.at("components")}});
+  else {
+    Json circuit{{"components", report.at("components")}};
+    if (report.contains("custom")) circuit["custom"] = report.at("custom");
+    report["erc"] = erc(circuit);
+  }
   report["valid"] = report.at("valid").get<bool>() && report.at("erc").at("valid").get<bool>();
   return report;
 }

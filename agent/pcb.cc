@@ -2,6 +2,7 @@
 #include "footprints/footprints.h"
 #include "models/models.h"
 #include "multilayer/multilayer.h"
+#include "pads/pads.h"
 #include "rules/rules.h"
 #include <cstddef>
 #include <ios>
@@ -24,8 +25,7 @@ namespace {
 struct Pad {
   std::string name;
   std::string net;
-  Point center;
-  double diameter;
+  pads::Outline outline;
   double drill;
 };
 
@@ -40,6 +40,7 @@ struct Copper {
   double radius;
   std::vector<std::pair<Point, Point>> segments;
   std::string label;
+  bool filled = false;
 };
 
 double number(const Json& object, const char *key, double fallback, bool required = false)
@@ -97,12 +98,7 @@ bool inBounds(Point p, double radius, double width, double height)
 
 double copperDistance(const Copper& a, const Copper& b)
 {
-  double distance = std::numeric_limits<double>::infinity();
-  for (const auto& as : a.segments) {
-    for (const auto& bs : b.segments)
-      distance = std::min(distance, segmentDistance(as.first, as.second, bs.first, bs.second));
-  }
-  return distance - a.radius - b.radius;
+  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
 }
 
 Json layout(const Json& args)
@@ -137,21 +133,21 @@ Json layout(const Json& args)
     if (!value.is_object()) throw std::invalid_argument("each pad must be an object");
     const Pad pad{.name = stringField(value, "name"),
                   .net = stringField(value, "net"),
-                  .center = {number(value, "x", 0.0, true), number(value, "y", 0.0, true)},
-                  .diameter = number(value, "diameter", 0.0, true),
+                  .outline = pads::outline(value),
                   .drill = number(value, "drill", 0.0)};
     if (!pad_names.insert(pad.name).second) throw std::invalid_argument("pad names must be unique");
-    if (pad.diameter < 1e-6 || (value.contains("drill") && pad.drill < 1e-6) ||
-        pad.drill >= pad.diameter)
+    if ((value.contains("drill") && pad.drill < 1e-6) || pad.drill >= pad.outline.narrow())
       throw std::invalid_argument(
         "pad diameter must be positive and drill must be smaller than diameter");
-    if (!inBounds(pad.center, pad.diameter / 2.0, width, height))
+    if (!pads::inBounds(pad.outline, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", pad.name}});
     pads.push_back(pad);
+    auto core = pads::core(pad.outline);
     copper.push_back({.net = pad.net,
-                      .radius = pad.diameter / 2.0,
-                      .segments = {{pad.center, pad.center}},
-                      .label = pad.name});
+                      .radius = core.radius,
+                      .segments = std::move(core.edges),
+                      .label = pad.name,
+                      .filled = core.filled});
   }
   for (std::size_t i = 0; i < traces_json.size(); ++i) {
     const auto& value = traces_json[i];
@@ -208,6 +204,25 @@ Json layout(const Json& args)
     }
   }
 
+  const auto unplated = pads::unplated(args);
+  for (const auto& hole : unplated) {
+    if (!inBounds(hole.center, hole.diameter / 2, width, height))
+      violations.push_back({{"type", "out_of_bounds"}, {"item", hole.name}});
+    for (const auto& item : copper) {
+      const double gap =
+        pads::coreDistance(item.segments, item.filled, {{hole.center, hole.center}}, false) -
+        item.radius - hole.diameter / 2;
+      if (gap + 1e-9 >= clearance) continue;
+      if (violations.size() >= 4096)
+        throw std::invalid_argument("Too many DRC violations. Check dimensions and net assignments");
+      violations.push_back({{"type", "drill_clearance"},
+                            {"hole", hole.name},
+                            {"item", item.label},
+                            {"actual", gap},
+                            {"required", clearance}});
+    }
+  }
+
   // Build same-net connectivity between pad and trace copper shapes.
   std::vector<std::size_t> parent(copper.size());
   for (std::size_t i = 0; i < parent.size(); ++i) parent[i] = i;
@@ -238,10 +253,7 @@ Json layout(const Json& args)
           "cube([board_width,board_height,board_thickness]);\n";
   scad << "    color([0.82,0.55,0.16]) translate([0,0,board_thickness]) "
           "linear_extrude(height=copper_thickness) union() {\n";
-  for (const auto& pad : pads) {
-    scad << "      translate(" << scadPoint(pad.center) << ") circle(d=" << scadNumber(pad.diameter)
-         << ");\n";
-  }
+  for (const auto& pad : pads) scad << "      " << pads::scad(pad.outline) << "\n";
   for (const auto& trace : traces) {
     for (std::size_t i = 1; i < trace.points.size(); ++i)
       scad << "      hull() { translate(" << scadPoint(trace.points[i - 1])
@@ -251,10 +263,15 @@ Json layout(const Json& args)
   scad << "    }\n  }\n";
   for (const auto& pad : pads) {
     if (pad.drill > 0.0)
-      scad << "  translate([" << scadNumber(pad.center[0]) << "," << scadNumber(pad.center[1])
+      scad << "  translate([" << scadNumber(pad.outline.center[0]) << ","
+           << scadNumber(pad.outline.center[1])
            << ",-0.1]) cylinder(h=board_thickness+copper_thickness+0.2,d=" << scadNumber(pad.drill)
            << ");\n";
   }
+  for (const auto& hole : unplated)
+    scad << "  translate([" << scadNumber(hole.center[0]) << "," << scadNumber(hole.center[1])
+         << ",-0.1]) cylinder(h=board_thickness+copper_thickness+0.2,d=" << scadNumber(hole.diameter)
+         << ");\n";
   scad << "}\n";
 
   return {

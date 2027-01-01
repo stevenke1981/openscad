@@ -1,0 +1,12 @@
+{
+  "action": "place",
+  "path": "divider.json",
+  "expectedRevision": 0,
+  "componentPath": "shunt.json",
+  "id": "shunt",
+  "height": 0.6,
+  "part": {"id": "x1", "sheet": "main", "name": "X1", "excludeFromSim": true},
+  "connect": {"1": "mid", "2": "0"},
+  "placement": {"x": 20, "y": 24, "rotation": 0},
+  "route": {"grid": 0.5, "width": 0.4}
+}

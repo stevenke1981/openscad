@@ -22,7 +22,9 @@ Json execute(const Json& request);
 // Building blocks used by OpenSCAD::EDA.
 Json project(const Json& request, const Inspector& inspector);  // journal and edits
 Json inspect(const Json& design);                               // connectivity and ERC, board ignored
-Json analyze(const Json& request, const Json& report);          // schematic to waveform
+// schematic to waveform. Parts of type U have no model: analysis needs excludeFromSim on each of them
+// and lists them as "excluded".
+Json analyze(const Json& request, const Json& design, const Json& report);
 bool isAnalysis(const std::string& action);
 std::set<std::string> requestFields(const std::string& action);  // empty for unknown actions
 

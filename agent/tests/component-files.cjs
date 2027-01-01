@@ -56,7 +56,31 @@ function publish() {
     requests.map(r => JSON.stringify({jsonrpc: "2.0", ...r})).join("\n") + "\n").trim().split(/\r?\n/).map(JSON.parse);
   assert.deepEqual(replies.find(r => r.id === 2).result.structuredContent, saved);
   for (const name of saved.files) assert.equal(read(other, name), read(root, name));
+  placeOnBoard("shunt", {1: "mid", 2: "0"}, [20, 24]);
   return part;
+}
+
+// A component file goes into the routed divider, gets its traces and ends in the fabrication files.
+function placeOnBoard(name, connect, at, noConnect = []) {
+  const eda = (request, rc = 0) => {
+    const out = call(exe, ["--root", root, "eda", "--input", "-"], JSON.stringify(request), rc);
+    return rc === 1 ? out : JSON.parse(out);
+  };
+  const design = JSON.parse(fs.readFileSync(path.join(__dirname, "../examples/eda-create.json"), "utf8")).design;
+  const base = `${name}-base.json`, done = `${name}-done.json`;
+  eda({action: "create", id: "divider", design, output: base});
+  const request = {action: "place", path: base, expectedRevision: 0, componentPath: `${name}.json`, id: name,
+    height: 1.8, part: {id: "x1", sheet: "main", name: "X1", excludeFromSim: true, noConnect}, connect,
+    placement: {x: at[0], y: at[1]}};
+  const open = eda(request, 3);  // without traces the pads are not connected
+  assert.ok(open.report.drc.violations.some(v => v.type === "disconnected_net"));
+  const placed = eda({...request, route: {grid: 0.5, width: 0.4}});
+  eda({action: "apply", path: base, expectedRevision: 0, changes: placed.changes, output: done});
+  assert.deepEqual(eda({action: "solve", path: done}).excluded, ["X1"]);
+  const {files} = eda({action: "manufacture", path: done, output: `${name}-board`});
+  const bom = read(root, files.find(f => /bom/i.test(f)));
+  assert.match(bom, /"X1"/);
+  return files.map(f => read(root, f)).join("\n");
 }
 
 // Let KiCad load a file and save it again in its current format.
@@ -185,6 +209,15 @@ function checkWithKicad() {
     assert.equal(source(resave("fp", short + "-b.kicad_mod", short + "-b.out")),
       source(resave("fp", short + "-a.kicad_mod", short + "-a.out")), name);
     report.footprints.push(name);
+  }
+  // KiCad's own timer with its package goes through the board to rounded pads in the Gerber file.
+  const timer = ["symbols/Timer.kicad_sym", "footprints/Package_SO.pretty/SOIC-8_3.9x4.9mm_P1.27mm.kicad_mod"]
+    .map(file => path.join(share, file));
+  if (timer.every(file => fs.existsSync(file))) {
+    component({action: "import", symbolLibrary: fs.readFileSync(timer[0], "utf8"), symbol: "NE555D",
+      footprint: fs.readFileSync(timer[1], "utf8"), output: "timer.json"});
+    assert.match(placeOnBoard("timer", {1: "0", 4: "vin", 8: "vin"}, [22, 25], ["2", "3", "5", "6", "7"]), /%AMPAD/);
+    report.placed = "NE555D";
   }
   assert.ok(report.symbols.length >= 8 && report.footprints.length >= 4,
     "KiCad's own libraries were not found or not readable: " + JSON.stringify(report));

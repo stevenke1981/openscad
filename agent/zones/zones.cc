@@ -2,6 +2,7 @@
 #include "agent.h"
 #include "eda/project.h"
 #include "multilayer/factory.h"
+#include "pads/pads.h"
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -298,6 +299,7 @@ Json zoneTiles(const Json& args, const Json& reservations)
       : pcb(
           execute({{"action", "inspect"}, {"project", args.at("project")}}).at("report").at("assembly"))
           .at("expanded");
+  pads::requireRound(board, "zones");
   const auto& rawLayer = args.at("layer");
   check(rawLayer.is_number_integer() && rawLayer >= 1 && rawLayer <= 8, "Layer outside stack");
   const int layer = rawLayer.get<int>();

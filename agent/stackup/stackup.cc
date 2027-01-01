@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "pads/pads.h"
 #include "copper/artwork.h"
 #include <cstddef>
 #include <set>
@@ -362,6 +363,7 @@ Json stackup(const Json& args)
     return layer.bottom + layer.spec.thickness / 2;
   };
   const auto placed = scadagent::place(board).at("board");
+  pads::requireRound(placed, "stackup");
   std::vector<Drill> drills;
   for (const auto& pad : placed.at("pads")) {
     if (!pad.contains("drill") || !pad.at("drill").is_number()) continue;

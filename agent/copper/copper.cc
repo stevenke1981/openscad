@@ -5,6 +5,7 @@
 #include "../footprints/footprints.h"
 #include "../precision/detail.h"
 #include "agent.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <set>
@@ -395,6 +396,7 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     (void)z;
   }
   const Json placed = scadagent::place(board).at("board");
+  pads::requireRound(placed, "copper");
   for (const auto& placement : board.at("placements")) {
     const std::string name = text(placement, "name");
     const std::string packageId = packageFor(text(placement, "footprint"));

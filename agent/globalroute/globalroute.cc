@@ -2,6 +2,7 @@
 
 #include "../multilayer/multilayer.h"
 #include "agent.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <array>
@@ -217,15 +218,18 @@ std::vector<Obstacle> obstacles(const Json& board)
        "expanded board exceeds per-kind copper object limit (2048)");
   for (const auto& pad : boardPads) {
     const std::string net = string(pad, "net");
-    const Point at{number(pad, "x", 0, true), number(pad, "y", 0, true)};
-    const double radius = number(pad, "diameter", 0, true) / 2;
+    const auto shape = pads::capsule(pad);
     const double drill = number(pad, "drill", 0);
     const bool through = drill > 0;
     const int first = through ? 1 : intField(pad, "layer", 1, 1, layerCount);
     const int last = through ? layerCount : first;
     for (int layer = first; layer <= last; ++layer)
-      result.push_back({.net = net, .layer = layer, .radius = radius, .a = at, .b = at});
+      result.push_back({.net = net, .layer = layer, .radius = shape.radius, .a = shape.a, .b = shape.b});
   }
+  for (const auto& hole : pads::unplated(board))
+    for (int layer = 1; layer <= layerCount; ++layer)
+      result.push_back(
+        {.net = "", .layer = layer, .radius = hole.diameter / 2, .a = hole.center, .b = hole.center});
   for (const auto& trace : boardTraces) {
     const std::string net = string(trace, "net");
     const int layer = intField(trace, "layer", 1, 1, layerCount);

@@ -2,6 +2,7 @@
 
 #include "../eda/project.h"
 #include "agent.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <array>
@@ -475,10 +476,8 @@ Json boardroute(const Json& args)
   need(state.contains("design") && state.at("design").contains("board"),
        "project must contain a PCB board");
   const Json& board = state.at("report").at("assembly");
-  need(board.contains("layers") && board.at("layers").is_number_integer(),
-       "boardroute requires a multilayer board");
-  const int layerCount = board.at("layers").get<int>();
-  need(layerCount >= 2 && layerCount <= 8, "boardroute requires 2-8 copper layers");
+  const int layerCount = board.value("layers", 1);
+  need(layerCount >= 1 && layerCount <= 8, "boardroute requires 1-8 copper layers");
   const double bw = num(board.at("width"), "board.width"), bh = num(board.at("height"), "board.height"),
                clearance = field(board, "clearance", 0.2);
   const double grid = args.contains("grid") ? num(args.at("grid"), "grid", 1000) : 1.0;
@@ -527,7 +526,7 @@ Json boardroute(const Json& args)
   for (const auto& p : padJson) {
     const auto net = str(p.at("net"), "pad.net"), name = str(p.at("name"), "pad.name");
     const P at{num(p.at("x"), "pad.x"), num(p.at("y"), "pad.y")};
-    const double d = num(p.at("diameter"), "pad.diameter");
+    const auto shape = pads::capsule(p);
     const double dr =
       p.contains("drill") && p.at("drill").is_number() ? p.at("drill").get<double>() : 0.0;
     const int l = layerOf(p);
@@ -540,11 +539,20 @@ Json boardroute(const Json& args)
                         .label = name,
                         .barrel = through ? "pad:" + name : "",
                         .layer = q,
-                        .radius = d / 2,
-                        .segments = {{.a = at, .b = at}}});
+                        .radius = shape.radius,
+                        .segments = {{.a = shape.a, .b = shape.b}}});
       padShape[name].push_back(si);
     }
   }
+  // Unplated holes block every layer and belong to no net.
+  for (const auto& hole : pads::unplated(expanded))
+    for (int l = 1; l <= layerCount; ++l)
+      shapes.push_back({.net = "",
+                        .label = hole.name,
+                        .barrel = "",
+                        .layer = l,
+                        .radius = hole.diameter / 2,
+                        .segments = {{.a = hole.center, .b = hole.center}}});
   for (const auto& t : traceJson) {
     const auto net = str(t.at("net"), "trace.net"), id = str(t.at("id"), "trace.id");
     const int l = layerOf(t);

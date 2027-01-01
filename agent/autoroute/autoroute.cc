@@ -1,4 +1,5 @@
 #include "agent.h"
+#include "pads/pads.h"
 #include "autoroute.h"
 
 #include "../eda/project.h"
@@ -372,10 +373,11 @@ Json autoroute(const Json& args)
     const bool through =
       pad.contains("drill") && pad.at("drill").is_number() && pad.at("drill").get<double>() > 0;
     if (!through && fieldLayer(pad, 1) != layer) continue;
-    const Point center{number(pad.at("x"), "pad.x"), number(pad.at("y"), "pad.y")};
-    obstacles.push_back(
-      {.a = center, .b = center, .radius = number(pad.at("diameter"), "pad.diameter") / 2.0});
+    const auto shape = pads::capsule(pad);
+    obstacles.push_back({.a = shape.a, .b = shape.b, .radius = shape.radius});
   }
+  for (const auto& hole : pads::unplated(expanded))
+    obstacles.push_back({.a = hole.center, .b = hole.center, .radius = hole.diameter / 2});
   for (const auto& via : vias) {
     if (layer < via.value("fromLayer", 1) || layer > via.value("toLayer", layerCount)) continue;
     if (via.at("net") == net) continue;

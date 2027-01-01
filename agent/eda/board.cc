@@ -31,6 +31,9 @@ Json inspect(const Json& design)
     std::set<std::string> nets;
     for (const auto& component : report.at("components"))
       for (const auto *pin : {"a", "b"}) nets.insert(component.at(pin).get<std::string>());
+    const Json custom = report.value("custom", Json::array());
+    for (const auto& part : custom)
+      for (const auto& pin : part.at("pins")) nets.insert(pin.at("net").get<std::string>());
     const auto checkNet = [&](const Json& name) {
       require(name.is_string() && nets.contains(name.get<std::string>()),
               "Unknown electrical net: " + name.dump());
@@ -41,7 +44,7 @@ Json inspect(const Json& design)
     for (const auto *group : {"traces", "planes", "vias"})
       if (design.at("board").contains(group))
         for (const auto& item : design.at("board").at(group)) checkNet(item.at("net"));
-    auto placed = layout(design, report.at("components"));
+    auto placed = layout(design, report.at("components"), custom);
     auto& assembly = placed.at("assembly");
     if (!assembly.contains("rules")) assembly["rules"] = Json::object();
     auto checks = pcb(assembly);

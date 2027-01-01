@@ -2,6 +2,7 @@
 
 #include "../eda/project.h"
 #include "agent.h"
+#include "schematic/custom.h"
 
 #include <algorithm>
 #include <cmath>
@@ -65,10 +66,16 @@ Json positioned(Json items, bool parts)
 
 Json makeLayout(const Json& design)
 {
-  return {{"sheets", design.value("sheets", Json::array())},
-          {"parts", positioned(design.value("parts", Json::array()), true)},
-          {"junctions", positioned(design.value("junctions", Json::array()), false)},
-          {"wires", design.value("wires", Json::array())}};
+  Json layout{{"sheets", design.value("sheets", Json::array())},
+              {"parts", positioned(design.value("parts", Json::array()), true)},
+              {"junctions", positioned(design.value("junctions", Json::array()), false)},
+              {"wires", design.value("wires", Json::array())}};
+  // Drawings of the custom components, by library id.
+  if (design.contains("library"))
+    for (const auto& entry : design.at("library"))
+      layout["symbols"][entry.at("id").get<std::string>()] =
+        custom_symbol::lines(entry.at("component").at("symbol"));
+  return layout;
 }
 
 Json toChanges(const Json& design, const Json& operations)

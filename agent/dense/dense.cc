@@ -2,6 +2,7 @@
 
 #include "../eda/project.h"
 #include "agent.h"
+#include "pads/pads.h"
 
 #include <algorithm>
 #include <array>
@@ -587,19 +588,27 @@ Json dense(const Json& args)
       .layer = p.value("layer", Json(1)).get<int>(),
       .through = p.contains("drill") && p.at("drill").is_number() && p.at("drill").get<double>() > 0,
       .shapes = {}};
+    const auto shape = pads::capsule(p);
     const int first = pad.through ? 1 : pad.layer, last = pad.through ? layerCount : pad.layer;
     for (int l = first; l <= last; ++l) {
       const auto si = router.shapeCount();
       router.addShape({.net = pad.net,
                        .barrel = pad.through ? "pad:" + pad.name : "",
                        .layer = l,
-                       .radius = number(p.at("diameter"), "pad.diameter") / 2,
-                       .segments = {{.a = pad.at, .b = pad.at}}});
+                       .radius = shape.radius,
+                       .segments = {{.a = shape.a, .b = shape.b}}});
       pad.shapes.push_back(si);
     }
     netPads[pad.net].push_back(pads.size());
     pads.push_back(std::move(pad));
   }
+  for (const auto& hole : pads::unplated(expanded))
+    for (int l = 1; l <= layerCount; ++l)
+      router.addShape({.net = "",
+                       .barrel = "",
+                       .layer = l,
+                       .radius = hole.diameter / 2,
+                       .segments = {{.a = hole.center, .b = hole.center}}});
   std::size_t segments = 0;
   for (const auto& t : traces) {
     const auto& points = t.at("points");
