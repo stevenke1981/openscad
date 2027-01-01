@@ -58,7 +58,9 @@ Add `model` to give the part a SPICE subcircuit. The text is stored in the proje
 
 - `name`, `pins` and `params` default to the symbol fields `Sim.Name`, `Sim.Pins` and `Sim.Params`. `Sim.Library` is a file name and is never read.
 - The model takes part in `solve` and in the exported netlist. Results hold the pin currents as `u1.3`, positive from the net into the part.
-- Diodes, bipolar transistors and level 1 MOS transistors accept the `.MODEL` parameters that [devices.h](electrical/devices.h) lists. Parameters without effect at the operating point at 27 °C are listed in the result. Parameters that would change it, and unknown ones, are refused.
+- Diodes, bipolar transistors and level 1 MOS transistors accept the `.MODEL` parameters that [devices.h](electrical/devices.h) lists. Parameters without effect at the operating point at 27 °C are listed in the result and as an ERC warning. The netlist keeps them. Parameters that would change it, and unknown ones, are refused.
+- Capacitances of a `.MODEL` stay at their zero bias value in `solve`. ngspice uses the voltage dependent ones from the exported netlist.
+- A vendor `.MODEL` on its own needs a `.SUBCKT` around a D, Q or M line that uses it. VDMOS, JFET and behavioural B sources are not supported.
 - A part without a model stops the analysis until `excludeFromSim` is set. The result then lists it under `excluded`. A component with exactly the pins 1 and 2 can instead be used by a part of type R, L, C, V or I through the part's `component` field. That part keeps its own model.
 
 ### 3D body
