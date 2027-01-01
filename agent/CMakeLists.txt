@@ -35,8 +35,9 @@ target_link_libraries(openscad-agent-spice PUBLIC openscad-agent-models openscad
 agent_library(openscad-agent-eda eda/board.cc eda/execute.cc eda/layout.cc
               eda/enclosure.cc eda/readback.cc pcb.cc fabricate.cc)
 add_library(OpenSCAD::EDA ALIAS openscad-agent-eda)
-target_link_libraries(openscad-agent-eda PUBLIC OpenSCAD::Electrical openscad-agent-spice
-                      openscad-agent-footprints openscad-agent-multilayer openscad-agent-rules)
+target_link_libraries(openscad-agent-eda PUBLIC openscad-agent-spice openscad-agent-footprints
+                      openscad-agent-multilayer openscad-agent-schematic openscad-agent-rules
+                      openscad-agent-waveform)
 foreach(module IN ITEMS catalog editor routing nonlinear mechanical transient layerchange shove autoroute boardroute diffpair device pairroute meander impedance reroute subckt field delay dense bsim maxwell compact pdk hdi escape zones fdtd fem boardem mos fanout planes globalroute x2 dfm foundry bga multigpu cam partition wholeboard filterboard powerboard)
   agent_library(openscad-agent-${module} ${module}/${module}.cc)
   target_link_libraries(openscad-agent-${module} PUBLIC OpenSCAD::EDA)
@@ -168,10 +169,10 @@ endif()
 target_link_libraries(openscad-agent PRIVATE openscad-agent-core)
 install(TARGETS openscad-agent openscad-eda-studio RUNTIME DESTINATION bin)
 install(FILES README.md P0.md P1.md EDA.md STUDIO.md LIVE.md NATIVE.md ENGINEERING.md FRONTIER.md ADVANCED.md PHYSICS.md FABRICATION.md VALIDATION.md FILTER.md POWERBOARD.md DESTINATION share/openscad-agent)
-install(FILES COMPONENT.md DESTINATION share/openscad-agent)
 install(FILES vendor/SOURCES.md DESTINATION share/openscad-agent/vendor)
 install(DIRECTORY skills examples
         DESTINATION share/openscad-agent)
+install(FILES COMPONENT.md DESTINATION share/openscad-agent)
 
 if(BUILD_TESTING)
   find_program(OPENSCAD_TEST_EXECUTABLE NAMES openscad.exe openscad)

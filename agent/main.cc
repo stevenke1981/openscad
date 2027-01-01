@@ -140,7 +140,6 @@ int run(int argc, fs::path::value_type **argv)
   const auto result = session.call(command, args);
   std::cout << result.dump(-1, ' ', false, Json::error_handler_t::replace) << '\n';
   if (command == "doctor" && !result.at("ok").get<bool>()) return 2;
-  if (command == "component" && !result.value("valid", true)) return 3;
   if ((command == "powerboard" || command == "filterboard" || command == "partition" ||
        command == "wholeboard" || command == "cam" || command == "bga" || command == "multigpu" ||
        command == "motion" || command == "gpufdtd" || command == "sparsefem" || command == "bsimdc" ||
@@ -159,6 +158,7 @@ int run(int argc, fs::path::value_type **argv)
     return 3;
   if ((command == "pcb" || command == "drc" || command == "erc") && !result.at("valid").get<bool>())
     return 3;
+  if (command == "component" && !result.value("valid", true)) return 3;
   return 0;
 }
 }  // namespace
