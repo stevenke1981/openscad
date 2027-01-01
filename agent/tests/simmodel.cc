@@ -395,6 +395,29 @@ void junctions()
   }
 }
 
+// Junction capacitances become capacitors of their own. Their current belongs to the pin as well.
+void junctionCapacitance()
+{
+  const char *stage =
+    ".SUBCKT CE IN OUT VCC\nRB IN b 100k\nRC VCC OUT 1k\nQ1 OUT b 0 T1\n"
+    ".MODEL T1 NPN(IS=1e-15 BF=100 CJC=1n)\n.ENDS\n";
+  const Json library =
+    Json::array({entry("ce", device(numbers(3)), modelOf(stage, {"IN", "OUT", "VCC"}))});
+  auto signal = two("V1", "V", 1.5, "in", "0");
+  signal["ac"] = 1;
+  const auto project =
+    create(design(library, Json::array({signal, two("V2", "V", 5, "vcc", "0"),
+                                        custom("U1", "ce", {{"1", "in"}, {"2", "out"}, {"3", "vcc"}}),
+                                        two("R1", "R", 1000, "out", "0")})));
+  const auto ac =
+    run(project, "solve",
+        {{"sweep", {{"type", "ac"}, {"scale", "lin"}, {"start", 1e5}, {"stop", 2e5}, {"points", 2}}}});
+  const auto& sample = ac.at("samples").at(0);
+  for (const auto *part : {"real", "imag"})
+    assert(near(sample.at("currents").at("u1.2").at(part),
+                -sample.at("voltages").at("out").at(part).get<double>() / 1000));
+}
+
 void frequencyAndTime()
 {
   const char *filter = ".SUBCKT LP IN OUT COM\nR1 IN OUT 1k\nC1 OUT COM 1u\n.ENDS\n";
@@ -537,6 +560,7 @@ int main()
   symbolFields();
   dependentSources();
   junctions();
+  junctionCapacitance();
   frequencyAndTime();
   mosfet();
   rules();

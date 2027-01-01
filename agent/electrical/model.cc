@@ -193,6 +193,9 @@ Json expand(const Prepared& model, const std::string& instance)
   Json elements = Json::array(), assumptions = Json::array();
   eda::flattenSubcircuit(model.deck, model.subckt, instance, ports, model.params, elements, assumptions,
                          ".");
+  // The capacitors and resistors that a device model adds have upper case suffixes, while the solver
+  // reports every current in lower case.
+  for (auto& element : elements) element["name"] = lower(element.at("name").get<std::string>());
   const auto writable = [](const std::string& name) {
     require(
       std::ranges::all_of(
