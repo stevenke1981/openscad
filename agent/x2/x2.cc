@@ -1,6 +1,7 @@
 #include "x2.h"
 #include "cam/cam.h"
 #include "dfm/dfm.h"
+#include "pads/pads.h"
 #include "planes/planes.h"
 #include "agent.h"
 #include <cmath>
@@ -86,6 +87,7 @@ struct Writer {
 Json x2(const Json& args)
 {
   const auto board = fabricationBoard(args);
+  pads::requireRound(board, "x2");  // flashes are circles of the pad diameter
   const int layers = board.at("layers");
   const auto kind = args.value("kind", "copper");
   const auto rawLayer = args.value("layer", Json(1));

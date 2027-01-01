@@ -64,6 +64,24 @@ Polygon outline(const Json& points)
   check(std::abs(area) > eps, "Degenerate polygon");
   return p;
 }
+// Part of a convex polygon at least `offset` along `normal` from `origin`.
+Polygon beyond(const Polygon& p, Point normal, Point origin, double offset)
+{
+  const auto height = [&](Point v) {
+    return (v[0] - origin[0]) * normal[0] + (v[1] - origin[1]) * normal[1] - offset;
+  };
+  Polygon result;
+  for (std::size_t i = 0; i < p.size(); ++i) {
+    const Point a = p[i], b = p[(i + 1) % p.size()];
+    const double from = height(a), to = height(b);
+    if (from >= 0) result.push_back(a);
+    if ((from < 0) != (to < 0)) {
+      const double t = from / (from - to);
+      result.push_back({a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t});
+    }
+  }
+  return result;
+}
 struct Edge {
   Point a, b;
   std::size_t mask;
@@ -86,6 +104,8 @@ class Fill
   std::size_t masks = 0;
   std::vector<Tile> tiles;
   std::vector<Point> anchors;
+  // Same-net pads whose position alone does not tell which island they hold.
+  std::vector<pads::Shape> anchorCopper;
   std::size_t thermalCount = 0;
   std::size_t root(std::size_t id)
   {
@@ -202,6 +222,46 @@ public:
       polygon(cut);
     }
   }
+  // Every pad that is not a plain disc: clearance and thermal relief follow the real outline.
+  void shaped(const pads::Outline& copper, Point position, bool same, double gap, double width)
+  {
+    const auto shapes = pads::shapes(copper);
+    if (!same) {
+      // Circumscribed, so the clearance is never short.
+      for (const auto& shape : shapes) polygon(pads::polygon(shape, gap + 2e-6, pads::Fit::around));
+      return;
+    }
+    // Inscribed, so an island is not anchored by copper that does not exist.
+    for (const auto& shape : shapes)
+      anchorCopper.push_back({.points = pads::polygon(shape, 0, pads::Fit::within), .radius = 0});
+    if (gap == 0) return;
+    check(width > 0 && width < copper.narrow(),
+          "Thermal spoke width must be positive and narrower than the pad");
+    ++thermalCount;
+    // Spokes run along the axes of the pad through its position and cross the gap from its edge.
+    // Everything of the widened outline outside that cross is cleared.
+    const double angle = copper.rotation * std::numbers::pi / 180;
+    const Point u{std::cos(angle), std::sin(angle)}, v{-u[1], u[0]};
+    const auto before = masks;
+    for (const auto& shape : shapes) {
+      const auto grown = pads::polygon(shape, gap, pads::Fit::around);
+      for (const double sx : {-1., 1.})
+        for (const double sy : {-1., 1.}) {
+          const auto piece = beyond(beyond(grown, {sx * u[0], sx * u[1]}, position, width / 2),
+                                    {sy * v[0], sy * v[1]}, position, width / 2);
+          double area = 0;
+          for (std::size_t i = 2; i < piece.size(); ++i)
+            area += orient(piece[0], piece[i - 1], piece[i]);
+          if (area > 1e-9) polygon(piece);
+        }
+    }
+    check(masks > before, "Spokes leave no thermal gap");
+  }
+  // Unplated holes have no copper inside and the clearance around them.
+  void hole(const pads::Hole& item, double gap)
+  {
+    polygon(pads::polygon(pads::bore(item), gap + 2e-6, pads::Fit::around));
+  }
   void track(const Json& trace, double gap)
   {
     const double r = dimension(trace.at("width")) / 2 + gap + 2e-6;
@@ -223,7 +283,7 @@ public:
       first = false;
     }
   }
-  Json render(bool remove, double minimum, std::string base, bool components)
+  Json render(bool remove, double minimum, std::string& text, bool components)
   {
     strips();
     struct Island {
@@ -241,13 +301,19 @@ public:
         if (p[0] >= std::lerp(t.left, t.topLeft, f) && p[0] <= std::lerp(t.right, t.topRight, f))
           island.anchored = true;
       }
+      if (island.anchored || anchorCopper.empty()) continue;
+      pads::Shape tile{.points = {{t.left, t.y0}, {t.right, t.y0}}, .radius = 0};
+      if (t.left == t.right) tile.points.pop_back();
+      tile.points.push_back({t.topRight, t.y1});
+      if (t.topLeft != t.topRight) tile.points.push_back({t.topLeft, t.y1});
+      island.anchored = std::ranges::any_of(
+        anchorCopper, [&](const pads::Shape& copper) { return pads::overlaps(tile, copper); });
     }
     const auto discard = [&](const Island& item) {
       return item.area + eps < minimum || (remove && !item.anchored);
     };
     Json regions = Json::array(), groups = Json::array();
     double area = 0;
-    std::string text;
     for (std::size_t i = 0; i < tiles.size(); ++i) {
       const auto& t = tiles[i];
       if (discard(islands.at(root(i)))) continue;
@@ -268,9 +334,6 @@ public:
       text += "G37*\n";
     }
     const bool valid = !regions.empty();
-    check(base.ends_with("M02*\n"), "Missing Gerber terminator");
-    base.insert(base.size() - 5, "%LPD*%\nG01*\n" + text);
-    check(base.size() <= 1024uz * 1024, "Reduce Gerber layer size");
     Json result{{"valid", valid},
                 {"regions", std::move(regions)},
                 {"islandCount", islands.size()},
@@ -279,18 +342,12 @@ public:
                 {"removedCount", std::ranges::count_if(
                                    islands, [&](const auto& item) { return discard(item.second); })}};
     if (components) result["groups"] = std::move(groups);
-    if (valid) result["gerber"] = std::move(base);
-    else result["reason"] = "No copper remains after clipping and island removal";
+    if (!valid) result["reason"] = "No copper remains after clipping and island removal";
     return result;
   }
 };
-}  // namespace
 
-Json zones(const Json& args)
-{
-  return zoneTiles(args, nullptr);
-}
-Json zoneTiles(const Json& args, const Json& reservations)
+Json fillZone(const Json& args, const Json& reservations, bool artwork)
 {
   check(args.contains("board") != args.contains("project"), "Supply board or project");
   const auto board =
@@ -299,13 +356,12 @@ Json zoneTiles(const Json& args, const Json& reservations)
       : pcb(
           execute({{"action", "inspect"}, {"project", args.at("project")}}).at("report").at("assembly"))
           .at("expanded");
-  pads::requireRound(board, "zones");
   const auto& rawLayer = args.at("layer");
   check(rawLayer.is_number_integer() && rawLayer >= 1 && rawLayer <= 8, "Layer outside stack");
   const int layer = rawLayer.get<int>();
   const auto net = args.at("net").get<std::string>();
   check(!net.empty(), "Missing net");
-  const auto files = multilayerFiles(board);
+  const auto files = artwork ? multilayerFiles(board) : Json();
   const int count = board.at("layers").get<int>();
   check(layer <= count, "Layer outside stack");
   const double width = dimension(board.at("width")), height = dimension(board.at("height"));
@@ -338,6 +394,7 @@ Json zoneTiles(const Json& args, const Json& reservations)
   }
   for (const auto& plane : board.value("planes", empty))
     check(plane.at("layer") != layer, "Replace existing plane before filling this layer");
+  const auto drills = pads::unplated(board);
   bool known = false;
   for (const auto *key : {"pads", "vias"}) {
     for (const auto& item : board.value(key, empty)) {
@@ -346,20 +403,53 @@ Json zoneTiles(const Json& args, const Json& reservations)
       if (std::string_view(key) == "vias") {
         if (layer < item.value("fromLayer", 1) || layer > item.value("toLayer", count)) continue;
       } else if (item.value("drill", 0.0) == 0 && item.value("layer", 1) != layer) continue;
-      fill.pad({dimension(item.at("x")), dimension(item.at("y"))}, dimension(item.at("diameter")) / 2,
-               same, same ? gap : c, spoke);
+      const Point center{dimension(item.at("x")), dimension(item.at("y"))};
+      if (std::string_view(key) == "pads") {
+        const auto copper = pads::outline(item);
+        // A ring around an unplated hole has its position in the hole, where no copper is.
+        const bool drilledAway = std::ranges::any_of(drills, [&](const pads::Hole& hole) {
+          return pads::gap({pads::bore(hole)}, {{.points = {center}, .radius = 0}}) <= 0;
+        });
+        if (!copper.round() || drilledAway) {
+          fill.shaped(copper, center, same, same ? gap : c, spoke);
+          continue;
+        }
+      }
+      fill.pad(center, dimension(item.at("diameter")) / 2, same, same ? gap : c, spoke);
     }
   }
+  // Copper of the hole's own net may reach the hole.
+  for (const auto& hole : drills) fill.hole(hole, hole.net == net ? 0 : c);
   for (const auto& trace : board.value("traces", empty)) {
     if (trace.at("net") == net) known = true;
     else if (trace.value("layer", 1) == layer) fill.track(trace, c);
   }
   check(known || !args.contains("project"), "No conductor for zone net on project board");
-  auto result =
-    fill.render(args.value("removeIslands", false), minimum,
-                files.at("copperLayers").at(layer - 1).get<std::string>(), !reservations.is_null());
+  std::string text;
+  auto result = fill.render(args.value("removeIslands", false), minimum, text, !reservations.is_null());
+  if (artwork) {
+    auto base = files.at("copperLayers").at(layer - 1).get<std::string>();
+    check(base.ends_with("M02*\n"), "Missing Gerber terminator");
+    base.insert(base.size() - 5, "%LPD*%\nG01*\n" + text);
+    check(base.size() <= 1024uz * 1024, "Reduce Gerber layer size");
+    if (result.at("valid") == true) result["gerber"] = std::move(base);
+  }
   result["net"] = net;
   result["layer"] = layer;
   return result;
+}
+}  // namespace
+
+Json zones(const Json& args)
+{
+  return zoneTiles(args, nullptr);
+}
+Json zoneRegions(const Json& args, const Json& reservations)
+{
+  return fillZone(args, reservations, false);
+}
+Json zoneTiles(const Json& args, const Json& reservations)
+{
+  return fillZone(args, reservations, true);
 }
 }  // namespace scadagent::eda

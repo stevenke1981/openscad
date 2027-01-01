@@ -516,7 +516,9 @@ void checkRouting(const Json& base)
   across["connect"] = {{"1", "mid"}};
   across["route"] = {{"grid", 0.5}, {"width", 0.4}};
   assert(eda::placeComponent(across).at("valid") == true);
-  assert(refused("dfm", {{"project", project}}).contains("round pads only"));
+  // dfm takes the pads of the custom footprint: six resistor and source holes, one pin and the locating
+  // hole.
+  assert(session.call("dfm", {{"project", project}}).at("holeCount") == 8);
 }
 
 void checkSession(const Json& base)

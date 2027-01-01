@@ -7,18 +7,38 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 namespace scadagent::eda {
 namespace {
+std::vector<pads::Shape> disc(const Point& center, double radius)
+{
+  std::vector<pads::Shape> result(1);
+  result.front().points.push_back(center);
+  result.front().radius = radius;
+  return result;
+}
 struct Hole {
   Point center;
-  double radius;
+  double radius;  // half of the width of a slot
   std::string id;
   int low, high;
+  pads::Segment axis{};  // from end to end of a slot, both ends on the centre otherwise
+};
+// Solder mask opening: the outline of a pad or unplated hole widened by the mask clearance.
+struct Opening {
+  Point center;
+  double radius;  // of a round opening
+  std::string id;
+  int low, high;
+  std::vector<pads::Shape> shapes{};  // set for every other opening
+  std::string ring{};                 // unplated hole that this opening belongs to
+  std::vector<pads::Shape> copper() const { return shapes.empty() ? disc(center, radius) : shapes; }
 };
 void expect(bool ok, const char *message)
 {
@@ -44,17 +64,12 @@ Json fabricationBoard(const Json& args)
          "Use explicit polygon zones instead of full-plane artwork");
   expect(board.value("placements", Json::array()).empty() || board.contains("pads"),
          "Expand PCB placements first or provide a project");
-  pads::requireRound(board, "dfm");
   (void)multilayerFiles(board);
   return board;
 }
-Json dfm(const Json& args)
+namespace {
+Json ruleSet(const Json& args)
 {
-  auto board = fabricationBoard(args);
-  const int count = board.at("layers");
-  const double w = board.at("width"), h = board.at("height");
-  const double thickness = board.value("thickness", 1.6);
-  expect(thickness > 0 && thickness <= 100, "Invalid board thickness");
   Json rules{{"minTrackMm", 0.1},    {"minGapMm", 0.1},        {"minDrillMm", 0.15},
              {"minRingMm", 0.075},   {"minEdgeMm", 0.2},       {"minHoleGapMm", 0.15},
              {"minMaskWebMm", 0.08}, {"maxAspect", 10.0},      {"maxBlindAspect", 1.5},
@@ -67,23 +82,16 @@ Json dfm(const Json& args)
       rules[key] = dimension(value);
     }
   }
-  auto tested = board;
-  tested["clearance"] = std::max(board.value("clearance", 0.2), rules.at("minGapMm").get<double>());
-  const auto checked = multilayer(tested);
-  Json issues = Json::array();
-  for (const auto& v : checked.at("violations")) {
-    if (v.at("type") == "clearance")
-      issues.push_back({{"code", "minGapMm"},
-                        {"id", v.at("a").get<std::string>() + "/" + v.at("b").get<std::string>()},
-                        {"actualMm", v.at("actual")},
-                        {"requiredMm", v.at("required")},
-                        {"layer", v.at("layer")}});
-    else
-      issues.push_back({{"code", "drc." + v.at("type").get<std::string>()},
-                        {"id", v.value("item", "board")},
-                        {"detail", v}});
-  }
-  std::size_t checks = 1;
+  return rules;
+}
+// Appends the issues of drills, rings, mask, silk and edges. Returns the number of holes.
+std::size_t geometry(const Json& board, const Json& args, const Json& rules, Json& issues,
+                     std::size_t& checks)
+{
+  const int count = board.at("layers");
+  const double w = board.at("width"), h = board.at("height");
+  const double thickness = board.value("thickness", 1.6);
+  expect(thickness > 0 && thickness <= 100, "Invalid board thickness");
   const auto check = [&](const char *key, const std::string& id, double actual, bool maximum = false) {
     ++checks;
     const double limit = rules.at(key);
@@ -98,9 +106,21 @@ Json dfm(const Json& args)
   auto const edge = [&](const Point& p, double r) {
     return std::min({p[0], w - p[0], p[1], h - p[1]}) - r;
   };
+  const auto nearestEdge = [&](const std::vector<pads::Shape>& copper) {
+    double result = std::numeric_limits<double>::infinity();
+    for (const auto& shape : copper)
+      for (const auto& p : shape.points) result = std::min(result, edge(p, shape.radius));
+    return result;
+  };
+  const auto widened = [](std::vector<pads::Shape> copper, double grow) {
+    for (auto& shape : copper) shape.radius += grow;
+    return copper;
+  };
   const auto empty = Json::array();
-  std::vector<Hole> holes, openings;
+  std::vector<Hole> holes;
+  std::vector<Opening> openings;
   const double expansion = rules.at("maskClearanceMm");
+  const auto unplated = pads::unplated(board);
   for (const bool via : {false, true}) {
     std::size_t index = 0;
     for (const auto& item : board.value(via ? "vias" : "pads", empty)) {
@@ -108,37 +128,94 @@ Json dfm(const Json& args)
         via ? item.value("id", "via" + std::to_string(++index)) : item.at("name").get<std::string>();
       const double drill = item.value("drill", 0.), radius = item.at("diameter").get<double>() / 2;
       const Point c{item.at("x"), item.at("y")};
-      check("minEdgeMm", name, edge(c, radius));
+      // Vias and plain discs need their radius only.
+      std::vector<pads::Shape> copper;
+      if (!via) {
+        const auto outline = pads::outline(item);
+        if (!outline.round()) copper = pads::shapes(outline);
+      }
+      check("minEdgeMm", name, copper.empty() ? edge(c, radius) : nearestEdge(copper));
       const int low = drill > 0 ? item.value("fromLayer", 1) : item.value("layer", 1);
       const int high = drill > 0 ? item.value("toLayer", count) : low;
       if (drill > 0) {
+        const auto slot = via ? std::nullopt : pads::hole(item);
+        const auto axis = slot ? slot->axis() : pads::Segment{c, c};
         check("minDrillMm", name, drill);
-        check("minRingMm", name, radius - drill / 2);
+        if (copper.empty() && !(slot && slot->slot())) check("minRingMm", name, radius - drill / 2);
+        else {
+          // Never more than the real ring: a hole across two shapes counts its depth in one of them.
+          const auto around = copper.empty() ? disc(c, radius) : copper;
+          check("minRingMm", name, pads::depth(around, axis) - drill / 2);
+        }
         check(high - low == count - 1 ? "maxAspect" : "maxBlindAspect", name,
               thickness * (high - low) / ((count - 1) * drill), true);
-        holes.push_back({.center = c, .radius = drill / 2, .id = name, .low = low, .high = high});
+        holes.push_back(
+          {.center = c, .radius = drill / 2, .id = name, .low = low, .high = high, .axis = axis});
       }
+      std::string ring;
+      if (!via && drill == 0)
+        for (const auto& hole : unplated) {
+          if (hole.net.empty() || hole.net != item.value("net", std::string{}) ||
+              std::hypot(hole.center[0] - c[0], hole.center[1] - c[1]) > 1e-6)
+            continue;
+          ring = hole.name;
+          const auto around = copper.empty() ? disc(c, radius) : copper;
+          check("minRingMm", name + "/" + hole.name,
+                pads::depth(around, hole.axis()) - hole.diameter / 2);
+        }
       if (low == 1 || high == count)
-        openings.push_back(
-          {.center = c, .radius = radius + expansion, .id = name, .low = low, .high = high});
+        openings.push_back({.center = c,
+                            .radius = radius + expansion,
+                            .id = name,
+                            .low = low,
+                            .high = high,
+                            .shapes = widened(copper, expansion),
+                            .ring = ring});
     }
   }
+  for (const auto& hole : unplated) {
+    const std::vector<pads::Shape> bore{pads::bore(hole)};
+    check("minDrillMm", hole.name, hole.diameter);
+    check("minEdgeMm", hole.name, nearestEdge(bore));
+    holes.push_back({.center = hole.center,
+                     .radius = hole.diameter / 2,
+                     .id = hole.name,
+                     .low = 1,
+                     .high = count,
+                     .axis = hole.axis()});
+    openings.push_back({.center = hole.center,
+                        .radius = hole.diameter / 2 + expansion,
+                        .id = hole.name,
+                        .low = 1,
+                        .high = count,
+                        .shapes = hole.slot() ? widened(bore, expansion) : std::vector<pads::Shape>{},
+                        .ring = hole.name});
+  }
   expect(openings.size() + holes.size() <= 4096, "Too many mask and drill features");
-  const auto spacing = [&](const std::vector<Hole>& items, bool mask) {
-    for (std::size_t i = 0; i < items.size(); ++i)
-      for (std::size_t j = 0; j < i; ++j) {
-        const auto& a = items[i];
-        const auto& b = items[j];
-        if (mask) {
-          if (!(a.low == 1 && b.low == 1) && !(a.high == count && b.high == count)) continue;
-        } else if (a.low >= b.high || a.high <= b.low) continue;
-        const double gap =
-          std::hypot(a.center[0] - b.center[0], a.center[1] - b.center[1]) - a.radius - b.radius;
-        check(mask ? "minMaskWebMm" : "minHoleGapMm", a.id + "/" + b.id, gap);
-      }
-  };
-  spacing(holes, false);
-  spacing(openings, true);
+  const auto apart = [](const Point& a, const Point& b) { return std::hypot(a[0] - b[0], a[1] - b[1]); };
+  for (std::size_t i = 0; i < holes.size(); ++i)
+    for (std::size_t j = 0; j < i; ++j) {
+      const auto& a = holes[i];
+      const auto& b = holes[j];
+      if (a.low >= b.high || a.high <= b.low) continue;
+      const bool round = a.axis.first == a.axis.second && b.axis.first == b.axis.second;
+      const double between =
+        round ? apart(a.center, b.center)
+              : segmentDistance(a.axis.first, a.axis.second, b.axis.first, b.axis.second);
+      check("minHoleGapMm", a.id + "/" + b.id, between - a.radius - b.radius);
+    }
+  for (std::size_t i = 0; i < openings.size(); ++i)
+    for (std::size_t j = 0; j < i; ++j) {
+      const auto& a = openings[i];
+      const auto& b = openings[j];
+      if (!(a.low == 1 && b.low == 1) && !(a.high == count && b.high == count)) continue;
+      // The opening of an unplated hole lies inside the opening of its own ring.
+      if (!a.ring.empty() && a.ring == b.ring) continue;
+      const double gap = a.shapes.empty() && b.shapes.empty()
+                           ? apart(a.center, b.center) - a.radius - b.radius
+                           : pads::gap(a.copper(), b.copper());
+      check("minMaskWebMm", a.id + "/" + b.id, gap);
+    }
   for (const auto& trace : board.value("traces", empty)) {
     const auto id = trace.value("id", trace.value("net", "trace"));
     const double width = trace.at("width");
@@ -162,19 +239,61 @@ Json dfm(const Json& args)
       for (const auto& pad : openings) {
         if (side == "top" ? pad.low != 1 : pad.high != count) continue;
         ++checks;
-        if (segmentDistance(line[i - 1], line[i], pad.center, pad.center) < pad.radius + width / 2) {
+        bool crosses =
+          segmentDistance(line[i - 1], line[i], pad.center, pad.center) < pad.radius + width / 2;
+        if (!pad.shapes.empty()) {
+          auto stroke = disc(line[i - 1], width / 2);
+          stroke.front().points.push_back(line[i]);
+          crosses = pads::gap(stroke, pad.shapes) < 0;
+        }
+        if (crosses) {
           expect(issues.size() < 4096, "Too many silk conflicts");
           issues.push_back({{"code", "silkOnOpening"}, {"id", id}, {"pad", pad.id}, {"layer", side}});
         }
       }
     }
   }
+  return holes.size();
+}
+}  // namespace
+Json dfmGeometry(const Json& board, const Json& args)
+{
+  const Json rules = ruleSet(args);
+  Json issues = Json::array();
+  std::size_t checks = 0;
+  const auto holes = geometry(board, args, rules, issues, checks);
+  return {{"issues", std::move(issues)}, {"checks", checks}, {"holeCount", holes}, {"rules", rules}};
+}
+Json dfm(const Json& args)
+{
+  auto board = fabricationBoard(args);
+  const double thickness = board.value("thickness", 1.6);
+  expect(thickness > 0 && thickness <= 100, "Invalid board thickness");
+  const Json rules = ruleSet(args);
+  auto tested = board;
+  tested["clearance"] = std::max(board.value("clearance", 0.2), rules.at("minGapMm").get<double>());
+  const auto checked = multilayer(tested);
+  Json issues = Json::array();
+  for (const auto& v : checked.at("violations")) {
+    if (v.at("type") == "clearance")
+      issues.push_back({{"code", "minGapMm"},
+                        {"id", v.at("a").get<std::string>() + "/" + v.at("b").get<std::string>()},
+                        {"actualMm", v.at("actual")},
+                        {"requiredMm", v.at("required")},
+                        {"layer", v.at("layer")}});
+    else
+      issues.push_back({{"code", "drc." + v.at("type").get<std::string>()},
+                        {"id", v.value("item", "board")},
+                        {"detail", v}});
+  }
+  std::size_t checks = 1;
+  const auto holes = geometry(board, args, rules, issues, checks);
   return {{"valid", issues.empty()},
           {"issues", std::move(issues)},
           {"checks", checks},
           {"rules", rules},
           {"board", std::move(board)},
-          {"holeCount", holes.size()},
+          {"holeCount", holes},
           {"assumption",
            "Aspect ratio uses equally spaced copper layers. Review actual process limits with your "
            "fabricator."}};

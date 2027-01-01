@@ -2,6 +2,7 @@
 #include "agent.h"
 #include "eda/project.h"
 #include "multilayer/factory.h"
+#include "pads/pads.h"
 #include "zones/zones.h"
 #include <algorithm>
 #include <cmath>
@@ -57,6 +58,13 @@ struct Metal {
   std::size_t node;
   Point a, b;
   double radius;
+  // Outline of a pad that is not a disc. a and b are then its position and radius is unused.
+  std::vector<pads::Shape> copper{};
+  std::vector<pads::Shape> shapes() const
+  {
+    if (!copper.empty()) return copper;
+    return {{.points = a == b ? Polygon{a} : Polygon{a, b}, .radius = radius}};
+  }
 };
 struct Region {
   std::size_t fill, node;
@@ -76,6 +84,11 @@ double area(const Polygon& p)
 // Point tangency alone does not establish a connection.
 bool meets(const Polygon& p, const Metal& m)
 {
+  if (!m.copper.empty()) {
+    const pads::Shape region{.points = p, .radius = 0};
+    return std::ranges::any_of(m.copper,
+                               [&](const pads::Shape& shape) { return pads::overlaps(region, shape); });
+  }
   bool inside = true;
   for (std::size_t i = 0; i < p.size(); ++i) {
     const auto a = p[i], b = p[(i + 1) % p.size()];
@@ -123,22 +136,35 @@ std::vector<Metal> conductors(const Json& board, Graph& graph)
       } else {
         const bool smd = pad && part.value("drill", 0.) == 0;
         const Point center{part.at("x"), part.at("y")};
+        std::vector<pads::Shape> copper;
+        if (pad) {
+          // The enclosing circle of another pad would connect copper that never touches it.
+          const auto outline = pads::outline(part);
+          if (!outline.round()) copper = pads::shapes(outline);
+        }
         result.push_back({.net = net,
                           .low = smd ? layer : part.value("fromLayer", 1),
                           .high = smd ? layer : part.value("toLayer", count),
                           .node = node,
                           .a = center,
                           .b = center,
-                          .radius = part.at("diameter").get<double>() / 2});
+                          .radius = part.at("diameter").get<double>() / 2,
+                          .copper = std::move(copper)});
       }
       require(result.size() <= 2048, "Too many plane connectivity segments");
     }
   }
   for (const auto& m : result)
     for (const auto& n : result)
-      if (m.node < n.node && m.net == n.net && m.low <= n.high && n.low <= m.high &&
-          segmentDistance(m.a, m.b, n.a, n.b) < m.radius + n.radius - 1e-9)
-        graph.join(m.node, n.node);
+      if (m.node < n.node && m.net == n.net && m.low <= n.high && n.low <= m.high) {
+        bool touch = false;
+        if (m.copper.empty() && n.copper.empty())
+          touch = segmentDistance(m.a, m.b, n.a, n.b) < m.radius + n.radius - 1e-9;
+        else
+          for (const auto& first : m.shapes())
+            for (const auto& second : n.shapes()) touch = touch || pads::overlaps(first, second);
+        if (touch) graph.join(m.node, n.node);
+      }
   return result;
 }
 std::string contour(const Polygon& p)
