@@ -8,6 +8,7 @@
 #include <ios>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -60,20 +61,134 @@ bool inside(Point p, const std::vector<Segment>& polygon)
   }
   return !(positive && negative);
 }
+
+std::vector<Segment> edges(const std::vector<Point>& points)
+{
+  if (points.size() < 3) return {{points.front(), points.back()}};
+  std::vector<Segment> result;
+  result.reserve(points.size());
+  for (std::size_t i = 0; i < points.size(); ++i)
+    result.emplace_back(points[i], points[(i + 1) % points.size()]);
+  return result;
+}
+
+double cross(Point a, Point b, Point c)
+{
+  return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+}
+
+// Counterclockwise and convex. Rejects repeated points and crossing outlines.
+std::vector<Point> convex(std::vector<Point> points)
+{
+  if (points.size() < 3) return points;
+  double area = 0, turn = 0;
+  for (std::size_t i = 0; i < points.size(); ++i) {
+    const auto &a = points[i], &b = points[(i + 1) % points.size()],
+               &c = points[(i + 2) % points.size()];
+    area += a[0] * b[1] - a[1] * b[0];
+    const double first = std::atan2(b[1] - a[1], b[0] - a[0]),
+                 second = std::atan2(c[1] - b[1], c[0] - b[0]);
+    turn += std::remainder(second - first, 2 * std::numbers::pi);
+    if (near(std::hypot(b[0] - a[0], b[1] - a[1]), 0))
+      throw std::invalid_argument("pad shape repeats a point");
+  }
+  if (std::abs(area) < 1e-9) throw std::invalid_argument("pad shape has no area");
+  if (area < 0) std::ranges::reverse(points);
+  bool valid = near(std::abs(turn), 2 * std::numbers::pi);
+  for (std::size_t i = 0; i < points.size(); ++i)
+    valid = valid &&
+            cross(points[i], points[(i + 1) % points.size()], points[(i + 2) % points.size()]) >= -1e-7;
+  if (!valid) throw std::invalid_argument("pad shapes must be convex. Split the outline");
+  return points;
+}
+
+Outline general(const Json& pad, const Json& list)
+{
+  if (!list.is_array() || list.empty() || list.size() > 256)
+    throw std::invalid_argument("pad outline needs 1-256 shapes");
+  Outline result{.center = {number(pad, "x"), number(pad, "y")}};
+  double reach = 0;
+  Point extent{};
+  for (const auto& item : list) {
+    if (!item.is_object() || !item.contains("points") || !item.at("points").is_array() ||
+        item.at("points").empty() || item.at("points").size() > 128)
+      throw std::invalid_argument("each pad shape needs 1-128 points");
+    Shape shape{.points = {}, .radius = number(item, "radius")};
+    for (const auto& point : item.at("points")) {
+      if (!point.is_array() || point.size() != 2 || !point[0].is_number() || !point[1].is_number())
+        throw std::invalid_argument("pad shape points must be numeric [x,y]");
+      const Point p{point[0].get<double>(), point[1].get<double>()};
+      if (!std::isfinite(p[0]) || !std::isfinite(p[1]) || std::hypot(p[0], p[1]) > 1'000'000)
+        throw std::invalid_argument("pad shape point is out of range");
+      shape.points.push_back(p);
+      reach = std::max(reach, std::hypot(p[0], p[1]) + shape.radius);
+      for (const std::size_t axis : {0uz, 1uz})
+        extent.at(axis) = std::max(extent.at(axis), std::abs(p.at(axis)) + shape.radius);
+    }
+    if (shape.radius < 0 || (shape.points.size() < 3 && shape.radius < 1e-6))
+      throw std::invalid_argument("pad shape radius must be positive for points and lines");
+    shape.points = convex(std::move(shape.points));
+    result.shapes.push_back(std::move(shape));
+  }
+  if (std::abs(2 * reach - number(pad, "diameter")) > 1e-6)
+    throw std::invalid_argument("pad diameter must be twice the reach of its shapes");
+  if (gap(result.shapes, {{.points = {{0, 0}}, .radius = 0}}) > 1e-6)
+    throw std::invalid_argument("the pad position must lie on its copper");
+  result.width = 2 * extent[0];
+  result.height = 2 * extent[1];
+  return result;
+}
+
+void readSlot(const Json& item, Hole& hole)
+{
+  hole.length = hole.diameter;
+  if (!item.contains("oblong")) return;
+  const auto& slot = item.at("oblong");
+  if (!slot.is_object()) throw std::invalid_argument("oblong must be an object");
+  hole.length = number(slot, "length");
+  if (hole.length <= hole.diameter + tolerance)
+    throw std::invalid_argument("oblong length must exceed its width");
+  hole.rotation = std::fmod(number(slot, "rotation"), 180.0);
+  if (hole.rotation < 0) hole.rotation += 180;
+}
 }  // namespace
+
+Segment Hole::axis() const
+{
+  const auto reach = turned({(length - diameter) / 2, 0}, rotation);
+  return {{center[0] - reach[0], center[1] - reach[1]}, {center[0] + reach[0], center[1] + reach[1]}};
+}
+
+std::optional<Hole> hole(const Json& pad)
+{
+  if (!pad.contains("drill") || pad.at("drill").is_null() || pad.at("drill") == 0) return std::nullopt;
+  Hole result{.name = pad.value("name", std::string{}),
+              .center = {number(pad, "x"), number(pad, "y")},
+              .diameter = number(pad, "drill")};
+  if (result.diameter < 1e-6) throw std::invalid_argument("drill diameter must be positive");
+  readSlot(pad, result);
+  return result;
+}
 
 bool Outline::round() const
 {
-  return near(width, height) && near(corner, width / 2);
+  return shapes.empty() && near(width, height) && near(corner, width / 2);
 }
 
 double Outline::enclosing() const
 {
+  if (!shapes.empty()) {
+    double reach = 0;
+    for (const auto& shape : shapes)
+      for (const auto& p : shape.points) reach = std::max(reach, std::hypot(p[0], p[1]) + shape.radius);
+    return 2 * reach;
+  }
   return std::hypot(width - 2 * corner, height - 2 * corner) + 2 * corner;
 }
 
 Point Outline::extent() const
 {
+  if (!shapes.empty()) return {width / 2, height / 2};
   Point reach{corner, corner};
   const Point x = turned({width / 2 - corner, 0}, rotation),
               y = turned({0, height / 2 - corner}, rotation);
@@ -84,6 +199,7 @@ Point Outline::extent() const
 
 Outline normalized(Outline shape)
 {
+  if (!shape.shapes.empty()) return shape;
   shape.rotation = std::fmod(shape.rotation, 180.0);
   if (shape.rotation < 0) shape.rotation += 180;
   if (near(shape.rotation, 180) || near(shape.rotation, 0)) shape.rotation = 0;
@@ -97,6 +213,8 @@ Outline normalized(Outline shape)
 
 Outline outline(const Json& pad)
 {
+  if (pad.contains("outline") && pad.at("outline").is_object() && pad.at("outline").contains("shapes"))
+    return general(pad, pad.at("outline").at("shapes"));
   Outline shape{.center = {number(pad, "x"), number(pad, "y")}};
   if (!pad.contains("outline")) {
     shape.width = shape.height = number(pad, "diameter");
@@ -117,8 +235,60 @@ Outline outline(const Json& pad)
   return normalized(shape);
 }
 
+std::vector<Shape> shapes(const Outline& shape)
+{
+  if (shape.shapes.empty()) {
+    const auto simple = core(shape);
+    Shape result{.points = {simple.edges.front().first}, .radius = simple.radius};
+    if (simple.filled)
+      for (std::size_t i = 1; i < simple.edges.size(); ++i)
+        result.points.push_back(simple.edges[i].first);
+    else if (simple.edges.front().first != simple.edges.front().second)
+      result.points.push_back(simple.edges.front().second);
+    return {result};
+  }
+  auto result = shape.shapes;
+  for (auto& item : result)
+    for (auto& p : item.points) p = {p[0] + shape.center[0], p[1] + shape.center[1]};
+  return result;
+}
+
+double gap(const std::vector<Shape>& a, const std::vector<Shape>& b)
+{
+  double result = std::numeric_limits<double>::infinity();
+  for (const auto& x : a)
+    for (const auto& y : b)
+      result = std::min(result, coreDistance(edges(x.points), x.points.size() > 2, edges(y.points),
+                                             y.points.size() > 2) -
+                                  x.radius - y.radius);
+  return result;
+}
+
+double depth(const std::vector<Shape>& copper, const Segment& axis)
+{
+  double best = -std::numeric_limits<double>::infinity();
+  for (const auto& shape : copper) {
+    double depth = std::numeric_limits<double>::infinity();
+    for (const auto& p : {axis.first, axis.second}) {
+      const auto outline = edges(shape.points);
+      double distance = std::numeric_limits<double>::infinity();
+      for (const auto& [a, b] : outline) distance = std::min(distance, segmentDistance(p, p, a, b));
+      if (shape.points.size() < 3 || !inside(p, outline)) distance = -distance;
+      depth = std::min(depth, distance + shape.radius);
+    }
+    best = std::max(best, depth);
+  }
+  return best;
+}
+
 Core core(const Outline& shape)
 {
+  if (!shape.shapes.empty()) {
+    if (shape.shapes.size() > 1)
+      throw std::invalid_argument("this check does not support pads with several shapes");
+    auto single = shapes(shape).front();
+    return {.edges = edges(single.points), .radius = single.radius, .filled = single.points.size() > 2};
+  }
   const double w = std::max(0.0, shape.width / 2 - shape.corner);
   const double h = std::max(0.0, shape.height / 2 - shape.corner);
   const auto at = [&](double x, double y) {
@@ -139,6 +309,13 @@ Core core(const Outline& shape)
 
 bool inBounds(const Outline& shape, double width, double height)
 {
+  if (!shape.shapes.empty())
+    return std::ranges::all_of(shapes(shape), [&](const Shape& item) {
+      return std::ranges::all_of(item.points, [&](const Point& p) {
+        return p[0] >= item.radius && p[1] >= item.radius && p[0] + item.radius <= width &&
+               p[1] + item.radius <= height;
+      });
+    });
   const auto reach = shape.extent();
   return shape.center[0] - reach[0] >= 0 && shape.center[1] - reach[1] >= 0 &&
          shape.center[0] + reach[0] <= width && shape.center[1] + reach[1] <= height;
@@ -161,21 +338,51 @@ double coreDistance(const std::vector<Segment>& a, bool aFilled, const std::vect
   return result;
 }
 
-Capsule capsule(const Json& pad)
+std::vector<Capsule> capsules(const Json& pad)
 {
   const auto shape = outline(pad);
+  if (!shape.shapes.empty()) {
+    std::vector<Capsule> result;
+    for (const auto& item : shapes(shape)) {
+      // Along the longest diagonal, wide enough for every other corner.
+      Capsule best{.a = item.points.front(), .b = item.points.front(), .radius = 0};
+      for (const auto& a : item.points)
+        for (const auto& b : item.points)
+          if (std::hypot(a[0] - b[0], a[1] - b[1]) >
+              std::hypot(best.a[0] - best.b[0], best.a[1] - best.b[1]))
+            best = {.a = a, .b = b, .radius = 0};
+      for (const auto& p : item.points)
+        best.radius = std::max(best.radius, segmentDistance(p, p, best.a, best.b));
+      best.radius += item.radius;
+      result.push_back(best);
+    }
+    return result;
+  }
   const double half = shape.narrow() / 2, reach = std::max(shape.width, shape.height) / 2 - half;
   const Point along =
     turned(shape.width >= shape.height ? Point{reach, 0} : Point{0, reach}, shape.rotation);
   // The segment ends are at the centres of the largest circles that fit into the pad ends.
   const double free = half - shape.corner;
-  return {.a = {shape.center[0] - along[0], shape.center[1] - along[1]},
-          .b = {shape.center[0] + along[0], shape.center[1] + along[1]},
-          .radius = std::hypot(free, free) + shape.corner};
+  return {{.a = {shape.center[0] - along[0], shape.center[1] - along[1]},
+           .b = {shape.center[0] + along[0], shape.center[1] + along[1]},
+           .radius = std::hypot(free, free) + shape.corner}};
 }
 
 std::string scad(const Outline& shape, double grow)
 {
+  if (!shape.shapes.empty()) {
+    std::string text =
+      "translate([" + fixed(shape.center[0]) + "," + fixed(shape.center[1]) + "]) union(){";
+    for (const auto& item : shape.shapes) {
+      std::string points;
+      for (const auto& p : item.points)
+        points += (points.empty() ? "[" : ",[") + fixed(p[0]) + "," + fixed(p[1]) + "]";
+      const double radius = item.radius + grow;
+      if (near(radius, 0)) text += "polygon([" + points + "]);";
+      else text += "hull() for(p=[" + points + "]) translate(p) circle(r=" + fixed(radius) + ");";
+    }
+    return text + "}";
+  }
   const double corner = shape.corner + grow;
   const std::string place =
     "translate([" + fixed(shape.center[0]) + "," + fixed(shape.center[1]) + "]) ";
@@ -190,6 +397,8 @@ std::string scad(const Outline& shape, double grow)
 
 Aperture aperture(const Outline& shape, double grow)
 {
+  if (!shape.shapes.empty())
+    throw std::invalid_argument("Gerber output does not support pads with shapes yet");
   if (shape.round()) return roundAperture(shape.width + 2 * grow);
   return {.width = shape.width + 2 * grow,
           .height = shape.height + 2 * grow,
@@ -244,6 +453,8 @@ std::vector<Hole> unplated(const Json& board)
     result.push_back({.name = item.at("name").get<std::string>(),
                       .center = {number(item, "x"), number(item, "y")},
                       .diameter = number(item, "diameter")});
+    readSlot(item, result.back());
+    if (item.contains("net")) result.back().net = item.at("net").get<std::string>();
     if (result.back().diameter < 1e-6) throw std::invalid_argument("drill diameter must be positive");
   }
   return result;
@@ -253,7 +464,7 @@ void requireRound(const Json& board, std::string_view module)
 {
   const Json empty = Json::array();
   for (const auto& pad : board.contains("pads") ? board.at("pads") : empty)
-    if (pad.contains("outline"))
+    if (pad.contains("outline") || pad.contains("oblong"))
       throw std::invalid_argument(std::string(module) + " supports round pads only. Pad " +
                                   pad.value("name", std::string("?")) +
                                   " has another shape. Use eda pcb or manufacture for this board");

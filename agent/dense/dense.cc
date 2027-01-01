@@ -588,16 +588,23 @@ Json dense(const Json& args)
       .layer = p.value("layer", Json(1)).get<int>(),
       .through = p.contains("drill") && p.at("drill").is_number() && p.at("drill").get<double>() > 0,
       .shapes = {}};
-    const auto shape = pads::capsule(p);
+    const auto copper = pads::capsules(p);
+    const bool joined = pad.through || copper.size() > 1;
     const int first = pad.through ? 1 : pad.layer, last = pad.through ? layerCount : pad.layer;
     for (int l = first; l <= last; ++l) {
       const auto si = router.shapeCount();
       router.addShape({.net = pad.net,
-                       .barrel = pad.through ? "pad:" + pad.name : "",
+                       .barrel = joined ? "pad:" + pad.name : "",
                        .layer = l,
-                       .radius = shape.radius,
-                       .segments = {{.a = shape.a, .b = shape.b}}});
+                       .radius = copper.front().radius,
+                       .segments = {{.a = copper.front().a, .b = copper.front().b}}});
       pad.shapes.push_back(si);
+      for (std::size_t part = 1; part < copper.size(); ++part)
+        router.addShape({.net = pad.net,
+                         .barrel = "pad:" + pad.name,
+                         .layer = l,
+                         .radius = copper[part].radius,
+                         .segments = {{.a = copper[part].a, .b = copper[part].b}}});
     }
     netPads[pad.net].push_back(pads.size());
     pads.push_back(std::move(pad));
@@ -608,7 +615,7 @@ Json dense(const Json& args)
                        .barrel = "",
                        .layer = l,
                        .radius = hole.diameter / 2,
-                       .segments = {{.a = hole.center, .b = hole.center}}});
+                       .segments = {{.a = hole.axis().first, .b = hole.axis().second}}});
   std::size_t segments = 0;
   for (const auto& t : traces) {
     const auto& points = t.at("points");

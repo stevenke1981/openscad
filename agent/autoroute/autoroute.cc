@@ -373,11 +373,11 @@ Json autoroute(const Json& args)
     const bool through =
       pad.contains("drill") && pad.at("drill").is_number() && pad.at("drill").get<double>() > 0;
     if (!through && fieldLayer(pad, 1) != layer) continue;
-    const auto shape = pads::capsule(pad);
-    obstacles.push_back({.a = shape.a, .b = shape.b, .radius = shape.radius});
+    for (const auto& shape : pads::capsules(pad))
+      obstacles.push_back({.a = shape.a, .b = shape.b, .radius = shape.radius});
   }
   for (const auto& hole : pads::unplated(expanded))
-    obstacles.push_back({.a = hole.center, .b = hole.center, .radius = hole.diameter / 2});
+    obstacles.push_back({.a = hole.axis().first, .b = hole.axis().second, .radius = hole.diameter / 2});
   for (const auto& via : vias) {
     if (layer < via.value("fromLayer", 1) || layer > via.value("toLayer", layerCount)) continue;
     if (via.at("net") == net) continue;

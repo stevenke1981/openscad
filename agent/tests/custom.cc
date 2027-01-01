@@ -180,7 +180,7 @@ void checkPads()
     turned["outline"]["corner"] = corner;
     turned["diameter"] = std::hypot(2 - 2 * corner, 1 - 2 * corner) + 2 * corner;
     const auto shape = pads::outline(turned);
-    const auto capsule = pads::capsule(turned);
+    const auto capsule = pads::capsules(turned).front();
     const auto exact = pads::core(shape);
     for (const auto& edge : exact.edges)
       assert(scadagent::segmentDistance(edge.first, edge.first, capsule.a, capsule.b) + exact.radius <=

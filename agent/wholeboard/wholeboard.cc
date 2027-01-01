@@ -111,19 +111,20 @@ Analysis analyze(const Json& board)
   for (const auto& pad : pads) {
     const std::string name = text(pad, "name"), net = text(pad, "net");
     const Point at{number(pad, "x"), number(pad, "y")};
-    const auto shape = pads::capsule(pad);
+    const auto shapes = pads::capsules(pad);
     const double drill = pad.value("drill", 0.0);
     const bool through = drill > 0;
     const int layer = pad.value("layer", 1);
     const std::size_t entity = newEntity(net, name, true, at, layer, through);
     need(padEntity.emplace(name, entity).second, "pad names must be unique");
     for (int copperLayer = through ? 1 : layer; copperLayer <= (through ? layers : layer); ++copperLayer)
-      copper.push_back({.entity = entity,
-                        .layer = copperLayer,
-                        .net = net,
-                        .radius = shape.radius,
-                        .a = shape.a,
-                        .b = shape.b});
+      for (const auto& shape : shapes)
+        copper.push_back({.entity = entity,
+                          .layer = copperLayer,
+                          .net = net,
+                          .radius = shape.radius,
+                          .a = shape.a,
+                          .b = shape.b});
   }
   for (const auto& trace : traces) {
     const std::string id = text(trace, "id"), net = text(trace, "net");

@@ -526,7 +526,7 @@ Json boardroute(const Json& args)
   for (const auto& p : padJson) {
     const auto net = str(p.at("net"), "pad.net"), name = str(p.at("name"), "pad.name");
     const P at{num(p.at("x"), "pad.x"), num(p.at("y"), "pad.y")};
-    const auto shape = pads::capsule(p);
+    const auto copper = pads::capsules(p);
     const double dr =
       p.contains("drill") && p.at("drill").is_number() ? p.at("drill").get<double>() : 0.0;
     const int l = layerOf(p);
@@ -539,9 +539,18 @@ Json boardroute(const Json& args)
                         .label = name,
                         .barrel = through ? "pad:" + name : "",
                         .layer = q,
-                        .radius = shape.radius,
-                        .segments = {{.a = shape.a, .b = shape.b}}});
+                        .radius = copper.front().radius,
+                        .segments = {{.a = copper.front().a, .b = copper.front().b}}});
       padShape[name].push_back(si);
+      // Further shapes of one pad are joined like the layers of a plated hole.
+      if (copper.size() > 1) shapes.back().barrel = "pad:" + name;
+      for (std::size_t part = 1; part < copper.size(); ++part)
+        shapes.push_back({.net = net,
+                          .label = name,
+                          .barrel = "pad:" + name,
+                          .layer = q,
+                          .radius = copper[part].radius,
+                          .segments = {{.a = copper[part].a, .b = copper[part].b}}});
     }
   }
   // Unplated holes block every layer and belong to no net.
@@ -552,7 +561,7 @@ Json boardroute(const Json& args)
                         .barrel = "",
                         .layer = l,
                         .radius = hole.diameter / 2,
-                        .segments = {{.a = hole.center, .b = hole.center}}});
+                        .segments = {{.a = hole.axis().first, .b = hole.axis().second}}});
   for (const auto& t : traceJson) {
     const auto net = str(t.at("net"), "trace.net"), id = str(t.at("id"), "trace.id");
     const int l = layerOf(t);

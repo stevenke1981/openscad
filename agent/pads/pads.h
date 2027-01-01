@@ -4,6 +4,7 @@
 
 #include <array>
 #include <compare>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,13 +16,32 @@
 //   "outline": {"width","height","corner","rotation"}   mm, degrees counterclockwise, board Y up
 // and "diameter" holds the smallest enclosing circle, so code that only knows circles never
 // underestimates the copper. Rectangle: corner 0. Oval: corner = half of the shorter side.
+//
+// Any other copper, also copper that is offset from the pad position, is a union of convex shapes:
+//   "outline": {"shapes": [{"points": [[x,y],..], "radius": r}, ..]}
+// Each shape is the convex polygon (or one point, or two ends of a line) widened by radius. The points
+// are mm relative to the pad's x and y in final board orientation. The pad position must lie on copper,
+// because traces end there. "diameter" is twice the largest distance from the position to copper.
+//
+// Holes: "drill" is the diameter, or the width of a slot with
+//   "oblong": {"length","rotation"}   length over both round ends, centred on the pad position
 namespace scadagent::pads {
 
 using Segment = std::pair<Point, Point>;
 
+// Convex polygon, line or point widened by a radius.
+struct Shape {
+  std::vector<Point> points;
+  double radius = 0;
+  auto operator<=>(const Shape&) const = default;
+};
+
 struct Outline {
   Point center{};
   double width = 0, height = 0, corner = 0, rotation = 0;
+  // Relative to the centre. Not empty only for the general form. Then width and height are twice the
+  // largest reach along each axis, corner and rotation are 0.
+  std::vector<Shape> shapes{};
 
   bool round() const;
   double narrow() const { return width < height ? width : height; }
@@ -40,19 +60,28 @@ struct Core {
   double radius = 0;
   bool filled = false;  // edges enclose copper, clockwise or counterclockwise
 };
-Core core(const Outline& shape);
+Core core(const Outline& shape);  // throws if the outline has more than one shape
+
+// Copper of every kind of pad in board coordinates.
+std::vector<Shape> shapes(const Outline& shape);
+// Smallest copper to copper gap. Negative or 0 if they touch.
+double gap(const std::vector<Shape>& a, const std::vector<Shape>& b);
+// How deep the hole with this axis lies inside one shape: distance from the axis to the copper edge.
+// Less than the hole radius means that the hole breaks out. Never overestimates.
+double depth(const std::vector<Shape>& copper, const Segment& axis);
 bool inBounds(const Outline& shape, double width, double height);
 // Distance of two cores without their radii. 0 if they touch or one lies inside the other.
 double coreDistance(const std::vector<Segment>& a, bool aFilled, const std::vector<Segment>& b,
                     bool bFilled);
 
 // One segment and radius that enclose the pad. Routers use it as an obstacle. Exact for circles and
-// ovals, and (sqrt(2)-1)/2 of the shorter side too wide for rectangles.
+// ovals, and (sqrt(2)-1)/2 of the shorter side too wide for rectangles. Pads with shapes give one
+// capsule for each shape.
 struct Capsule {
   Point a{}, b{};
   double radius = 0;
 };
-Capsule capsule(const Json& pad);
+std::vector<Capsule> capsules(const Json& pad);
 
 // 2D OpenSCAD shape with a trailing semicolon, widened by `grow` on every side.
 std::string scad(const Outline& shape, double grow = 0);
@@ -67,13 +96,21 @@ Aperture roundAperture(double diameter);
 // Complete %..*% blocks, one per line: C, R, O or a macro with its use.
 std::string apertureText(int code, const Aperture& shape);
 
-// Unplated holes of custom footprints: board "drills" [{"name","x","y","diameter"}]. They cut every
-// layer and carry no copper and no net.
 struct Hole {
   std::string name;
   Point center{};
-  double diameter = 0;
+  double diameter = 0;  // width of a slot
+  double length = 0;    // over both ends, equal to the diameter for a round hole
+  double rotation = 0;  // degrees, 0 for a round hole
+  std::string net{};    // copper of this net may touch an unplated hole
+
+  bool slot() const { return length > diameter; }
+  Segment axis() const;  // centres of the two round ends
 };
+// Plated hole of a pad, if it has one.
+std::optional<Hole> hole(const Json& pad);
+// Unplated holes of custom footprints: board "drills" [{"name","x","y","diameter","oblong"?,"net"?}].
+// They cut every layer. "net" names the copper ring around the hole, which is a pair of pads of its own.
 std::vector<Hole> unplated(const Json& board);
 
 // For modules that only model round plated pads. Throws and names the first other pad.

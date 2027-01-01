@@ -297,19 +297,20 @@ std::optional<Trace> endpointPreservingDetour(const Trace& stationary, const Tra
       for (std::size_t i = 1; i < proposed.points.size() && safe; ++i)
         for (const auto& pad : pads) {
           if (pad.at("net") == movable.net) continue;
-          const auto shape = pads::capsule(pad);
-          const double radius = shape.radius + movable.width / 2 + clearance;
-          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], shape.a, shape.b) +
-                epsilon <
-              radius) {
-            safe = false;
-            break;
-          }
+          const auto copper = pads::capsules(pad);
+          safe = std::ranges::none_of(copper, [&](const pads::Capsule& shape) {
+            const double radius = shape.radius + movable.width / 2 + clearance;
+            return scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], shape.a,
+                                              shape.b) +
+                     epsilon <
+                   radius;
+          });
+          if (!safe) break;
         }
       for (std::size_t i = 1; i < proposed.points.size() && safe; ++i)
         for (const auto& hole : holes)
-          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], hole.center,
-                                         hole.center) +
+          if (scadagent::segmentDistance(proposed.points[i - 1], proposed.points[i], hole.axis().first,
+                                         hole.axis().second) +
                 epsilon <
               hole.diameter / 2 + movable.width / 2 + clearance)
             safe = false;
