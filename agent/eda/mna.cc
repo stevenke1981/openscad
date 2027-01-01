@@ -6,10 +6,12 @@
 #include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -50,23 +52,67 @@ struct Element {
   double value = 0, ac = 0, ac_phase = 0;
   Waveform wave;
   std::size_t ia = kGround, ib = kGround, branch = kGround;
-  // E and G: control nodes. Q: ia is the collector, ib the base and ie the emitter.
-  std::size_t icp = kGround, icn = kGround, ie = kGround;
+  // E and G: control nodes. Q: ia is the collector, ib the base and ie the emitter. M: ia is the drain,
+  // ib the gate, ie the source and ibulk the bulk.
+  std::size_t icp = kGround, icn = kGround, ie = kGround, ibulk = kGround;
   // F and H: the voltage source whose current they follow.
   std::string control{};
   std::size_t source = kGround;
-  // D and Q. polarity is -1 for PNP.
-  double is = 1e-14, n = 1, bf = 100, br = 1, vaf = 0, polarity = 1;
+  // D, Q and M. polarity is -1 for PNP and PMOS.
+  double is = 1e-14, polarity = 1;
+  double n = 1, bv = 0, ibv = 1e-3, nbv = 1, xbv = 0, ikf = 0;  // D, ikf also of Q
+  double bf = 100, br = 1, vaf = 0, var = 0, nf = 1, nr = 1, ikr = 0, ise = 0, ne = 1.5, isc = 0, nc = 2;
+  double kp = 2e-5, vto = 0, lambda = 0, gamma = 0, phi = 0.6, w = 1e-4, l = 1e-4;  // M
 
-  bool junction() const { return type == "D" || type == "Q"; }
+  bool junction() const { return type == "D" || type == "Q" || type == "M"; }
 };
 
-// Current and slope of a pn junction. Continued with its tangent far beyond any real voltage.
+// Current and slope of a pn junction as ngspice computes them: exponential down to -3 vt, below that a
+// cubic that approaches -is. Continued with its tangent far beyond any real voltage.
 std::pair<double, double> pn(double is, double vt, double v)
 {
+  if (v < -3 * vt) {
+    const double a = 3 * vt / (v * std::numbers::e), cube = a * a * a;
+    return {-is * (1 + cube), is * 3 * cube / v};
+  }
   constexpr double limit = 200;
   const double x = v / vt, e = std::exp(std::min(x, limit));
   return {is * (x > limit ? e * (1 + x - limit) - 1 : e - 1), is * e / vt};
+}
+
+// Diode current without gmin, with reverse breakdown and the high injection knee of ngspice.
+std::pair<double, double> diode(const Element& e, double v)
+{
+  // As in ngspice the forward region comes first: with a small bv and a large ibv the fitted xbv is
+  // negative.
+  if (e.bv > 0 && v < -e.xbv && v < -3 * e.n * kThermalVoltage) {
+    const double vt = e.nbv * kThermalVoltage;
+    constexpr double limit = 200;
+    const double x = -(e.xbv + v) / vt, x0 = std::min(x, limit), value = e.is * std::exp(x0);
+    return {-value * (1 + x - x0), value / vt};
+  }
+  auto [i, g] = pn(e.is, e.n * kThermalVoltage, v);
+  if (e.ikf > 0 && i > 1e-18) {
+    const double root = std::sqrt(i / e.ikf);
+    g = ((1 + root) * g - i * g / (2 * root * e.ikf)) / (1 + 2 * root + i / e.ikf);
+    i /= 1 + root;
+  }
+  return {i, g};
+}
+
+// The voltage where breakdown starts, fitted so that the current at bv is ibv.
+double breakdownVoltage(const Element& e)
+{
+  const double vt = e.nbv * kThermalVoltage;
+  // ngspice raises an ibv below what is implies, which leaves bv as the knee.
+  if (e.ibv < e.is * e.bv / kThermalVoltage) return e.bv;
+  double result = e.bv - vt * std::log(1 + e.ibv / e.is);
+  for (int i = 0; i < 25; ++i) {
+    result = e.bv - vt * std::log(e.ibv / e.is + 1 - result / kThermalVoltage);
+    const double at = e.is * (std::exp((e.bv - result) / vt) - 1 + result / kThermalVoltage);
+    if (std::abs(at - e.ibv) <= 1e-9 * e.ibv) break;
+  }
+  return result;
 }
 
 // Keeps Newton steps on the exponential of a junction short. SPICE calls this pnjlim.
@@ -79,48 +125,142 @@ double limitJunction(double v, double previous, double vt, double is)
   return arg > 0 ? previous + vt * std::log(arg) : critical;
 }
 
+// Voltages that decide the currents of a device, in its polarity. D: anode to cathode. Q: vbe, vbc.
+// M: vgs, vds, vbs.
+using Junctions = std::array<double, 3>;
+
+// The voltages of the next linearisation: the solved ones, with the steps held short.
+Junctions limited(const Element& e, Junctions next, const Junctions& last)
+{
+  const double vt = kThermalVoltage;
+  if (e.type == "D") {
+    const double breakdown = e.nbv * vt;
+    if (e.bv > 0 && next[0] < std::min(0.0, -e.xbv + 10 * breakdown))
+      next[0] = -e.xbv - limitJunction(-(next[0] + e.xbv), -(last[0] + e.xbv), breakdown, e.is);
+    else next[0] = limitJunction(next[0], last[0], e.n * vt, e.is);
+  } else if (e.type == "Q") {
+    next[0] = limitJunction(next[0], last[0], e.nf * vt, e.is);
+    next[1] = limitJunction(next[1], last[1], e.nr * vt, e.is);
+  } else {
+    // The square law needs no more than a bound that grows with the voltage reached.
+    for (std::size_t i = 0; i < 2; ++i) {
+      const double reach = 2 + std::abs(last[i]);
+      next[i] = std::clamp(next[i], last[i] - reach, last[i] + reach);
+    }
+    // The bulk junction towards the terminal that acts as source.
+    if (next[1] >= 0) next[2] = limitJunction(next[2], last[2], vt, e.is);
+    else next[2] = limitJunction(next[2] - next[1], last[2] - last[1], vt, e.is) + next[1];
+  }
+  return next;
+}
+
 // A diode or transistor at given junction voltages: currents into its terminals there, their slopes
 // and the constant part of the linear replacement.
 struct Linearised {
   std::size_t count = 0;
-  std::array<std::size_t, 3> node{};
-  std::array<double, 3> current{}, constant{};
-  std::array<std::array<double, 3>, 3> g{};
+  std::array<std::size_t, 4> node{};
+  std::array<double, 4> current{}, constant{};
+  std::array<std::array<double, 4>, 4> g{};
 };
 
-// first is the diode voltage or vbe, second is vbc, both in the polarity of the device.
-Linearised linearise(const Element& e, double first, double second, double gmin)
+Linearised linearise(const Element& e, const Junctions& v, double gmin)
 {
   Linearised result;
   if (e.type == "D") {
-    const auto [i, slope] = pn(e.is, e.n * kThermalVoltage, first);
-    const double current = i + gmin * first, g = slope + gmin;
+    const auto [i, slope] = diode(e, v[0]);
+    const double current = i + gmin * v[0], g = slope + gmin;
     result.count = 2;
-    result.node = {e.ia, e.ib, kGround};
-    result.current = {current, -current, 0};
-    result.constant = {current - g * first, -(current - g * first), 0};
-    result.g[0] = {g, -g, 0};
-    result.g[1] = {-g, g, 0};
+    result.node = {e.ia, e.ib, kGround, kGround};
+    result.current = {current, -current};
+    result.constant = {current - g * v[0], -(current - g * v[0])};
+    result.g[0] = {g, -g};
+    result.g[1] = {-g, g};
     return result;
   }
-  const auto [forward, gf] = pn(e.is, kThermalVoltage, first);
-  const auto [reverse, gr] = pn(e.is, kThermalVoltage, second);
-  const double early = e.vaf > 0 ? 1 - second / e.vaf : 1;
-  const double ibe = forward / e.bf + gmin * first, ibc = reverse / e.br + gmin * second;
-  const double ic = (forward - reverse) * early - ibc, ib = ibe + ibc;
-  const double icbe = gf * early;
-  const double icbc = -gr * early - (e.vaf > 0 ? (forward - reverse) / e.vaf : 0) - (gr / e.br + gmin);
-  const double ibbe = gf / e.bf + gmin, ibbc = gr / e.br + gmin;
-  result.count = 3;
-  result.node = {e.ia, e.ib, e.ie};
-  result.current = {e.polarity * ic, e.polarity * ib, -e.polarity * (ic + ib)};
-  const double cc = e.polarity * (ic - icbe * first - icbc * second);
-  const double cb = e.polarity * (ib - ibbe * first - ibbc * second);
-  result.constant = {cc, cb, -(cc + cb)};
-  // Columns are collector, base and emitter. Reversing the polarity twice leaves the slopes.
-  result.g[0] = {-icbc, icbe + icbc, -icbe};
-  result.g[1] = {-ibbc, ibbe + ibbc, -ibbe};
-  for (std::size_t c = 0; c < 3; ++c) result.g[2][c] = -(result.g[0][c] + result.g[1][c]);
+  const double p = e.polarity, vt = kThermalVoltage;
+  // Node voltages in the polarity of the device that give these junction voltages. Only differences
+  // matter, because every row of the slopes sums to zero.
+  std::array<double, 4> at{};
+  std::array<double, 4> current{};
+  if (e.type == "Q") {
+    result.count = 3;
+    result.node = {e.ia, e.ib, e.ie, kGround};
+    const double vbe = v[0], vbc = v[1];
+    at = {vbe - vbc, vbe, 0, 0};
+    const auto [cbe, gbe] = pn(e.is, e.nf * vt, vbe);
+    const auto [cbc, gbc] = pn(e.is, e.nr * vt, vbc);
+    auto [cben, gben] = e.ise > 0 ? pn(e.ise, e.ne * vt, vbe) : std::pair{0.0, 0.0};
+    auto [cbcn, gbcn] = e.isc > 0 ? pn(e.isc, e.nc * vt, vbc) : std::pair{0.0, 0.0};
+    cben += gmin * vbe, gben += gmin, cbcn += gmin * vbc, gbcn += gmin;
+    // Gummel-Poon base charge: Early effect, then high injection.
+    const double forwardEarly = e.vaf > 0 ? 1 / e.vaf : 0, reverseEarly = e.var > 0 ? 1 / e.var : 0;
+    const double q1 = 1 / (1 - forwardEarly * vbc - reverseEarly * vbe);
+    const double forwardKnee = e.ikf > 0 ? 1 / e.ikf : 0, reverseKnee = e.ikr > 0 ? 1 / e.ikr : 0;
+    double qb = q1, dqbe = q1 * q1 * reverseEarly, dqbc = q1 * q1 * forwardEarly;
+    if (e.ikf > 0 || e.ikr > 0) {
+      const double arg = std::max(0.0, 1 + 4 * (forwardKnee * cbe + reverseKnee * cbc));
+      const double root = arg > 0 ? std::sqrt(arg) : 1;
+      qb = q1 * (1 + root) / 2;
+      dqbe = q1 * (qb * reverseEarly + forwardKnee * gbe / root);
+      dqbc = q1 * (qb * forwardEarly + reverseKnee * gbc / root);
+    }
+    const double transport = (cbe - cbc) / qb;
+    const double ic = transport - cbc / e.br - cbcn, ib = cbe / e.bf + cben + cbc / e.br + cbcn;
+    const double icbe = (gbe - transport * dqbe) / qb;
+    const double icbc = (-gbc - transport * dqbc) / qb - gbc / e.br - gbcn;
+    const double ibbe = gbe / e.bf + gben, ibbc = gbc / e.br + gbcn;
+    current = {ic, ib, -(ic + ib), 0};
+    // Columns are collector, base and emitter.
+    result.g[0] = {-icbc, icbe + icbc, -icbe};
+    result.g[1] = {-ibbc, ibbe + ibbc, -ibbe};
+    for (std::size_t c = 0; c < 3; ++c) result.g[2][c] = -(result.g[0][c] + result.g[1][c]);
+  } else {
+    // Level 1 MOSFET of ngspice. Terminals are drain, gate, source and bulk.
+    constexpr std::size_t d = 0, g = 1, s = 2, b = 3;
+    result.count = 4;
+    result.node = {e.ia, e.ib, e.ie, e.ibulk};
+    const double vgs = v[0], vds = v[1], vbs = v[2];
+    at = {vds, vgs, 0, vbs};
+    // With a negative vds the drain acts as source.
+    const bool normal = vds >= 0;
+    const std::size_t drain = normal ? d : s, source = normal ? s : d;
+    const double forward = std::abs(vds), control = normal ? vgs : vgs - vds,
+                 body = normal ? vbs : vbs - vds;
+    const double root = std::sqrt(e.phi);
+    const double sarg = body <= 0 ? std::sqrt(e.phi - body) : std::max(0.0, root - body / (2 * root));
+    const double over = control - (p * e.vto + e.gamma * (sarg - root));
+    const double beta = e.kp * e.w / e.l, slope = 1 + e.lambda * forward;
+    double ids = 0, gm = 0, gds = 0;
+    if (over > 0 && over <= forward) {
+      ids = beta * slope * over * over / 2;
+      gm = beta * slope * over;
+      gds = beta * e.lambda * over * over / 2;
+    } else if (over > 0) {
+      ids = beta * slope * forward * (over - forward / 2);
+      gm = beta * slope * forward;
+      gds = beta * slope * (over - forward) + beta * e.lambda * forward * (over - forward / 2);
+    }
+    const double gmb = sarg > 0 ? gm * e.gamma / (2 * sarg) : 0;
+    current[drain] += ids, current[source] -= ids;
+    result.g[drain][g] += gm, result.g[drain][drain] += gds, result.g[drain][b] += gmb;
+    result.g[drain][source] -= gm + gds + gmb;
+    for (std::size_t c = 0; c < 4; ++c) result.g[source][c] -= result.g[drain][c];
+    // The two bulk junctions.
+    for (const auto& [end, voltage] : {std::pair{s, vbs}, std::pair{d, vbs - vds}}) {
+      auto [i, conductance] = pn(e.is, vt, voltage);
+      i += gmin * voltage, conductance += gmin;
+      current[b] += i, current[end] -= i;
+      result.g[b][b] += conductance, result.g[b][end] -= conductance;
+      result.g[end][b] -= conductance, result.g[end][end] += conductance;
+    }
+  }
+  // Reversing the polarity twice leaves the slopes.
+  for (std::size_t r = 0; r < result.count; ++r) {
+    double constant = current[r];
+    for (std::size_t c = 0; c < result.count; ++c) constant -= result.g[r][c] * at[c];
+    result.current[r] = p * current[r];
+    result.constant[r] = p * constant;
+  }
   return result;
 }
 
@@ -315,54 +455,100 @@ Json mna(const Json& args)
     Element e;
     e.name = string_field(item, "name", where);
     e.type = string_field(item, "type", where);
-    const bool transistor = e.type == "Q", controlled = e.type == "E" || e.type == "G",
-               mirrored = e.type == "F" || e.type == "H";
+    const bool transistor = e.type == "Q", mos = e.type == "M",
+               controlled = e.type == "E" || e.type == "G", mirrored = e.type == "F" || e.type == "H";
+    const auto listed = [](std::string_view key, std::initializer_list<std::string_view> keys) {
+      return std::ranges::find(keys, key) != keys.end();
+    };
     for (const auto& [key, field] : item.items()) {
-      if (key == "type" || key == "name" || key == "b") continue;
-      if (key == "a" && !transistor) continue;
+      if (key == "type" || key == "name") continue;
+      if ((key == "a" || key == "b") && !transistor && !mos) continue;
       if (key == "value" && !e.junction()) continue;
-      if ((e.type == "V" || e.type == "I") && (key == "ac" || key == "phase" || key == "waveform"))
-        continue;
-      if (controlled && (key == "cp" || key == "cn")) continue;
+      if ((e.type == "V" || e.type == "I") && listed(key, {"ac", "phase", "waveform"})) continue;
+      if (controlled && listed(key, {"cp", "cn"})) continue;
       if (mirrored && key == "control") continue;
-      if (e.junction() && (key == "model" || key == "is")) continue;
-      if (e.type == "D" && key == "n") continue;
-      if (transistor && (key == "c" || key == "e" || key == "bf" || key == "br" || key == "vaf"))
+      if (e.type == "D" && listed(key, {"model", "is", "n", "bv", "ibv", "nbv", "ikf"})) continue;
+      if (transistor && listed(key, {"c", "b", "e", "model", "is", "bf", "br", "vaf", "var", "nf", "nr",
+                                     "ikf", "ikr", "ise", "ne", "isc", "nc"}))
+        continue;
+      if (mos && listed(key, {"d", "g", "s", "bulk", "model", "is", "kp", "vto", "lambda", "gamma",
+                              "phi", "w", "l"}))
         continue;
       throw std::invalid_argument(std::string(where).append(": unsupported field ").append(key));
     }
-    e.a = string_field(item, transistor ? "c" : "a", where);
-    e.b = string_field(item, "b", where);
+    e.a = string_field(item, transistor ? "c" : mos ? "d" : "a", where);
+    e.b = string_field(item, mos ? "g" : "b", where);
     if (!e.junction()) e.value = number(item, "value", where);
     if (e.type != "R" && e.type != "L" && e.type != "C" && e.type != "V" && e.type != "I" &&
         !controlled && !mirrored && !e.junction())
-      throw std::invalid_argument(where + ".type must be R, L, C, V, I, E, G, F, H, D, or Q");
+      throw std::invalid_argument(where + ".type must be R, L, C, V, I, E, G, F, H, D, Q, or M");
     if (mirrored) e.control = lower_name(string_field(item, "control", where));
     if (e.junction()) {
-      e.is = number(item, "is", where, true, 1e-14);
-      e.n = number(item, "n", where, true, 1);
-      e.bf = number(item, "bf", where, true, 100);
-      e.br = number(item, "br", where, true, 1);
-      e.vaf = number(item, "vaf", where, true, 0);
-      if (e.is <= 0 || e.n <= 0 || e.bf <= 0 || e.br <= 0 || e.vaf < 0)
-        throw std::invalid_argument(where + " needs positive is, n, bf and br and vaf of at least 0");
+      const auto read = [&](const char *key, double& target) {
+        target = number(item, key, where, true, target);
+      };
+      const auto check = [&](bool ok, const char *what) {
+        if (!ok) throw std::invalid_argument(where + " needs " + what);
+      };
+      read("is", e.is);
+      check(e.is > 0, "a positive is");
+      if (e.type == "D") {
+        read("n", e.n);
+        e.nbv = e.n;
+        read("nbv", e.nbv);
+        read("bv", e.bv);
+        read("ibv", e.ibv);
+        read("ikf", e.ikf);
+        check(e.n > 0 && e.nbv > 0 && e.ibv > 0 && e.bv >= 0 && e.ikf >= 0,
+              "positive n, nbv and ibv and bv and ikf of at least 0");
+        if (e.bv > 0) e.xbv = breakdownVoltage(e);
+      } else if (transistor) {
+        for (const auto& [key, target] :
+             {std::pair{"bf", &e.bf}, std::pair{"br", &e.br}, std::pair{"nf", &e.nf},
+              std::pair{"nr", &e.nr}, std::pair{"ne", &e.ne}, std::pair{"nc", &e.nc}}) {
+          read(key, *target);
+          check(*target > 0, "positive bf, br, nf, nr, ne and nc");
+        }
+        for (const auto& [key, target] :
+             {std::pair{"vaf", &e.vaf}, std::pair{"var", &e.var}, std::pair{"ikf", &e.ikf},
+              std::pair{"ikr", &e.ikr}, std::pair{"ise", &e.ise}, std::pair{"isc", &e.isc}}) {
+          read(key, *target);
+          check(*target >= 0, "vaf, var, ikf, ikr, ise and isc of at least 0");
+        }
+      } else {
+        for (const auto& [key, target] : {std::pair{"kp", &e.kp}, std::pair{"phi", &e.phi},
+                                          std::pair{"w", &e.w}, std::pair{"l", &e.l}}) {
+          read(key, *target);
+          check(*target > 0, "positive kp, phi, w and l");
+        }
+        read("vto", e.vto);
+        read("lambda", e.lambda);
+        read("gamma", e.gamma);
+        check(e.lambda >= 0 && e.gamma >= 0, "lambda and gamma of at least 0");
+      }
     }
-    if (transistor) {
+    if (transistor || mos) {
       const auto model = lower_name(string_field(item, "model", where));
-      if (model != "npn" && model != "pnp")
-        throw std::invalid_argument(where + ".model must be npn or pnp");
-      e.polarity = model == "pnp" ? -1 : 1;
+      const auto *positive = mos ? "nmos" : "npn", *negative = mos ? "pmos" : "pnp";
+      if (model != positive && model != negative)
+        throw std::invalid_argument(where + ".model must be " + positive + " or " + negative);
+      e.polarity = model == negative ? -1 : 1;
     }
     if ((e.type == "R" || e.type == "L" || e.type == "C") && e.value <= 0)
       throw std::invalid_argument(where + " passive value must be positive");
     e.name = lower_name(e.name);
     if (!names.emplace(e.name, true).second)
       throw std::invalid_argument("duplicate MNA component " + e.name);
-    if (!flattened && !transistor && lower_name(e.a) == lower_name(e.b))
+    if (!flattened && !transistor && !mos && lower_name(e.a) == lower_name(e.b))
       throw std::invalid_argument(where + " terminals must differ");
     e.ia = intern(e.a);
     e.ib = intern(e.b);
     if (transistor) e.ie = intern(string_field(item, "e", where));
+    if (mos) {
+      const auto source = string_field(item, "s", where);
+      e.ie = intern(source);
+      e.ibulk = intern(item.contains("bulk") ? string_field(item, "bulk", where) : source);
+    }
     if (controlled) {
       e.icp = intern(string_field(item, "cp", where));
       e.icn = intern(string_field(item, "cn", where));
@@ -585,22 +771,27 @@ Json mna(const Json& args)
     throw std::invalid_argument("MNA request exceeds bounded solve work or sample storage");
 
   // Diodes and transistors: junction voltages of the last linearisation and the last solution.
-  std::vector<std::array<double, 2>> junctions(elements.size());
+  std::vector<Junctions> junctions(elements.size(), Junctions{});
   std::vector<double> previous(nodes.size(), 0.0);
   std::uint64_t solves = 0;
   const auto start_junctions = [&] {
     for (std::size_t i = 0; i < elements.size(); ++i) {
       const auto& e = elements[i];
-      const double vt = (e.type == "D" ? e.n : 1.0) * kThermalVoltage;
-      if (e.junction()) junctions[i] = {vt * std::log(vt / (std::numbers::sqrt2 * e.is)), 0};
+      if (e.type == "M") junctions[i] = {e.polarity * e.vto + 0.5, 0, 0};
+      else if (e.junction()) {
+        const double vt = (e.type == "D" ? e.n : e.nf) * kThermalVoltage;
+        junctions[i] = {vt * std::log(vt / (std::numbers::sqrt2 * e.is)), 0, 0};
+      }
     }
     std::ranges::fill(previous, 0.0);
   };
   // Junction voltages of element e at these node voltages.
-  const auto across = [&](const Element& e, const std::vector<Complex>& x) -> std::array<double, 2> {
+  const auto across = [&](const Element& e, const std::vector<Complex>& x) -> Junctions {
     const auto at = [&](std::size_t n) { return n == kGround ? 0.0 : x[n].real(); };
-    if (e.type == "D") return {at(e.ia) - at(e.ib), 0};
-    return {e.polarity * (at(e.ib) - at(e.ie)), e.polarity * (at(e.ib) - at(e.ia))};
+    const double p = e.polarity;
+    if (e.type == "D") return {at(e.ia) - at(e.ib), 0, 0};
+    if (e.type == "Q") return {p * (at(e.ib) - at(e.ie)), p * (at(e.ib) - at(e.ia)), 0};
+    return {p * (at(e.ib) - at(e.ie)), p * (at(e.ia) - at(e.ie)), p * (at(e.ibulk) - at(e.ie))};
   };
   const auto solve_at = [&](double time, const std::string& swept_source, double swept_value,
                             const std::vector<double>& cap_prev, const std::vector<double>& ind_prev,
@@ -612,8 +803,7 @@ Json mna(const Json& args)
       for (std::size_t iteration = 0; iteration < kMaxNewtonIterations; ++iteration) {
         std::vector<Linearised> devices;
         for (std::size_t i = 0; i < elements.size(); ++i)
-          if (elements[i].junction())
-            devices.push_back(linearise(elements[i], junctions[i][0], junctions[i][1], gmin));
+          if (elements[i].junction()) devices.push_back(linearise(elements[i], junctions[i], gmin));
         const auto unknowns = static_cast<std::uint64_t>(nodes.size() + source_count);
         if (unknowns * unknowns * unknowns * ++solves > kMaxWork)
           throw std::invalid_argument("MNA request exceeds bounded solve work");
@@ -627,11 +817,9 @@ Json mna(const Json& args)
           const auto& e = elements[i];
           if (!e.junction()) continue;
           const auto next = across(e, result.x);
-          const double vt = (e.type == "D" ? e.n : 1.0) * kThermalVoltage;
-          for (std::size_t j = 0; j < 2; ++j) {
+          for (std::size_t j = 0; j < next.size(); ++j)
             if (moved(next[j], junctions[i][j])) converged = false, worst = e.name;
-            junctions[i][j] = limitJunction(next[j], junctions[i][j], vt, e.is);
-          }
+          junctions[i] = limited(e, next, junctions[i]);
         }
         for (std::size_t n = 0; n < nodes.size(); ++n) {
           if (moved(result.x[n].real(), previous[n])) converged = false;
@@ -670,8 +858,7 @@ Json mna(const Json& args)
     const auto op = solve_at(0, "", 0, cap_previous, ind_previous, 0);
     for (const auto& e : elements) {
       if (!e.junction()) continue;
-      const auto v = across(e, op.x);
-      small.push_back(linearise(e, v[0], v[1], kGmin));
+      small.push_back(linearise(e, across(e, op.x), kGmin));
     }
   }
   Json samples = Json::array();
@@ -725,20 +912,22 @@ Json mna(const Json& args)
       Complex current{};
       if (e.type == "R") current = (node_value(e.ia) - node_value(e.ib)) / e.value;
       else if (e.junction()) {
-        std::array<Complex, 3> into{};
+        std::array<Complex, 4> into{};
         if (sweep && sweep_type == "ac") {
           const auto& slopes = small[device++];
           for (std::size_t r = 0; r < slopes.count; ++r)
             for (std::size_t c = 0; c < slopes.count; ++c)
               into[r] += slopes.g[r][c] * node_value(slopes.node[c]);
         } else {
-          const auto v = across(e, result.x);
-          const auto exact = linearise(e, v[0], v[1], kGmin);
+          const auto exact = linearise(e, across(e, result.x), kGmin);
           for (std::size_t r = 0; r < exact.count; ++r) into[r] = exact.current[r];
         }
         current = into[0];
-        if (e.type == "Q")
-          terminals[e.name] = Json::array({value(into[0]), value(into[1]), value(into[2])});
+        // Currents into collector, base, emitter or into drain, gate, source, bulk.
+        if (e.type != "D") {
+          auto& list = terminals[e.name] = Json::array();
+          for (std::size_t r = 0; r < (e.type == "Q" ? 3uz : 4uz); ++r) list.push_back(value(into[r]));
+        }
       } else if (e.type == "E" || e.type == "H") current = result.x[e.branch];
       else if (e.type == "G") current = e.value * (node_value(e.icp) - node_value(e.icn));
       else if (e.type == "F") current = e.value * result.x[elements[e.source].branch];

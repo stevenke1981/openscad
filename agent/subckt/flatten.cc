@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -19,6 +20,7 @@ constexpr std::size_t kMaxLine = 4096;
 constexpr std::size_t kMaxDefinitions = 128;
 constexpr std::size_t kMaxExpanded = 2048;
 constexpr std::size_t kMaxDepth = 16;
+constexpr std::size_t kMaxInstances = 16384;  // X lines expanded, also those that add nothing
 
 std::string upper(std::string value)
 {
@@ -66,21 +68,32 @@ SpiceModel parseModel(const std::vector<std::string>& tokens)
     if (!fields.empty()) fields.push_back(' ');
     fields += tokens[i];
   }
-  const std::size_t left = fields.find('('), right = fields.rfind(')');
-  if (left == std::string::npos || right <= left || right + 1 != fields.size())
-    throw std::invalid_argument(".MODEL parameters must be enclosed in parentheses");
-  std::string type = fields.substr(0, left);
+  std::size_t left = fields.find('('), right = fields.rfind(')');
+  std::string type, body;
+  if (left == std::string::npos && right == std::string::npos) {
+    // ".MODEL name D IS=1n" without parentheses, which ngspice reads as well.
+    left = fields.find_first_of(" \t");
+    type = fields.substr(0, left);
+    if (left != std::string::npos) body = fields.substr(left + 1);
+  } else {
+    if (left == std::string::npos || right <= left || right + 1 != fields.size())
+      throw std::invalid_argument(".MODEL parameters must be enclosed in parentheses");
+    type = fields.substr(0, left);
+    body = fields.substr(left + 1, right - left - 1);
+  }
   while (!type.empty() && (type.back() == ' ' || type.back() == '\t')) type.pop_back();
   model.type = upper(std::move(type));
   if (model.type.empty()) throw std::invalid_argument(".MODEL requires a model type");
-  std::string body = fields.substr(left + 1, right - left - 1);
   std::ranges::replace(body, ',', ' ');
   for (const auto& field : words(body)) {
     const std::size_t equal = field.find('=');
     if (equal == std::string::npos || equal == 0 || equal + 1 == field.size())
       throw std::invalid_argument(".MODEL field must use NAME=VALUE syntax");
     const std::string key = upper(field.substr(0, equal));
-    if (!model.values.emplace(key, spiceValue(field.substr(equal + 1), {})).second)
+    // MFG and TYPE are text that some vendors add. It is kept as not a number.
+    const double value = key == "MFG" || key == "TYPE" ? std::numeric_limits<double>::quiet_NaN()
+                                                       : spiceValue(field.substr(equal + 1), {});
+    if (!model.values.emplace(key, value).second)
       throw std::invalid_argument("duplicate .MODEL parameter '" + key + "'");
   }
   return model;
@@ -166,7 +179,8 @@ const SpiceModel& findModel(const SpiceDeck& deck, const SpiceDefinition& defini
 void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, const std::string& path,
                       const std::vector<std::string>& externalPins,
                       const std::map<std::string, double>& supplied, Json& output, Json& assumptions,
-                      std::vector<std::string>& stack, std::size_t depth, const std::string& separator)
+                      std::vector<std::string>& stack, std::size_t depth, const std::string& separator,
+                      const SpiceDeviceExpander& device, std::size_t& instances)
 {
   if (depth > kMaxDepth) throw std::invalid_argument("nested X depth exceeds 16");
   if (std::ranges::find(stack, definition.name) != stack.end())
@@ -193,6 +207,11 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
     const std::string value = scoped(path, key, separator);
     nodeMap.emplace(key, value);
     return value;
+  };
+  const auto expand = [&](SpiceDevice line) {
+    if (output.size() >= kMaxExpanded)
+      throw std::invalid_argument("expanded SPICE circuit exceeds 2048 components");
+    device(line, output);
   };
   for (const auto& line : definition.lines) {
     const auto t = words(line);
@@ -250,6 +269,10 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
       if (t.size() != 4) throw std::invalid_argument("D element needs name, two nodes, and a model");
       const SpiceModel& model = findModel(deck, definition, t[3]);
       if (model.type != "D") throw std::invalid_argument("D element references a non-diode .MODEL");
+      if (device) {
+        expand({'D', elementName, {node(t[1]), node(t[2])}, model, {}});
+        continue;
+      }
       for (const auto& [key, val] : model.values)
         if (key != "IS" && key != "N")
           throw std::invalid_argument("D .MODEL parameter '" + key +
@@ -272,6 +295,10 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
       const SpiceModel& model = findModel(deck, definition, t[4]);
       if (model.type != "NPN" && model.type != "PNP")
         throw std::invalid_argument("Q element references a non-BJT .MODEL");
+      if (device) {
+        expand({'Q', elementName, {node(t[1]), node(t[2]), node(t[3])}, model, {}});
+        continue;
+      }
       for (const auto& [key, val] : model.values)
         if (key != "IS" && key != "BF" && key != "BR" && key != "VAF" && key != "CJE" && key != "CJC")
           throw std::invalid_argument("Q .MODEL parameter '" + key +
@@ -322,6 +349,20 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
       const SpiceModel& model = findModel(deck, definition, t[modelIndex]);
       if (model.type != "NMOS" && model.type != "PMOS")
         throw std::invalid_argument("M element references a non-MOS .MODEL");
+      if (device) {
+        std::map<std::string, double> instance;
+        for (std::size_t i = modelIndex + 1; i < t.size(); ++i) {
+          const std::size_t equal = t[i].find('=');
+          if (equal == std::string::npos || equal == 0 || equal + 1 == t[i].size())
+            throw std::invalid_argument("MOS instance parameters must use NAME=VALUE");
+          const std::string key = upper(t[i].substr(0, equal));
+          if (!instance.emplace(key, spiceValue(t[i].substr(equal + 1), params)).second)
+            throw std::invalid_argument("duplicate MOS instance parameter '" + key + "'");
+        }
+        const auto d = node(t[1]), g = node(t[2]), s = node(t[3]);
+        expand({'M', elementName, {d, g, s, fourPin ? node(t[4]) : s}, model, std::move(instance)});
+        continue;
+      }
       for (const auto& [key, val] : model.values)
         if (key != "KP" && key != "VTO" && key != "LAMBDA" && key != "RD" && key != "RS" &&
             key != "CGSO" && key != "CGDO" && key != "CBD" && key != "LEVEL")
@@ -429,8 +470,10 @@ void expandDefinition(const SpiceDeck& deck, const SpiceDefinition& definition, 
         if (!childParams.emplace(key, spiceValue(t[p].substr(equal + 1), params)).second)
           throw std::invalid_argument("duplicate X instance parameter '" + key + "'");
       }
+      if (++instances > kMaxInstances)
+        throw std::invalid_argument("expanded SPICE circuit exceeds 16384 subcircuit instances");
       expandDefinition(deck, child, elementName, childPins, childParams, output, assumptions, stack,
-                       depth + 1, separator);
+                       depth + 1, separator, device, instances);
     } else throw std::invalid_argument("unsupported SPICE element type in '" + t[0] + "'");
   }
   stack.pop_back();
@@ -549,12 +592,15 @@ SpiceDeck parseSubcircuits(const std::string& source)
 
 void flattenSubcircuit(const SpiceDeck& deck, const std::string& name, const std::string& instance,
                        const std::vector<std::string>& pins, const std::map<std::string, double>& params,
-                       Json& output, Json& assumptions, const std::string& separator)
+                       Json& output, Json& assumptions, const std::string& separator,
+                       const SpiceDeviceExpander& device)
 {
   const auto it = deck.definitions.find(upper(name));
   if (it == deck.definitions.end()) throw std::invalid_argument("unknown .SUBCKT '" + upper(name) + "'");
   std::vector<std::string> stack;
-  expandDefinition(deck, it->second, instance, pins, params, output, assumptions, stack, 0, separator);
+  std::size_t instances = 0;
+  expandDefinition(deck, it->second, instance, pins, params, output, assumptions, stack, 0, separator,
+                   device, instances);
 }
 
 Json inspectSubcircuits(const SpiceDeck& deck)
@@ -562,7 +608,8 @@ Json inspectSubcircuits(const SpiceDeck& deck)
   Json defs = Json::array();
   const auto modelJson = [](const SpiceModel& model) {
     Json values = Json::object();
-    for (const auto& [name, value] : model.values) values[lower(name)] = value;
+    for (const auto& [name, value] : model.values)
+      if (!std::isnan(value)) values[lower(name)] = value;  // MFG and TYPE are text
     return Json{{"name", lower(model.name)}, {"type", lower(model.type)}, {"values", std::move(values)}};
   };
   for (const auto& [key, definition] : deck.definitions) {

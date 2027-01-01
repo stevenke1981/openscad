@@ -3,13 +3,16 @@
 #include "component/component.h"
 #include "eda/mna.h"
 #include "electrical/electrical.h"
+#include "subckt/flatten.h"
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstddef>
 #include <exception>
 #include <functional>
+#include <numbers>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -171,6 +174,14 @@ Json operatingPoint(const Json& d)
 const Json& violations(const Json& created)
 {
   return created.at("report").at("erc").at("violations");
+}
+
+std::string refusal(const Json& model, const Json& component = device(numbers(3)))
+{
+  return failure([&] {
+    create(design(Json::array({entry("bad", component, model)}),
+                  Json::array({two("V1", "V", 5, "vin", "0"), two("R1", "R", 1, "vin", "0")})));
+  });
 }
 
 // Divider with a load. GND is a port name here, not ground.
@@ -440,19 +451,327 @@ void frequencyAndTime()
   assert(run(project, "waveform", {{"step", 1e-4}, {"steps", 10}}).is_object());
 }
 
+constexpr double kVt = 1.38064852e-23 * 300.15 / 1.6021766208e-19;
+
+bool close(const Json& value, double expected)
+{
+  return near(value, expected, 1e-7 * std::abs(expected) + 1e-14);
+}
+
+// One U1 with the nets of its pins in port order, and the rest of the circuit.
+Json project(const std::string& spice, const std::vector<std::string>& ports,
+             const std::vector<std::string>& nets, Json parts)
+{
+  const Json library = Json::array({entry("m", device(numbers(ports.size())), modelOf(spice, ports))});
+  Json pins = Json::object();
+  for (std::size_t i = 0; i < nets.size(); ++i) pins[std::to_string(i + 1)] = nets[i];
+  parts.push_back(custom("U1", "m", pins));
+  return create(design(library, parts));
+}
+
+Json solved(const std::string& spice, const std::vector<std::string>& ports,
+            const std::vector<std::string>& nets, const Json& parts)
+{
+  return run(project(spice, ports, nets, parts), "solve").at("samples").at(0);
+}
+
+// The current of a junction as ngspice computes it.
+double junction(double is, double n, double v)
+{
+  if (v < -3 * n * kVt) return -is * (1 + std::pow(3 * n * kVt / (v * std::numbers::e), 3));
+  return is * std::expm1(v / (n * kVt));
+}
+
+std::string diodeModel(const std::string& parameters)
+{
+  return ".SUBCKT D A K\nD1 A K DM\n.MODEL DM D(" + parameters + ")\n.ENDS\n";
+}
+
+// Current into the anode at a fixed voltage across the diode.
+double diodeCurrent(const std::string& parameters, double volts)
+{
+  return solved(diodeModel(parameters), {"A", "K"}, {"a", "0"},
+                Json::array({two("V1", "V", volts, "a", "0")}))
+    .at("currents")
+    .at("u1.1")
+    .get<double>();
+}
+
+void diodes()
+{
+  // Reverse saturation, then high injection.
+  const double reverse = junction(1e-9, 1.2, -3) - 3e-12;
+  assert(std::abs(diodeCurrent("IS=1e-9 N=1.2", -3) - reverse) < 1e-15);
+  const double ideal = junction(1e-14, 1, 0.8);
+  const double kneed = ideal / (1 + std::sqrt(ideal / 0.01)) + 0.8e-12;
+  assert(std::abs(diodeCurrent("IS=1e-14 IKF=10m", 0.8) - kneed) < 1e-9 * kneed);
+
+  // Series resistance: bisection for the voltage inside.
+  double low = 0, high = 0.9;
+  for (int i = 0; i < 100; ++i) {
+    const double v = (low + high) / 2;
+    (junction(1e-14, 1, v) + 1e-12 * v > (0.9 - v) / 10 ? high : low) = v;
+  }
+  assert(std::abs(diodeCurrent("IS=1e-14 RS=10", 0.9) - (0.9 - low) / 10) < 1e-9);
+
+  // Reverse breakdown: at BV the current is IBV, then it grows by a decade every NBV * vt * ln 10.
+  const auto zener = [](double amps, const std::string& parameters) {
+    return solved(diodeModel(parameters), {"A", "K"}, {"0", "k"},
+                  Json::array({two("I1", "I", amps, "0", "k")}))
+      .at("voltages")
+      .at("k")
+      .get<double>();
+  };
+  const double knee = zener(1e-3, "IS=1e-14 N=1.5 BV=5.1 IBV=1m");
+  assert(std::abs(knee - 5.1) < 1e-6);
+  assert(std::abs(zener(1e-2, "IS=1e-14 N=1.5 BV=5.1 IBV=1m") - knee - 1.5 * kVt * std::log(10)) < 1e-5);
+  assert(std::abs(zener(1e-2, "IS=1e-14 BV=5.1 IBV=1m NBV=2") - 5.1 - 2 * kVt * std::log(10)) < 1e-5);
+  // Before the knee there is only the saturation current.
+  assert(std::abs(diodeCurrent("IS=1e-14 BV=5.1 IBV=1m", -4)) < 1e-11);
+  assert(diodeCurrent("IS=1e-14 BV=5.1 IBV=1m", -5.2) < -0.01);
+  // A small BV with a large IBV puts the fitted knee above 0 V. Forward conduction stays.
+  const double forward = junction(1e-14, 1, 0.3) + 0.3e-12;
+  assert(std::abs(diodeCurrent("IS=1e-14 BV=1 IBV=1m NBV=2.5", 0.3) - forward) < 1e-9 * forward);
+}
+
+// Plain Newton steps swing back and forth on this feedback pair, so the solver starts again with leaky
+// junctions. The voltages are those of ngspice 47.
+void gminStepping()
+{
+  const char *pair =
+    ".SUBCKT FB VCC COM A B\nM1 B COM A A PA W=100u L=10u\nM2 A B VCC VCC PB W=100u L=10u\n"
+    "R1 A COM 100k\nR2 B COM 100k\n.MODEL PA PMOS(KP=100m VTO=-1)\n.MODEL PB PMOS(KP=1 VTO=-1)\n.ENDS\n";
+  const auto sample = solved(pair, {"VCC", "COM", "A", "B"}, {"vcc", "0", "a", "b"},
+                             Json::array({two("V1", "V", 9, "vcc", "0")}));
+  assert(near(sample.at("voltages").at("a"), 7.994356573111499, 1e-6));
+  assert(near(sample.at("voltages").at("b"), 7.994345143394424, 1e-6));
+  assert(near(sample.at("currents").at("u1.1"), 1.598870171637401e-4, 1e-9));
+}
+
+struct Bipolar {
+  double is = 1e-15, bf = 150, br = 3, nf = 1.02, nr = 1.05, vaf = 60, var = 20, ikf = 0.02, ikr = 0.005,
+         ise = 2e-14, ne = 1.6, isc = 5e-14, nc = 1.9;
+
+  std::pair<double, double> currents(double vbe, double vbc) const  // collector, base
+  {
+    const double forward = junction(is, nf, vbe), backward = junction(is, nr, vbc);
+    const double ben = junction(ise, ne, vbe) + 1e-12 * vbe, bcn = junction(isc, nc, vbc) + 1e-12 * vbc;
+    const double q1 = 1 / (1 - vbc / vaf - vbe / var);
+    const double qb = q1 * (1 + std::sqrt(1 + 4 * (forward / ikf + backward / ikr))) / 2;
+    return {(forward - backward) / qb - backward / br - bcn, forward / bf + ben + backward / br + bcn};
+  }
+};
+
+void bipolar()
+{
+  const std::string card =
+    "(IS=1e-15 BF=150 BR=3 NF=1.02 NR=1.05 VAF=60 VAR=20 IKF=20m IKR=5m ISE=2e-14 NE=1.6 ISC=5e-14 "
+    "NC=1.9)";
+  const Bipolar model;
+  for (const double sign : {1.0, -1.0}) {
+    const auto text = ".SUBCKT T C B E\nQ1 C B E QM\n.MODEL QM " +
+                      std::string(sign > 0 ? "NPN" : "PNP") + card + "\n.ENDS\n";
+    // Active, saturated, reverse active and off.
+    for (const auto& [vbe, vce] :
+         {std::pair{0.68, 3.0}, std::pair{0.72, 0.1}, std::pair{-1.0, -0.65}, std::pair{0.0, 3.0}}) {
+      const auto sample = solved(
+        text, {"C", "B", "E"}, {"c", "b", "0"},
+        Json::array({two("V1", "V", sign * vce, "c", "0"), two("V2", "V", sign * vbe, "b", "0")}));
+      const auto [ic, ib] = model.currents(vbe, vbe - vce);
+      assert(close(sample.at("currents").at("u1.1"), sign * ic));
+      assert(close(sample.at("currents").at("u1.2"), sign * ib));
+      assert(close(sample.at("currents").at("u1.3"), -sign * (ic + ib)));
+    }
+  }
+}
+
+// RS, RB, RC, RE and RD are resistors in series with the terminal, as if they stood outside.
+void seriesResistances()
+{
+  const auto same = [](const std::string& inside, const std::string& outside,
+                       const std::vector<std::string>& ports, const std::vector<std::string>& nets,
+                       const Json& parts) {
+    const auto a = solved(inside, ports, nets, parts), b = solved(outside, ports, nets, parts);
+    for (const auto& [pin, value] : b.at("currents").items())
+      assert(near(a.at("currents").at(pin), value.get<double>(), 1e-9));
+    return a;
+  };
+  const auto parts = Json::array({two("V1", "V", 5, "vcc", "0"), two("R1", "R", 100, "vcc", "c"),
+                                  two("V2", "V", 2, "in", "0"), two("R2", "R", 1000, "in", "b")});
+  const auto transistor =
+    same(".SUBCKT T C B E\nQ1 C B E QM\n.MODEL QM NPN(IS=1e-15 RB=200 RC=3 RE=2)\n.ENDS\n",
+         ".SUBCKT T C B E\nRC C c1 3\nRB B b1 200\nRE E e1 2\nQ1 c1 b1 e1 QM\n.MODEL QM "
+         "NPN(IS=1e-15)\n.ENDS\n",
+         {"C", "B", "E"}, {"c", "b", "0"}, parts);
+  assert(transistor.at("currents").at("u1.1").get<double>() > 0.02);
+  const auto mos =
+    same(".SUBCKT T D G S\nM1 D G S S NM\n.MODEL NM NMOS(KP=50m VTO=1 RD=4 RS=6 GAMMA=0.5)\n.ENDS\n",
+         ".SUBCKT T D G S\nRD D d1 4\nRS S s1 6\nM1 d1 G s1 S NM\n.MODEL NM NMOS(KP=50m VTO=1 "
+         "GAMMA=0.5)\n.ENDS\n",
+         {"D", "G", "S"}, {"c", "in", "0"}, parts);
+  assert(mos.at("currents").at("u1.1").get<double>() > 0.01);
+  assert(std::abs(mos.at("currents").at("u1.2").get<double>()) < 1e-12);
+}
+
+struct Mos {
+  double kp = 100e-6, vto = 1, lambda = 0.05, gamma = 0.4, phi = 0.65, ratio = 10;
+
+  // Currents into drain, source and bulk of an N channel device.
+  std::array<double, 3> currents(double vd, double vg, double vs, double vb) const
+  {
+    const bool normal = vd >= vs;
+    const double low = normal ? vs : vd, vds = std::abs(vd - vs), vgs = vg - low, vbs = vb - low;
+    const double sarg = vbs <= 0 ? std::sqrt(phi - vbs) : std::sqrt(phi) - vbs / (2 * std::sqrt(phi));
+    const double over = vgs - vto - gamma * (sarg - std::sqrt(phi));
+    const double beta = kp * ratio * (1 + lambda * vds);
+    double i = 0;
+    if (over > 0) i = over <= vds ? beta * over * over / 2 : beta * vds * (over - vds / 2);
+    if (!normal) i = -i;
+    const double toDrain = junction(1e-14, 1, vb - vd) + 1e-12 * (vb - vd);
+    const double toSource = junction(1e-14, 1, vb - vs) + 1e-12 * (vb - vs);
+    return {i - toDrain, -i - toSource, toDrain + toSource};
+  }
+};
+
 void mosfet()
 {
-  const char *text =
-    ".SUBCKT SW D G S\nM1 D G S S NM W=10u L=1u\n.MODEL NM NMOS(LEVEL=1 KP=100u VTO=1)\n.ENDS\n";
-  const Json library = Json::array({entry("sw", device(numbers(3)), modelOf(text, {"D", "G", "S"}))});
-  const auto project =
-    create(design(library, Json::array({two("V1", "V", 5, "vdd", "0"), two("R1", "R", 1000, "vdd", "d"),
-                                        custom("U1", "sw", {{"1", "d"}, {"2", "vdd"}, {"3", "0"}})})));
-  assert(project.at("valid") == true);
-  assert(contains(failure([&] { run(project, "solve"); }), "MOSFET u1.m1"));
+  const Mos model;
+  for (const double sign : {1.0, -1.0}) {
+    const auto text = std::string(".SUBCKT M D G S B\nM1 D G S B NM W=20u L=2u\n.MODEL NM ") +
+                      (sign > 0 ? "NMOS" : "PMOS") + "(LEVEL=1 KP=100u VTO=" + (sign > 0 ? "1" : "-1") +
+                      " LAMBDA=0.05 GAMMA=0.4 PHI=0.65)\n.ENDS\n";
+    // Saturated, linear, raised source, drain below source with the body diode, and off.
+    for (const auto& [vd, vg, vs] :
+         {std::array{5.0, 3.0, 0.0}, std::array{0.5, 4.0, 0.0}, std::array{5.0, 4.0, 1.5},
+          std::array{-0.65, 3.0, 0.0}, std::array{5.0, 0.0, 0.0}}) {
+      // The bulk stays at ground. A source at ground needs no source of its own.
+      const std::string source = vs == 0 ? "0" : "s";
+      Json parts =
+        Json::array({two("V1", "V", sign * vd, "d", "0"), two("V2", "V", sign * vg, "g", "0")});
+      if (vs != 0) parts.push_back(two("V3", "V", sign * vs, "s", "0"));
+      const auto sample = solved(text, {"D", "G", "S", "B"}, {"d", "g", source, "0"}, parts);
+      const auto expected = model.currents(vd, vg, vs, 0);
+      assert(close(sample.at("currents").at("u1.1"), sign * expected[0]));
+      assert(near(sample.at("currents").at("u1.2"), 0, 1e-15));
+      assert(close(sample.at("currents").at("u1.3"), sign * expected[1]));
+      assert(close(sample.at("currents").at("u1.4"), sign * expected[2]));
+    }
+  }
+  // Without W and L they are 100 um, and the other defaults are those of ngspice.
+  const auto plain =
+    solved(".SUBCKT M D G S\nM1 D G S S NM\n.MODEL NM NMOS\n.ENDS\n", {"D", "G", "S"}, {"d", "g", "0"},
+           Json::array({two("V1", "V", 5, "d", "0"), two("V2", "V", 3, "g", "0")}));
+  assert(close(plain.at("currents").at("u1.1"), 2e-5 * 9 / 2 + 5e-12 + 1e-14));
+
+  const auto project = create(
+    design(Json::array({entry("sw", device(numbers(3)),
+                              modelOf(".SUBCKT SW D G S\nM1 D G S S NM W=10u L=1u\n"
+                                      ".MODEL NM NMOS(LEVEL=1 KP=100u VTO=1 RD=2 CGSO=1n)\n.ENDS\n",
+                                      {"D", "G", "S"}))}),
+           Json::array({two("V1", "V", 5, "vdd", "0"), two("R1", "R", 1000, "vdd", "d"),
+                        custom("U1", "sw", {{"1", "d"}, {"2", "vdd"}, {"3", "0"}})})));
   const auto deck = run(project, "netlist").at("netlist").get<std::string>();
-  assert(contains(deck, "\nM.U1.M1 D VDD 0 0 U1.M1_M W=") && contains(deck, " L=1E-06\n"));
-  assert(contains(deck, ".MODEL U1.M1_M NMOS(LEVEL=1 KP=") && contains(deck, " VTO=1 LAMBDA=0)\n"));
+  // ngspice adds RD and the capacitance from the .MODEL itself.
+  assert(contains(deck, "\nM.U1.M1 D VDD 0 0 U1.M1_M L=1E-06 W="));
+  assert(contains(deck, ".MODEL U1.M1_M NMOS(LEVEL=1 CGSO=1E-09 KP="));
+  assert(contains(deck, " RD=2 VTO=1)\n"));
+  assert(!contains(deck, "(rd)") && !contains(deck, "(RD)") && !contains(deck, "R.U1"));
+}
+
+// Capacitances are fixed capacitors: with the junctions off, the AC current is theirs.
+void capacitances()
+{
+  const double w = 2 * std::numbers::pi * 1e6;
+  const auto imaginary = [&](const std::string& spice, const std::vector<std::string>& ports,
+                             const std::vector<std::string>& nets, const char *pin, double bias) {
+    auto signal = two("V1", "V", bias, "x", "0");
+    signal["ac"] = 1;
+    const Json sweep{{"type", "ac"}, {"scale", "lin"}, {"start", 1e6}, {"stop", 2e6}, {"points", 2}};
+    const auto result =
+      run(project(spice, ports, nets, Json::array({signal})), "solve", {{"sweep", sweep}});
+    return result.at("samples").at(0).at("currents").at(pin).at("imag").get<double>();
+  };
+  assert(std::abs(imaginary(diodeModel("CJO=30p VJ=0.7"), {"A", "K"}, {"0", "x"}, "u1.2", 2) -
+                  w * 30e-12) < 1e-9);
+  assert(std::abs(imaginary(".SUBCKT T C B E\nQ1 C B E QM\n.MODEL QM NPN(CJE=20p CJC=5p)\n.ENDS\n",
+                            {"C", "B", "E"}, {"0", "x", "0"}, "u1.2", -1) -
+                  w * 25e-12) < 1e-9);
+  assert(std::abs(imaginary(".SUBCKT M D G S\nM1 D G S S NM W=1m L=10u\n"
+                            ".MODEL NM NMOS(CGSO=1n CGDO=2n CGBO=3n)\n.ENDS\n",
+                            {"D", "G", "S"}, {"0", "x", "0"}, "u1.2", 0) -
+                  w * (1e-12 + 2e-12 + 3e-14)) < 1e-9);
+  assert(std::abs(imaginary(".SUBCKT M D G S\nM1 D G S S NM\n.MODEL NM NMOS(CBD=7p CBS=5p)\n.ENDS\n",
+                            {"D", "G", "S"}, {"x", "0", "0"}, "u1.1", 3) -
+                  w * 7e-12) < 1e-9);
+}
+
+// Vendor models carry parameters that the solver has no use for. They are reported, never dropped
+// without a word.
+void ignoredParameters()
+{
+  const char *vendor =
+    ".SUBCKT V A K\nD1 A K DV\nD2 A K DV\n.MODEL DV D IS=1e-14 TT=4n VJ=0.7 M=0.4 KF=0 EG=1.11 "
+    "CJ0=5p TNOM=27 MFG=ACME VPK=75 ISR=0\n.ENDS\n";
+  const auto parts = Json::array({two("V1", "V", 5, "vin", "0"), two("R1", "R", 1000, "vin", "a")});
+  const auto created = project(vendor, {"A", "K"}, {"a", "0"}, parts);
+  assert(created.at("valid") == true);
+  const auto& warnings = created.at("report").at("erc").at("warnings");
+  assert(warnings.size() == 1 && warnings.at(0).at("type") == "ignored_model_parameters" &&
+         warnings.at(0).at("ref") == "U1");
+  assert(
+    contains(warnings.at(0).at("message").get<std::string>(), "Not used: EG, KF, M, MFG, TT, VJ, VPK"));
+  assert(contains(warnings.at(0).at("message").get<std::string>(), "zero bias: CJO"));
+
+  const Json expected = Json::array({{{"part", "U1"},
+                                      {"model", "DV"},
+                                      {"parameters", {"EG", "KF", "M", "MFG", "TT", "VJ", "VPK"}},
+                                      {"fixedCapacitance", {"CJO"}}}});
+  assert(run(created, "solve").at("ignored") == expected);
+  assert(run(created, "csv").at("ignored") == expected);
+  // ngspice uses them, except the notes that it does not know.
+  const auto netlist = run(created, "netlist");
+  assert(!netlist.contains("ignored"));
+  assert(contains(netlist.at("netlist").get<std::string>(),
+                  ".MODEL U1.D1_M D(CJO=5E-12 EG=1.11 IS=1E-14 KF=0 M=0.4 TNOM=27 TT=4E-09 VJ=0.7)\n"));
+
+  const auto plain = project(diodeModel("IS=1e-14"), {"A", "K"}, {"a", "0"}, parts);
+  assert(plain.at("report").at("erc").at("warnings").empty());
+  assert(!run(plain, "solve").contains("ignored"));
+}
+
+// What would change the operating point is refused, and so is what is unknown.
+void refusedParameters()
+{
+  const auto refused = [](const std::string& line, const std::string& card) {
+    return refusal(
+      modelOf(".SUBCKT S A B C\n" + line + "\n.MODEL X " + card + "\n.ENDS\n", {"A", "B", "C"}));
+  };
+  const auto diode = [&](const std::string& p) { return refused("D1 A B X\nR1 C 0 1", "D(" + p + ")"); };
+  const auto npn = [&](const std::string& p) { return refused("Q1 A B C X", "NPN(" + p + ")"); };
+  const auto fet = [&](const std::string& p, const std::string& size = "") {
+    return refused("M1 A B C C X" + size, "NMOS(" + p + ")");
+  };
+  assert(diode("IS=1e-14").empty() && npn("IS=1e-16").empty() && fet("KP=1m").empty());
+  assert(contains(diode("ISR=1n"), "ISR changes the operating point"));
+  assert(contains(diode("FOO=1"), "unknown parameter FOO"));
+  assert(contains(diode("TNOM=50"), "TNOM=27"));
+  assert(contains(diode("LEVEL=3"), "LEVEL=1"));
+  assert(contains(diode("IS=0"), "IS must be greater than 0"));
+  assert(contains(diode("RS=-1"), "RS must be at least 0"));
+  assert(contains(diode("CJO=1p CJ0=2p"), "twice"));
+  assert(contains(npn("RB=100 RBM=10"), "RBM"));
+  assert(npn("RB=100 RBM=100").empty());
+  assert(contains(npn("NK=0.7"), "NKF=0.5"));
+  assert(contains(npn("RCO=100"), "RCO changes the operating point"));
+  assert(contains(npn("ISS=1f"), "ISS changes the operating point"));
+  assert(contains(fet("LEVEL=3"), "LEVEL=1"));
+  assert(contains(fet("TOX=50n"), "Give KP"));
+  assert(fet("KP=1m TOX=50n U0=600").empty());
+  assert(contains(fet("NSUB=1e15"), "NSUB changes"));
+  assert(contains(fet("LD=1u"), "LD changes"));
+  assert(contains(fet("KP=1m", " M=4"), "instance parameter 'M'"));
+  assert(fet("KP=1m", " M=1 AD=1p").empty());
+  assert(contains(refused("M1 A B C C X", "VDMOS(KP=1)"), "non-MOS"));
 }
 
 Json findings(const std::string& text, const std::vector<std::string>& ports, const Json& nets,
@@ -503,14 +822,6 @@ void rules()
   assert(has(violations(clash), "conflicting_sources"));
 }
 
-std::string refusal(const Json& model, const Json& component = device(numbers(3)))
-{
-  return failure([&] {
-    create(design(Json::array({entry("bad", component, model)}),
-                  Json::array({two("V1", "V", 5, "vin", "0"), two("R1", "R", 1, "vin", "0")})));
-  });
-}
-
 void checks()
 {
   const auto good = modelOf(kDivider, {"IN", "OUT", "GND"});
@@ -554,10 +865,29 @@ void checks()
   mesh["library"][0]["mesh"] = 1;
   assert(contains(failure([&] { create(mesh); }), "Mesh of"));
 }
+// Subcircuits that add nothing are bounded too, and text fields of a .MODEL are not shown as values.
+void parser()
+{
+  std::string nested = ".SUBCKT E0 A\n.ENDS\n";
+  for (int level = 1; level <= 10; ++level) {
+    nested += ".SUBCKT E" + std::to_string(level) + " A\n";
+    for (int i = 0; i < 3; ++i)
+      nested += "X" + std::to_string(i) + " A E" + std::to_string(level - 1) + "\n";
+    nested += ".ENDS\n";
+  }
+  assert(contains(refusal({{"spice", nested}, {"name", "E10"}, {"pins", {{"1", "A"}}}}, device({"1"})),
+                  "16384 subcircuit instances"));
+
+  const auto deck = scadagent::eda::parseSubcircuits(
+    ".MODEL DM D IS=1n MFG=ACME TYPE=SCHOTTKY\n.SUBCKT S A K\nD1 A K DM\n.ENDS\n");
+  const auto values = scadagent::eda::inspectSubcircuits(deck).at("models").at(0).at("values");
+  assert(values.size() == 1 && values.contains("is"));
+}
 }  // namespace
 
 int main()
 {
+  parser();
   divider();
   symbolFields();
   dependentSources();
@@ -565,6 +895,13 @@ int main()
   junctionCapacitance();
   frequencyAndTime();
   mosfet();
+  diodes();
+  bipolar();
+  gminStepping();
+  seriesResistances();
+  capacitances();
+  ignoredParameters();
+  refusedParameters();
   rules();
   checks();
 }

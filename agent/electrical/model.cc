@@ -1,6 +1,7 @@
 #include "electrical/model.h"
 
 #include "agent.h"
+#include "electrical/devices.h"
 #include "electrical/library.h"
 #include "spice/spice.h"
 #include "spiceexpr/spiceexpr.h"
@@ -186,16 +187,16 @@ std::vector<const char *> terminals(const std::string& type)
 
 // Elements of one instance with placeholders for the ports. Every internal name must survive in a
 // netlist, so characters that end a SPICE word are refused.
-Json expand(const Prepared& model, const std::string& instance)
+Json expand(const Prepared& model, const std::string& instance, std::vector<Ignored>& ignored)
 {
   std::vector<std::string> ports;
   for (std::size_t i = 0; i < model.ports.size(); ++i) ports.push_back(placeholder(i));
   Json elements = Json::array(), assumptions = Json::array();
+  const auto device = [&](const eda::SpiceDevice& line, Json& output) {
+    expandDevice(line, output, ignored);
+  };
   eda::flattenSubcircuit(model.deck, model.subckt, instance, ports, model.params, elements, assumptions,
-                         ".");
-  // The capacitors and resistors that a device model adds have upper case suffixes, while the solver
-  // reports every current in lower case.
-  for (auto& element : elements) element["name"] = lower(element.at("name").get<std::string>());
+                         ".", device);
   const auto writable = [](const std::string& name) {
     require(
       std::ranges::all_of(
@@ -203,11 +204,17 @@ Json expand(const Prepared& model, const std::string& instance)
         [](char c) { return c > ' ' && c < 127 && !std::string_view("(),={}'\"`\\").contains(c); }),
       "name '" + name + "' inside the subcircuit has characters that a netlist cannot hold");
   };
+  // Series resistances and capacitances have names of their own that never reach a netlist.
+  const auto check = [&](const Json& node) {
+    if (const auto text = node.get<std::string>(); !text.starts_with('\x01')) writable(text);
+  };
   for (const auto& element : elements) {
+    if (element.value("parasitic", false)) continue;
     writable(element.at("name").get<std::string>());
-    for (const auto *key : terminals(element.at("type").get<std::string>()))
-      if (const auto node = element.at(key).get<std::string>(); !node.starts_with('\x01'))
-        writable(node);
+    if (element.contains("outer"))
+      for (const auto& node : element.at("outer")) check(node);
+    else
+      for (const auto *key : terminals(element.at("type").get<std::string>())) check(element.at(key));
   }
   return elements;
 }
@@ -287,7 +294,8 @@ Json resolveModel(const Json& entry)
 void checkModel(const Json& entry)
 {
   try {
-    (void)expand(prepare(entry), "x");
+    std::vector<Ignored> ignored;
+    (void)expand(prepare(entry), "x", ignored);
   } catch (const std::exception& error) {
     throw std::invalid_argument("Library component '" + entry.at("id").get<std::string>() +
                                 "' model: " + error.what());
@@ -315,7 +323,13 @@ Modelled flattenModels(const Json& design, const Json& custom)
 
     std::vector<bool> used(model.ports.size());
     Json checks = Json::array();
-    auto elements = expand(model, part);
+    std::vector<Ignored> unused;
+    auto elements = expand(model, part, unused);
+    // The net of a port, or the internal node itself.
+    const auto connected = [&](Json& node) {
+      if (const auto text = node.get<std::string>(); text.starts_with('\x01'))
+        node = pins.at(model.numbers[std::stoul(text.substr(1))])->at("net");
+    };
     for (auto& element : elements) {
       const auto type = element.at("type").get<std::string>();
       const auto name = element.at("name").get<std::string>();
@@ -326,10 +340,10 @@ Modelled flattenModels(const Json& design, const Json& custom)
         if (const auto text = node.get<std::string>(); text.starts_with('\x01')) {
           const auto port = std::stoul(text.substr(1));
           used[port] = true;
-          // Control inputs and the bulk, which is the source, carry no current of their own.
-          if (!((type == "E" || type == "G") && t > 1) && !(type == "M" && t == 3))
+          // Control inputs carry no current.
+          if (!((type == "E" || type == "G") && t > 1))
             result.pins[key(model.numbers[port])].emplace_back(name, t);
-          node = pins.at(model.numbers[port])->at("net");
+          connected(node);
         }
         require(node.get_ref<const std::string&>().size() <= kMaxName && name.size() <= kMaxName,
                 part +
@@ -355,7 +369,9 @@ Modelled flattenModels(const Json& design, const Json& custom)
         for (std::size_t t = 0; t < 3; ++t) connect.push_back({nodes.at(t), nodes.at((t + 1) % 3)});
         dc = connect;
       } else if (type == "M") {
-        connect.push_back({a, nodes.at(2)});
+        // The channel and the two bulk junctions. The gate touches nothing.
+        for (const auto& [from, to] : {std::pair{0, 2}, std::pair{3, 2}, std::pair{3, 0}})
+          connect.push_back({nodes.at(from), nodes.at(to)});
         dc = connect;
       } else {
         connect.push_back({a, b});
@@ -365,6 +381,20 @@ Modelled flattenModels(const Json& design, const Json& custom)
       Json check{{"name", name}, {"nodes", nodes}, {"connect", connect}, {"dc", dc}};
       if (type == "V") check["voltage"] = element.at("value");
       checks.push_back(std::move(check));
+      // The netlist gets each device with its .MODEL, which holds the parasitics.
+      if (!element.value("parasitic", false)) {
+        Json line = element;
+        if (line.contains("outer")) {
+          const auto keys_of = terminals(type);
+          for (std::size_t t = 0; t < keys_of.size(); ++t) {
+            line[keys_of[t]] = line.at("outer").at(t);
+            connected(line.at(keys_of[t]));
+          }
+          line.erase("outer");
+        }
+        result.exported.push_back(std::move(line));
+      }
+      for (const auto *field : {"card", "size", "outer", "parasitic"}) element.erase(field);
       result.elements.push_back(std::move(element));
       require(result.elements.size() <= kMaxElements,
               "the models of the custom parts expand to more than 16384 elements");
@@ -389,7 +419,18 @@ Modelled flattenModels(const Json& design, const Json& custom)
         unmodelled.push_back(pin.at("number"));
         if (pin.at("noConnect") == false) idle.push_back(pin.at("net"));
       }
-    result.erc.push_back({{"name", part}, {"pins", ports}, {"idle", idle}, {"elements", checks}});
+    Json noted = Json::array();
+    std::set<std::string> seen;  // several devices may share one .MODEL
+    for (const auto& item : unused) {
+      Json entry{{"part", part}, {"model", item.model}};
+      if (!item.parameters.empty()) entry["parameters"] = item.parameters;
+      if (!item.fixedCapacitance.empty()) entry["fixedCapacitance"] = item.fixedCapacitance;
+      if (!seen.insert(entry.dump()).second) continue;
+      result.ignored.push_back(entry);
+      noted.push_back(std::move(entry));
+    }
+    result.erc.push_back(
+      {{"name", part}, {"pins", ports}, {"idle", idle}, {"elements", checks}, {"ignored", noted}});
     result.parts.push_back({{"name", part},
                             {"library", library},
                             {"subckt", lower(model.subckt)},
@@ -441,7 +482,7 @@ SpiceLines spiceLines(const Modelled& models)
 {
   SpiceLines result;
   std::set<std::string> nets;
-  for (const auto& element : models.elements) {
+  for (const auto& element : models.exported) {
     const auto type = element.at("type").get<std::string>();
     const auto name = upper(element.at("name").get<std::string>());
     const auto number = [&](const char *key) {
@@ -454,20 +495,9 @@ SpiceLines spiceLines(const Modelled& models)
       if (node == "0") result.ground = true;
       else if (!node.contains('.')) nets.insert(node);
     }
-    const auto card = name + "_M";
-    if (type == "D") {
-      line += " " + card;
-      result.models.push_back(".MODEL " + card + " D(IS=" + number("is") + " N=" + number("n") + ")");
-    } else if (type == "Q") {
-      line += " " + card;
-      result.models.push_back(".MODEL " + card + " " + upper(element.at("model").get<std::string>()) +
-                              "(IS=" + number("is") + " BF=" + number("bf") + " BR=" + number("br") +
-                              " VAF=" + number("vaf") + ")");
-    } else if (type == "M") {
-      line += " " + card + " W=" + number("w") + " L=" + number("l");
-      result.models.push_back(".MODEL " + card + " " + upper(element.at("model").get<std::string>()) +
-                              "(LEVEL=1 KP=" + number("kp") + " VTO=" + number("vto") +
-                              " LAMBDA=" + number("lambda") + ")");
+    if (element.contains("card")) {
+      line += " " + name + "_M" + element.value("size", "");
+      result.models.push_back(".MODEL " + name + "_M " + element.at("card").get<std::string>());
     } else {
       if (type == "F" || type == "H") line += " V." + upper(element.at("control").get<std::string>());
       if (type == "V" || type == "I") line += " DC";
