@@ -130,7 +130,7 @@ void append_block(std::string& deck, std::string_view block)
 
 }  // namespace
 
-Json netlist(const Json& circuit)
+Json netlist(const Json& circuit, const SpiceLines& extra)
 {
   if (!circuit.is_object()) throw std::invalid_argument("circuit must be an object");
   for (const auto& [key, unused] : circuit.items()) {
@@ -140,7 +140,8 @@ Json netlist(const Json& circuit)
   }
   if (!circuit.contains("components") || !circuit["components"].is_array())
     throw std::invalid_argument("components must be an array");
-  if (circuit["components"].empty()) throw std::invalid_argument("components must not be empty");
+  if (circuit["components"].empty() && extra.elements.empty())
+    throw std::invalid_argument("components must not be empty");
   if (circuit["components"].size() > max_components)
     throw std::invalid_argument("components must not exceed 2048 elements");
 
@@ -233,6 +234,13 @@ Json netlist(const Json& circuit)
         throw std::invalid_argument("conflicting model definitions for ID: " + model);
     }
   }
+  for (const std::string& node : extra.nodes) {
+    const auto [found, inserted] = nets.emplace(upper_ascii(node), node);
+    if (!inserted && found->second != node)
+      throw std::invalid_argument("ambiguous net names differ only by case: " + node + " and " +
+                                  found->second);
+  }
+  if (extra.ground) nets.emplace("0", "0");
   if (!nets.contains("0")) throw std::invalid_argument("circuit must include ground node 0");
   if (nets.size() - 1 > max_nodes) throw std::invalid_argument("circuit exceeds 512 non-ground nodes");
 
@@ -247,7 +255,9 @@ Json netlist(const Json& circuit)
       throw std::invalid_argument("model ID conflicts with a component ID: " + id);
     append_block(deck, definition);
   }
+  for (const std::string& line : extra.models) append_block(deck, line);
   for (const std::string& line : element_lines) append_block(deck, line);
+  for (const std::string& line : extra.elements) append_block(deck, line);
   append_block(deck, analysis.at("line").get_ref<const std::string&>());
   append_block(deck, ".end");
 

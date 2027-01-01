@@ -9,6 +9,7 @@
 #include <vector>
 #include "agent.h"
 #include "component/component.h"
+#include "electrical/model.h"
 
 namespace scadagent::electrical {
 namespace {
@@ -23,10 +24,11 @@ void checkEntry(const Json& entry)
   const auto id = entry.at("id").get<std::string>();
   for (const auto& [key, value] : entry.items()) {
     (void)value;
-    require(key == "id" || key == "component" || key == "height",
+    require(key == "id" || key == "component" || key == "height" || key == "model" || key == "mesh",
             std::format("Library entry '{}' has unexpected field: {}", id, key));
   }
   require(entry.contains("component"), "Library entry '" + id + "' needs a component document");
+  if (entry.contains("mesh")) checkMesh(entry.at("mesh"), id);
   if (entry.contains("height")) {
     const auto& height = entry.at("height");
     require(height.is_number() && std::isfinite(height.get<double>()) && height > 0 && height <= 1000,
@@ -48,6 +50,7 @@ void checkEntry(const Json& entry)
               std::ranges::all_of(pin.number, [](char c) { return c > ' ' && c < 127; }),
             "Library component '" + id + "' needs printable ASCII pin numbers of 1-32 characters");
   }
+  if (entry.contains("model")) checkModel(entry);
 }
 
 void checkPart(const Json& design, const Json& part)
@@ -89,6 +92,11 @@ void checkPart(const Json& design, const Json& part)
   }
 }
 }  // namespace
+
+void checkMesh(const Json& mesh, const std::string& id)
+{
+  require(mesh.is_object(), "Library entry '" + id + "' mesh must be an object");
+}
 
 const Json& libraryEntry(const Json& design, const std::string& id)
 {

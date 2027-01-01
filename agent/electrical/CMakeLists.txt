@@ -31,12 +31,17 @@ string(REPLACE "@VIEWER_JS@" "${VIEWER_JS}" VIEWER_HTML "${VIEWER_HTML}")
 configure_file("${AGENT_DIR}/waveform/viewer.h.in" viewer_data.h @ONLY NEWLINE_STYLE LF)
 agent_library(openscad-agent-waveform "${AGENT_DIR}/waveform/waveform.cc")
 target_include_directories(openscad-agent-waveform PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+# SPICE .SUBCKT text to elements, for the models of custom parts and the subckt tool.
+agent_library(openscad-agent-spiceexpr "${AGENT_DIR}/spiceexpr/spiceexpr.cc")
+agent_library(openscad-agent-flatten "${AGENT_DIR}/subckt/flatten.cc")
+target_link_libraries(openscad-agent-flatten PUBLIC openscad-agent-spiceexpr)
 
-agent_library(openscad-agent-electrical electrical.cc project.cc library.cc "${AGENT_DIR}/rules/erc.cc"
-              "${AGENT_DIR}/eda/connectivity.cc" "${AGENT_DIR}/eda/mna.cc" "${AGENT_DIR}/eda/samples.cc")
+agent_library(openscad-agent-electrical electrical.cc project.cc library.cc model.cc
+              "${AGENT_DIR}/rules/erc.cc" "${AGENT_DIR}/eda/connectivity.cc" "${AGENT_DIR}/eda/mna.cc"
+              "${AGENT_DIR}/eda/samples.cc")
 add_library(OpenSCAD::Electrical ALIAS openscad-agent-electrical)
 target_link_libraries(openscad-agent-electrical PUBLIC openscad-agent-netlist openscad-agent-schematic
-                      openscad-agent-waveform OpenSCAD::Component)
+                      openscad-agent-waveform openscad-agent-flatten OpenSCAD::Component)
 
 # One JSON request on stdin, one JSON result on stdout.
 add_executable(openscad-electrical main.cc)
@@ -65,4 +70,10 @@ if(BUILD_TESTING)
       message(STATUS "Set ${key}_TEST_EXECUTABLE to run agent-electrical-${reference}")
     endif()
   endforeach()
+  # Custom parts with subcircuit models against ngspice.
+  if(NODE_TEST_EXECUTABLE AND NGSPICE_TEST_EXECUTABLE)
+    add_test(NAME agent-electrical-model-ngspice COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${AGENT_DIR}/tests/simmodel-crosscheck.cjs" "$<TARGET_FILE:openscad-electrical>"
+      "${NGSPICE_TEST_EXECUTABLE}")
+  endif()
 endif()

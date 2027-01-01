@@ -38,7 +38,10 @@ Json erc(const Json& circuit)
   const auto& parts = circuit.at("components");
   // Parts without a model. Each connects its nets, since nothing is known about the inside.
   const Json custom = circuit.value("custom", Json::array());
-  if (!parts.is_array() || parts.size() + custom.size() == 0 || parts.size() > 2048)
+  // Parts with a subcircuit model, flattened by electrical::flattenModels. Their internal nodes have
+  // names with a dot, which no net of a design has.
+  const Json modelled = circuit.value("modelled", Json::array());
+  if (!parts.is_array() || parts.size() + custom.size() + modelled.size() == 0 || parts.size() > 2048)
     throw std::invalid_argument("ERC needs 1 to 2048 components");
   Json errors = Json::array(), warnings = Json::array();
   std::set<std::string> refs, ids, driven;
@@ -46,6 +49,27 @@ Json erc(const Json& circuit)
   std::map<std::string, std::vector<std::string>> pins;
   Graph connected, conducting;
   std::map<std::string, std::vector<std::pair<std::string, double>>> sources;
+  // An ideal voltage source. Traverses the source tree to distinguish contradictory DC levels from
+  // redundant cycles.
+  const auto ideal = [&](const std::string& first, const std::string& second, double volts,
+                         const std::string& ref) {
+    std::map<std::string, double> potential{{second, 0}};
+    std::vector<std::string> pending{second};
+    while (!pending.empty() && !potential.contains(first)) {
+      const auto node = pending.back();
+      pending.pop_back();
+      for (const auto& [next, delta] : sources[node]) {
+        if (potential.emplace(next, potential.at(node) + delta).second) pending.push_back(next);
+      }
+    }
+    if (potential.contains(first)) {
+      const bool conflict = std::abs(potential.at(first) - volts) > 1e-10 * (1 + std::abs(volts));
+      errors.push_back({{"type", conflict ? "conflicting_sources" : "ideal_source_loop"}, {"ref", ref}});
+    } else {
+      sources[second].emplace_back(first, volts);
+      sources[first].emplace_back(second, -volts);
+    }
+  };
   const auto use = [&](const std::string& net, const std::string& ref) {
     const auto [it, added] = nets.emplace(key(net), net);
     if (!added && it->second != net)
@@ -88,24 +112,7 @@ Json erc(const Json& circuit)
     if (type == "X" && !driven.insert(terminals[2]).second)
       errors.push_back({{"type", "multiple_outputs"}, {"net", terminals[2]}, {"ref", ref}});
     if (type != "V" || first == second) continue;
-    // Traverse the ideal source tree to distinguish contradictory DC levels from redundant cycles.
-    const double volts = item.at("value");
-    std::map<std::string, double> potential{{second, 0}};
-    std::vector<std::string> pending{second};
-    while (!pending.empty() && !potential.contains(first)) {
-      const auto node = pending.back();
-      pending.pop_back();
-      for (const auto& [next, delta] : sources[node]) {
-        if (potential.emplace(next, potential.at(node) + delta).second) pending.push_back(next);
-      }
-    }
-    if (potential.contains(first)) {
-      const bool conflict = std::abs(potential.at(first) - volts) > 1e-10 * (1 + std::abs(volts));
-      errors.push_back({{"type", conflict ? "conflicting_sources" : "ideal_source_loop"}, {"ref", ref}});
-    } else {
-      sources[second].emplace_back(first, volts);
-      sources[first].emplace_back(second, -volts);
-    }
+    ideal(first, second, item.at("value").get<double>(), ref);
   }
   for (const auto& item : custom) {
     const auto ref = item.at("name").get<std::string>();
@@ -122,24 +129,101 @@ Json erc(const Json& circuit)
       }
     }
   }
+  std::map<std::string, Json> open;                       // net of a no-connect pin that a model uses
+  std::map<std::string, std::set<std::string>> touching;  // modelled parts on a net
+  std::map<std::string, std::string> owners;              // internal node to part
+  std::set<std::string> idle;  // nets of pins through which a model draws no current
+  for (const auto& part : modelled) {
+    const auto ref = part.at("name").get<std::string>();
+    if (!refs.insert(key(ref)).second) errors.push_back({{"type", "duplicate_reference"}, {"ref", ref}});
+    for (const auto& net : part.at("idle")) idle.insert(net.get<std::string>());
+    for (const auto& pin : part.at("pins")) {
+      if (pin.at("used") != true) continue;  // the model draws no current through it
+      const auto net = pin.at("net").get<std::string>();
+      use(net, ref);
+      touching[net].insert(ref);
+      if (pin.at("noConnect") == true) open[net] = pin, open[net]["ref"] = ref;
+    }
+    for (const auto& element : part.at("elements")) {
+      for (const auto& node : element.at("nodes")) {
+        const auto name = node.get<std::string>();
+        pins.try_emplace(name);
+        if (name.contains('.')) owners.emplace(name, ref);
+      }
+      for (const auto& [field, graph] :
+           {std::pair{"connect", &connected}, std::pair{"dc", &conducting}}) {
+        for (const auto& edge : element.at(field)) {
+          const auto a = edge.at(0).get<std::string>(), b = edge.at(1).get<std::string>();
+          (*graph)[a].insert(b);
+          (*graph)[b].insert(a);
+        }
+      }
+      if (element.contains("shorted")) {
+        const auto net = element.at("shorted").get<std::string>();
+        errors.push_back({{"type", "shorted_source"},
+                          {"ref", ref},
+                          {"message", ref + ": " + element.at("name").get<std::string>() +
+                                        " of its model is a voltage source with both ends on net " +
+                                        net + ". Wire those pins to different nets"}});
+      }
+      if (element.contains("voltage")) {
+        const auto& nodes = element.at("nodes");
+        ideal(nodes.at(0), nodes.at(1), element.at("voltage").get<double>(), ref);
+      }
+    }
+  }
   // Without a modelled part there is no simulation that needs a reference node.
-  const bool modelled = !parts.empty();
-  if (modelled && !pins.contains("0")) errors.push_back({{"type", "missing_ground"}});
+  const bool simulated = !parts.empty() || !modelled.empty();
+  const bool grounded = pins.contains("0");
+  if (simulated && !grounded) errors.push_back({{"type", "missing_ground"}});
   const auto path = reachable(connected);
   const auto dc = reachable(conducting);
+  std::set<std::string> reported;  // parts with a floating net that the user can wire
   for (const auto& [node, users] : pins) {
-    if (modelled && !path.contains(node)) errors.push_back({{"type", "floating_net"}, {"net", node}});
-    else if (modelled && !dc.contains(node))
-      warnings.push_back({{"type", "no_dc_return"}, {"net", node}});
-    if (users.size() == 1 && node != "0")
+    if (owners.contains(node)) continue;
+    if (const auto pin = open.find(node); pin != open.end()) {
+      if (dc.contains(node)) continue;
+      const auto ref = pin->second.at("ref").get<std::string>();
+      const auto number = pin->second.at("number").get<std::string>();
+      const auto port = pin->second.at("port").get<std::string>();
+      reported.insert(ref);
+      errors.push_back({{"type", "floating_model_pin"},
+                        {"ref", ref},
+                        {"pin", number},
+                        {"message", ref + ": pin " + number + " (port " + port +
+                                      ") is marked no-connect, but the model gives it no DC path to "
+                                      "ground. Wire the pin and remove it from noConnect"}});
+      continue;
+    }
+    const auto noted = [&](Json finding) {
+      if (const auto found = touching.find(node); found != touching.end())
+        finding["parts"] = found->second;
+      return finding;
+    };
+    if (simulated && !path.contains(node)) {
+      errors.push_back(noted({{"type", "floating_net"}, {"net", node}}));
+      if (touching.contains(node)) reported.insert(touching.at(node).begin(), touching.at(node).end());
+    } else if (simulated && !dc.contains(node))
+      warnings.push_back(noted({{"type", "no_dc_return"}, {"net", node}}));
+    if (users.size() == 1 && node != "0" && !idle.contains(node))
       warnings.push_back({{"type", "single_pin_net"}, {"net", node}, {"ref", users.front()}});
   }
+  // An internal node matters only if no wiring of the part explains it.
+  for (const auto& [node, ref] : owners)
+    if (grounded && !path.contains(node) && reported.insert(ref).second)
+      errors.push_back({{"type", "floating_model"},
+                        {"ref", ref},
+                        {"message", ref + ": its model leaves node " + node +
+                                      " without a path to ground 0. Correct the subcircuit or wire "
+                                      "the pins that lead to ground"}});
   for (const auto& node : driven)
     if (node == "0" || (sources.contains(node) && !sources.at(node).empty()))
       errors.push_back({{"type", "output_on_voltage_source"}, {"net", node}});
   return {{"valid", errors.empty()},
           {"violations", std::move(errors)},
           {"warnings", std::move(warnings)},
-          {"summary", {{"components", parts.size() + custom.size()}, {"nets", pins.size()}}}};
+          {"summary",
+           {{"components", parts.size() + custom.size() + modelled.size()},
+            {"nets", pins.size() - owners.size()}}}};
 }
 }  // namespace scadagent

@@ -1,6 +1,7 @@
 #include "electrical/electrical.h"
 #include "agent.h"
 #include "eda/connectivity.h"
+#include "electrical/model.h"
 #include "rules/rules.h"
 
 #include <algorithm>
@@ -263,7 +264,12 @@ Json inspect(const Json& design)
     report["erc"] = {{"valid", false}, {"violations", Json::array({Json{{"type", "empty_circuit"}}})}};
   else {
     Json circuit{{"components", report.at("components")}};
-    if (report.contains("custom")) circuit["custom"] = report.at("custom");
+    if (report.contains("custom")) {
+      // Parts with a model enter the checks as their flattened circuit.
+      auto models = flattenModels(design, report.at("custom"));
+      circuit["custom"] = std::move(models.others);
+      if (!models.empty()) circuit["modelled"] = std::move(models.erc);
+    }
     report["erc"] = erc(circuit);
   }
   report["valid"] = report.at("valid").get<bool>() && report.at("erc").at("valid").get<bool>();
