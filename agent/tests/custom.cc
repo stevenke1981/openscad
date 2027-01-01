@@ -202,17 +202,19 @@ void checkLand()
   assert(land.at("pads")[3].at("y") == 3 && land.at("holes")[0].at("y") == 3);
   assert(near(land.at("pads")[1].at("outline").at("rotation").get<double>(), 30));
   assert(!land.at("pads")[3].contains("outline"));
-  const auto refused = [&](const Json& change) {
-    auto bad = entry;
-    bad["component"]["land"]["pads"][0].update(change);
-    return failure([&] { eda::land(bad); });
+  const auto changed = [&](const Json& change) {
+    auto other = entry;
+    other["component"]["land"]["pads"][0].update(change);
+    return eda::land(other).at("pads")[0];
   };
-  assert(refused({{"shape", "custom"}}).contains("not supported"));
-  assert(refused({{"shape", "trapezoid"}}).contains("not supported"));
-  assert(refused({{"type", "thru_hole"}, {"drill", 0.5}, {"drillHeight", 0.9}}).contains("slots"));
-  assert(refused({{"type", "thru_hole"}, {"drill", 0.5}, {"extra", {"(drill (offset 0.1 0))"}}})
-           .contains("offset"));
-  assert(refused({{"type", "np_thru_hole"}, {"drill", 0.5}}).contains("copper ring"));
+  // Custom and trapezoid pads, slots, offsets and rings convert too, see tests/land.cc.
+  assert(!changed({{"shape", "trapezoid"}}).at("outline").contains("shapes"));
+  assert(changed({{"type", "thru_hole"}, {"drill", 0.5}, {"drillHeight", 0.9}}).contains("oblong"));
+  assert(changed({{"type", "thru_hole"}, {"drill", 0.5}, {"extra", {"(drill (offset 0.1 0))"}}})
+           .at("outline")
+           .contains("shapes"));
+  assert(changed({{"type", "np_thru_hole"}, {"drill", 0.5}}).at("ring") == true);
+  assert(failure([&] { changed({{"shape", "star"}}); }).contains("not supported"));
   // The courtyard is the reserved area. This arc bulges to x = 5.
   auto area = entry;
   const Json style{{"strokeWidth", 0.05},
