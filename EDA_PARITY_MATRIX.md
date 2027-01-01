@@ -2,6 +2,21 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 解除自製元件的限制
+
+基準為 `f3b7539`，在分支 `eda/component-limits` 實作。用法見 [元件說明](agent/COMPONENT.md)。下一節描述的是這次修改前的狀態，兩節不同之處以本節為準。
+
+| 參考能力 | 實作與測試證據 | 尚未驗收與優先順序 |
+|---|---|---|
+| 焊墊與孔 | PASS。custom、梯形、倒角、偏離孔心的焊墊、槽孔，以及非鍍通孔周圍的銅環，都用於 DRC、多層板、Gerber、鑽孔與讀回。[板面測試](agent/tests/boardshapes.cc) 與 [製造測試](agent/tests/fabshapes.cc) 含改動後必須失敗的案例。gerbonara 讀取 macro 與 X2 屬性，外框與獨立計算相同。 | P1。鋼網、阻焊細節與絲印不輸出。板廠 CAM NOT_RUN。kicad-cli 不能讀 Gerber，未用 KiCad 檢視。P2。每層形狀不同的 pad stack 會拒絕。 |
+| KiCad 官方封裝 | PASS。KiCad 10.0.9 的 15,472 個封裝中，15,111 個可轉換。這些封裝正反兩面各做一塊板，跑完擺放、DRC、Gerber 與讀回，30,222 塊中 30,123 塊通過。底面用隨機角度。其餘為封裝內不同編號的焊墊重疊、焊墊伸入固定孔，以及測試板小於封裝。 | P1。掃描時板間距設為 0，未逐一佈線。1,944 塊的電源層會被淨空切開，改以無電源層檢查。 |
+| 擺放 | PASS。[測試](agent/tests/sides.cc) 涵蓋底面、任意角度、伸出板邊、雙面碰撞與外殼開孔。`pnp.csv` 有 `Side` 欄。與 kicad-cli 的座標檔比對，底面零件的角度固定差 180°。 | P2。正反面零件之間，DRC 只比對焊墊與孔，本體穿板後較寬的部分由 `mechanical` 檢查。`precision` 仍只裝型錄封裝。 |
+| 模擬模型 | PASS。元件可附 `.SUBCKT`，接受一般廠商的二極體、BJT 與 level 1 MOS 參數。[測試](agent/tests/simmodel.cc) 與 [ngspice 47 比對](agent/tests/simmodel-crosscheck.cjs) 都在容差內。未使用的參數會列出，會改變工作點的未知參數會拒絕。 | P1。VDMOS、JFET、B 電源與含檔案的 `.LIB` 會拒絕。電容固定為零偏壓值。P2。82,000 個隨機電路中約 0.32% 不收斂，會回報錯誤。 |
+| 3D 外形 | PASS。由高度產生封裝、引腳與 pin 1 標記，或匯入 STEP 與 STL。`mechanical`、`copper`、`stackup`、`finish`、`assembly` 使用同一外形，DRC 與 `case` 計入外形的實際範圍與穿板深度。[測試](agent/tests/bodies.cc)。 | P1。產生的本體是方塊，彎腳連接器需匯入模型。`.wrl` 不支援。專案檔上限 900 KiB。P2。零件多的板子，CGAL 輸出 GLB 可能超過 60 秒上限。 |
+| 操作入口 | PASS。瀏覽器版 Studio 可匯入元件並放到板上，由 [HTTP 端到端測試](agent/tests/studio-place.cjs) 驗證。Qt 的 Place 對話框可選板面、角度、伸出板邊、模型與 3D 外形。 | P1。實體螢幕 NOT_RUN。P2。Studio 匯入上限 1 MiB。 |
+
+Windows 11、Release。GCC 16.2 含 Qt 與 OCCT23 為 137/137，無 Qt、無 OCCT23 為 127/127，單獨建置 electrical 為 5/5。MSVC 無 Qt、無 OCCT23 為 126/127，`agent-p0` 在同時執行其他算圖時，呼叫 OpenSCAD 超過 60 秒逾時，隨後單獨重跑該項通過。改動行以 clang-tidy 檢查，約 136 項中修正約一半，其餘判斷為誤報或風格建議，手動修改後未再重跑。Linux、macOS、Clang 建置、MSVC 搭配 Qt 或 OCCT、板廠 CAM、實體螢幕與完整 OpenSCAD 主程式重建均為 NOT_RUN。
+
 ## 自製元件放入電路專案與 PCB
 
 基準為 `3698fd3`，在分支 `eda/custom-components` 實作。用法與限制見 [元件說明](agent/COMPONENT.md)，範例為 [place-component.json](agent/examples/place-component.json)。
