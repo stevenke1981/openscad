@@ -233,7 +233,7 @@ void divider()
   tapped["wires"].push_back(
     {{"id", "x3"}, {"sheet", "main"}, {"from", "pin:R8.2"}, {"to", "junction:j2"}});
   const auto wired = create(tapped);
-  assert(!has(violations(wired), "single_pin_net"));
+  assert(!has(wired.at("report").at("erc").at("warnings"), "single_pin_net"));
   assert(!run(wired, "solve").at("samples").at(0).at("currents").contains("u1.4"));
 
   // Numbers of the entry override the parameters of the text, whatever their case.
@@ -316,6 +316,7 @@ void dependentSources()
   assert(near(sample.at("currents").at("u1.1"), load + 5e-4));
   assert(near(sample.at("currents").at("u1.2"), -load));
   assert(near(sample.at("currents").at("u1.3"), -5e-4));
+  assert(near(sample.at("currents").at("v1"), -(load + 5e-4)));
   assert(sample.at("voltages").size() == 3);
   const auto deck = run(create(d), "netlist").at("netlist").get<std::string>();
   assert(contains(deck, "E.U1.E1 U1.DRV 0 U1.REF REF 1000\n"));
@@ -370,7 +371,7 @@ void junctions()
     const auto stage = std::string(
                          ".SUBCKT CE IN OUT VCC COM\nRB IN b 100k\nRC VCC OUT 1k\nQ1 OUT b COM T1\n"
                          ".MODEL T1 ") +
-                       (sign > 0 ? "NPN" : "PNP") + "(IS=1e-15 BF=100 BR=2)\n.ENDS\n";
+                       (sign > 0 ? "NPN" : "PNP") + "(IS=1e-15 BF=100 BR=2 VAF=50)\n.ENDS\n";
     const Json amps =
       Json::array({entry("ce", device(numbers(4)), modelOf(stage, {"IN", "OUT", "VCC", "COM"}))});
     const auto amp = operatingPoint(design(
@@ -384,7 +385,9 @@ void junctions()
     assert(std::abs(supply - (5 * sign - out) / 1000) < 1e-10);
     // Collector current is the supply current less the load at the output.
     const double collector = supply - out / 1e6;
-    assert(std::abs(collector / base - 100) < 1e-3);
+    // The Early effect raises the gain with the reverse voltage of the collector junction.
+    const double vbc = sign * (sign * 1.5 - base * 1e5 - out);
+    assert(std::abs(collector / base - 100 * (1 - vbc / 50)) < 1e-3);
     double sum = 0;
     for (const auto *pin : {"u1.1", "u1.2", "u1.3", "u1.4"})
       sum += amp.at("currents").at(pin).get<double>();
