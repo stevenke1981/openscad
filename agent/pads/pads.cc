@@ -51,6 +51,55 @@ std::string fixed(double value)
   return out.str();
 }
 
+// Shapes of a general pad as they go into Gerber: widened by `grow`, on the nanometre grid, without
+// doubled points or shapes and in one order.
+std::vector<Shape> gerberShapes(std::vector<Shape> shapes, double grow)
+{
+  const auto grid = [](double value) {
+    const double result = std::round(value * 1e6) / 1e6;
+    return result == 0 ? 0.0 : result;
+  };
+  for (auto& shape : shapes) {
+    std::vector<Point> points;
+    for (const auto& p : shape.points) {
+      const Point snapped{grid(p[0]), grid(p[1])};
+      if (points.empty() || snapped != points.back()) points.push_back(snapped);
+    }
+    if (points.size() > 1 && points.front() == points.back()) points.pop_back();
+    std::ranges::rotate(points, std::ranges::min_element(points));
+    // The file holds twice the radius, so that is what lies on the grid.
+    shape = {.points = std::move(points), .radius = grid(2 * (shape.radius + grow)) / 2};
+  }
+  std::erase_if(shapes, [](const Shape& item) { return item.points.size() < 3 && item.radius == 0; });
+  std::ranges::sort(shapes);
+  const auto doubled = std::ranges::unique(shapes);
+  shapes.erase(doubled.begin(), doubled.end());
+  return shapes;
+}
+
+// An outline (4) for every polygon and, for a widened shape, a vector line (20) along every edge and a
+// circle (1) on every corner. Their union is the widened shape.
+std::string shapeMacro(const std::string& name, const std::vector<Shape>& shapes)
+{
+  std::string text = "%AM" + name;
+  const auto at = [](const Point& p) { return fixed(p[0]) + "," + fixed(p[1]); };
+  for (const auto& shape : shapes) {
+    const auto& points = shape.points;
+    const std::size_t count = points.size();
+    if (count > 2) {
+      text += "*\n4,1," + std::to_string(count);
+      for (std::size_t i = 0; i <= count; ++i) text += "," + at(points[i % count]);
+      text += ",0";
+    }
+    if (shape.radius == 0) continue;
+    const auto width = fixed(2 * shape.radius);
+    for (std::size_t i = 0; i < (count > 2 ? count : count - 1); ++i)
+      text += "*\n20,1," + width + "," + at(points[i]) + "," + at(points[(i + 1) % count]) + ",0";
+    for (const auto& p : points) text += "*\n1,1," + width + "," + at(p) + ",0";
+  }
+  return text + "*%\n";
+}
+
 bool inside(Point p, const std::vector<Segment>& polygon)
 {
   bool positive = false, negative = false;
@@ -397,8 +446,7 @@ std::string scad(const Outline& shape, double grow)
 
 Aperture aperture(const Outline& shape, double grow)
 {
-  if (!shape.shapes.empty())
-    throw std::invalid_argument("Gerber output does not support pads with shapes yet");
+  if (!shape.shapes.empty()) return {.shapes = gerberShapes(shape.shapes, grow)};
   if (shape.round()) return roundAperture(shape.width + 2 * grow);
   return {.width = shape.width + 2 * grow,
           .height = shape.height + 2 * grow,
@@ -414,6 +462,10 @@ Aperture roundAperture(double diameter)
 std::string apertureText(int code, const Aperture& shape)
 {
   const auto define = "%ADD" + std::to_string(code);
+  if (!shape.shapes.empty()) {
+    const auto name = "PAD" + std::to_string(code);
+    return shapeMacro(name, shape.shapes) + define + name + "*%\n";
+  }
   const double w = shape.width, h = shape.height, r = shape.corner;
   if (near(w, h) && near(r, w / 2)) return define + "C," + fixed(w) + "*%\n";
   const bool square = near(r, 0), oval = near(r, std::min(w, h) / 2);
