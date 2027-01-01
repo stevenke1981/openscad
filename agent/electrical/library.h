@@ -8,7 +8,7 @@
 // Components of the component editor inside an EDA design.
 //
 //   "library": [{"id", "component": <openscad.component/1 document>, "height"?: mm above the board,
-//                "model"?: SPICE subcircuit (electrical/model.h), "mesh"?: 3D body}]
+//                "model"?: SPICE subcircuit (electrical/model.h), "mesh"?: 3D body (footprints/mesh.h)}]
 //   "parts":   [{..., "type":"U", "component":"<library id>", "value"?: text, "noConnect"?: ["3"],
 //                "excludeFromSim"?: bool}]
 //
@@ -19,9 +19,6 @@ namespace scadagent::electrical {
 
 // Structure, document checks and references. Throws std::invalid_argument.
 void checkLibrary(const Json& design);
-
-// Structure of the 3D body of an entry.
-void checkMesh(const Json& mesh, const std::string& id);
 
 // Library entry by id. Throws if the design has none.
 const Json& libraryEntry(const Json& design, const std::string& id);

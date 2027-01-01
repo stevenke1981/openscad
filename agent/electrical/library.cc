@@ -9,6 +9,7 @@
 #include <vector>
 #include "agent.h"
 #include "component/component.h"
+#include "footprints/mesh.h"
 #include "electrical/model.h"
 
 namespace scadagent::electrical {
@@ -28,7 +29,7 @@ void checkEntry(const Json& entry)
             std::format("Library entry '{}' has unexpected field: {}", id, key));
   }
   require(entry.contains("component"), "Library entry '" + id + "' needs a component document");
-  if (entry.contains("mesh")) checkMesh(entry.at("mesh"), id);
+  if (entry.contains("mesh")) body::checkMesh(entry.at("mesh"), "library component '" + id + "'");
   if (entry.contains("height")) {
     const auto& height = entry.at("height");
     require(height.is_number() && std::isfinite(height.get<double>()) && height > 0 && height <= 1000,
@@ -92,11 +93,6 @@ void checkPart(const Json& design, const Json& part)
   }
 }
 }  // namespace
-
-void checkMesh(const Json& mesh, const std::string& id)
-{
-  require(mesh.is_object(), "Library entry '" + id + "' mesh must be an object");
-}
 
 const Json& libraryEntry(const Json& design, const std::string& id)
 {

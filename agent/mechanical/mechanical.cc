@@ -2,6 +2,7 @@
 #include "step.h"
 #include "streams.h"
 #include "detail.h"
+#include "custom.h"
 #include "agent.h"
 #include <cstddef>
 #include <system_error>
@@ -26,6 +27,8 @@
 #ifdef SCADAGENT_OCCT_AVAILABLE
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
+#include <BRepBndLib.hxx>
+#include <Bnd_Box.hxx>
 #include <BRep_Builder.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepGProp.hxx>
@@ -42,6 +45,7 @@
 #include <STEPControl_StepModelType.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Shape.hxx>
+#include <gp_Ax1.hxx>
 #include <gp_Dir.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Ax2.hxx>
@@ -80,6 +84,9 @@ struct PlacedBody {
   std::string name;
   TopoDS_Shape shape;
   double x, y, halfX, halfY, bottom, top;
+  // Set for custom footprints and parts on the bottom. Their solids are checked one by one.
+  std::vector<TopoDS_Shape> solids{};
+  TopoDS_Shape keepout{};
 };
 
 TopoDS_Shape box(double x, double y, double z, double width, double height, double depth)
@@ -118,6 +125,59 @@ void appendConflict(Json& violations, std::string type, Json detail = Json::obje
 {
   detail["type"] = std::move(type);
   violations.push_back(std::move(detail));
+}
+
+Bnd_Box boundsOf(const TopoDS_Shape& shape)
+{
+  Bnd_Box box;
+  BRepBndLib::Add(shape, box);
+  return box;
+}
+
+// Turned solids that only touch can share a sliver. It counts from 0.000001 mm3 on.
+bool overlaps(const TopoDS_Shape& first, const Bnd_Box& area, const TopoDS_Shape& second)
+{
+  return !area.IsOut(boundsOf(second)) && commonVolume(first, second) > 1e-6;
+}
+
+bool anyOverlap(const TopoDS_Shape& shape, const std::vector<TopoDS_Shape>& solids)
+{
+  const auto area = boundsOf(shape);
+  return std::ranges::any_of(solids,
+                             [&](const TopoDS_Shape& solid) { return overlaps(shape, area, solid); });
+}
+
+bool bodiesIntersect(const PlacedBody& a, const PlacedBody& b)
+{
+  if (a.solids.empty() && b.solids.empty()) return intersects(a.shape, b.shape);
+  const auto first = a.solids.empty() ? std::vector<TopoDS_Shape>{a.shape} : a.solids;
+  const auto second = b.solids.empty() ? std::vector<TopoDS_Shape>{b.shape} : b.solids;
+  return std::ranges::any_of(first,
+                             [&](const TopoDS_Shape& solid) { return anyOverlap(solid, second); });
+}
+
+PlacedBody placedBody(std::string name, TopoDS_Shape shape, std::vector<TopoDS_Shape> solids)
+{
+  const auto box = boundsOf(shape);
+  const gp_Pnt low = box.CornerMin(), high = box.CornerMax();
+  return {.name = std::move(name),
+          .shape = std::move(shape),
+          .x = (low.X() + high.X()) / 2,
+          .y = (low.Y() + high.Y()) / 2,
+          .halfX = (high.X() - low.X()) / 2,
+          .halfY = (high.Y() - low.Y()) / 2,
+          .bottom = low.Z(),
+          .top = high.Z(),
+          .solids = std::move(solids)};
+}
+
+bool onBottom(const Json& placement)
+{
+  if (!placement.contains("side")) return false;
+  const auto& side = placement.at("side");
+  if (side != "top" && side != "bottom")
+    throw std::invalid_argument("placement.side must be top or bottom");
+  return side == "bottom";
 }
 
 #endif
@@ -224,14 +284,20 @@ Json mechanical(const Json& args)
   if (!design.contains("board") || !design.at("board").is_object())
     throw std::invalid_argument("mechanical requires a board in the resolved EDA design");
 
+  return mechanicalBoard(design.at("board"), args);
+}
+
+Json mechanicalBoard(const Json& board, const Json& args)
+{
 #ifndef SCADAGENT_OCCT_AVAILABLE
+  (void)board;
+  (void)args;
   return {{"available", false},
           {"valid", false},
           {"backend", "unavailable"},
           {"reason", "OpenCASCADE ModelingAlgorithms and DataExchange were not found at configure time"},
           {"violations", Json::array()}};
 #else
-  const Json& board = design.at("board");
   const double width = number(board.at("width"), "board.width");
   const double height = number(board.at("height"), "board.height");
   const double thickness = field(board, "thickness", 1.6);
@@ -286,6 +352,11 @@ Json mechanical(const Json& args)
   }
   std::vector<PlacedBody> bodies;
   std::vector<mechanical_detail::Drill> drillList;
+  bool custom = false;
+  const auto checkHousing = [&](const PlacedBody& body) {
+    if (!housingShell.IsNull() && anyOverlap(housingShell, body.solids))
+      appendConflict(violations, "component_housing_interference", {{"item", body.name}});
+  };
   const Json all = footprints(Json::object()).at("footprints");
   const Json& placements = board.value("placements", empty);
   if (!placements.is_array() || placements.size() > 512)
@@ -295,17 +366,47 @@ Json mechanical(const Json& args)
       throw std::invalid_argument("placement needs name and footprint");
     const auto name = place.at("name").get<std::string>();
     const auto footprintId = place.at("footprint").get<std::string>();
-    if (place.contains("land"))
-      throw std::invalid_argument("mechanical has no solid for the custom footprint of " + name +
-                                  ". Use eda case or fit for this board");
+    const bool own = place.contains("land"), bottom = onBottom(place);
     const auto fp =
       std::ranges::find_if(all, [&](const Json& item) { return item.at("id") == footprintId; });
-    if (fp == all.end()) throw std::invalid_argument("unknown footprint: " + footprintId);
+    if (!own && fp == all.end()) throw std::invalid_argument("unknown footprint: " + footprintId);
     const double angle = field(place, "rotation", 0.0);
     if (angle < -360000 || angle > 360000)
       throw std::invalid_argument("placement rotation is out of range");
     const double x = number(place.at("x"), "placement.x") + offsetX;
     const double y = number(place.at("y"), "placement.y") + offsetY;
+    const body::Pose at{.x = x, .y = y, .rotation = angle, .bottom = bottom};
+    if (own) {
+      const auto& land = place.at("land");
+      if (!land.contains("height") && !land.contains("mesh"))
+        throw std::invalid_argument("Set height in mm or a mesh on the library component of " + name +
+                                    " before a mechanical check");
+      custom = true;
+      const auto part = mechanical_detail::customPart(place, at, offsetZ, thickness);
+      drillList.insert(drillList.end(), part.drills.begin(), part.drills.end());
+      builder.Add(assembly, part.shape);
+      bodies.push_back(placedBody(name, part.shape, part.solids));
+      bodies.back().keepout = part.keepout;
+      checkHousing(bodies.back());
+      continue;
+    }
+    if (bottom) {
+      // Built at the origin on the board surface, then turned below the board.
+      auto local = place;
+      local["rotation"] = 0;
+      const auto built = mechanical_detail::component(*fp, local, 0, 0, 0, detailed);
+      for (auto drill : built.drills) {
+        const Point centre = mechanical_detail::posed({drill.x, drill.y}, at);
+        drill.x = centre[0];
+        drill.y = centre[1];
+        drillList.push_back(std::move(drill));
+      }
+      const auto shape = mechanical_detail::posed(built.shape, at, offsetZ, thickness);
+      builder.Add(assembly, shape);
+      bodies.push_back(placedBody(name, shape, {shape}));
+      checkHousing(bodies.back());
+      continue;
+    }
     const auto built = mechanical_detail::component(*fp, place, x, y, offsetZ + thickness, detailed);
     const TopoDS_Shape& component = built.shape;
     const double hx = built.halfX;
@@ -327,7 +428,7 @@ Json mechanical(const Json& args)
   }
   for (std::size_t i = 0; i < bodies.size(); ++i)
     for (std::size_t j = i + 1; j < bodies.size(); ++j)
-      if (boundsOverlap(bodies[i], bodies[j]) && intersects(bodies[i].shape, bodies[j].shape))
+      if (boundsOverlap(bodies[i], bodies[j]) && bodiesIntersect(bodies[i], bodies[j]))
         appendConflict(violations, "component_interference",
                        {{"first", bodies[i].name}, {"second", bodies[j].name}});
   Json drills = Json::array();
@@ -374,25 +475,43 @@ Json mechanical(const Json& args)
     const double x = hole.x;
     const double y = hole.y;
     const double diameter = hole.diameter;
-    const auto drill = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(x, y, offsetZ - 0.1), gp_Dir(0, 0, 1)),
-                                                diameter / 2, thickness + 0.2)
-                         .Shape();
+    const auto drill = mechanical_detail::holeSolid(hole, offsetZ - 0.1, thickness + 0.2);
     drills.push_back({{"index", i},
                       {"x", x - offsetX},
                       {"y", y - offsetY},
                       {"diameter", diameter},
                       {"owner", hole.owner}});
+    if (hole.length > 0)
+      drills.back()["oblong"] = {{"length", hole.length}, {"rotation", hole.rotation}};
+    const double reach = std::max(diameter, hole.length) / 2;
     for (const auto& body : bodies) {
-      if (hole.owner.starts_with(body.name + ".pin")) continue;
+      if (hole.owner.starts_with(body.name + ".pin") ||
+          (custom && hole.owner.starts_with(body.name + ".hole")))
+        continue;
       const double dx = std::max(std::abs(body.x - x) - body.halfX, 0.0);
       const double dy = std::max(std::abs(body.y - y) - body.halfY, 0.0);
-      if (dx * dx + dy * dy <= diameter * diameter / 4 + Precision::Confusion() &&
-          body.bottom < offsetZ + thickness + 0.1 && intersects(drill, body.shape))
+      if (dx * dx + dy * dy > reach * reach + Precision::Confusion()) continue;
+      bool hit = false;
+      if (body.solids.empty())
+        hit = body.bottom < offsetZ + thickness + 0.1 && intersects(drill, body.shape);
+      else
+        hit = anyOverlap(drill, body.solids) ||
+              (!body.keepout.IsNull() && anyOverlap(drill, {body.keepout}));
+      if (hit)
         appendConflict(violations, "drill_component_interference", {{"hole", i}, {"item", body.name}});
     }
   }
-  const TopoDS_Shape pcb = mechanical_detail::drilledBoard(pcbBlock, drillList, offsetZ, thickness);
+  const TopoDS_Shape pcb =
+    mechanical_detail::drilledBoard(pcbBlock, drillList, offsetZ, thickness, custom);
   builder.Add(assembly, pcb);
+  // Pins pass through their holes, so these parts are compared with the drilled board.
+  for (const auto& body : bodies)
+    if (std::ranges::any_of(body.solids, [&](const TopoDS_Shape& solid) {
+          const auto box = boundsOf(solid);
+          return box.CornerMin().Z() < offsetZ + thickness - 1e-5 &&
+                 box.CornerMax().Z() > offsetZ + 1e-5 && commonVolume(solid, pcb) > 1e-6;
+        }))
+      appendConflict(violations, "component_board_interference", {{"item", body.name}});
   if (!housingShell.IsNull() && intersects(housingShell, pcb))
     appendConflict(violations, "board_housing_interference");
   const bool solidValid = BRepCheck_Analyzer(assembly, true).IsValid();
@@ -410,6 +529,13 @@ Json mechanical(const Json& args)
               {"geometry_note",
                "Nominal catalog-derived primitives; component internals and manufacturing tolerances "
                "are not modeled."}};
+  if (custom) {
+    result["geometry_scope"] =
+      result.at("geometry_scope").get<std::string>() + ", custom footprint bodies and meshes";
+    result["geometry_note"] =
+      "Custom parts are nominal bodies generated from their pads and height, or their mesh; component "
+      "internals and manufacturing tolerances are not modeled.";
+  }
   if (args.value("stepRoundtrip", false)) {
     const Json stepped = exportAndRead(assembly);
     result["step"] = stepped.at("text");

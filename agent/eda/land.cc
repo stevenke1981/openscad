@@ -18,6 +18,7 @@
 #include "agent.h"
 #include "component/sexpr.h"
 #include "eda/convex.h"
+#include "footprints/body.h"
 #include "pads/pads.h"
 
 namespace scadagent::eda {
@@ -700,7 +701,7 @@ Json land(const Json& entry)
                 {"height", body.top - body.bottom}}},
               {"inBom", component.at("symbol").at("inBom")}};
   if (entry.contains("height")) result["height"] = entry.at("height");
-  if (entry.contains("mesh")) result["mesh"] = entry.at("mesh");
+  body::describe(result, entry);
   return result;
 }
 

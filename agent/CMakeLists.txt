@@ -29,8 +29,8 @@ agent_library(openscad-agent-multilayer multilayer/multilayer.cc multilayer/fact
 target_link_libraries(openscad-agent-multilayer PUBLIC openscad-agent-geometry openscad-agent-pads)
 agent_library(openscad-agent-advanced advanced/solver.cc)
 target_link_libraries(openscad-agent-advanced PUBLIC openscad-agent-netlist PRIVATE openscad-agent-process)
-agent_library(openscad-agent-footprints footprints/footprints.cc)
-target_link_libraries(openscad-agent-footprints PUBLIC openscad-agent-pads)
+agent_library(openscad-agent-footprints footprints/footprints.cc footprints/body.cc)
+target_link_libraries(openscad-agent-footprints PUBLIC openscad-agent-pads openscad-agent-mesh)
 agent_library(openscad-agent-spice spice/engine.cc)
 target_link_libraries(openscad-agent-spice PUBLIC openscad-agent-models openscad-agent-advanced PRIVATE openscad-agent-process)
 # EDA model and in-memory operations. No session, Qt, renderer or GUI dependency. Schematic, ERC and

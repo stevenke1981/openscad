@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <utility>
 #include "footprints.h"
+#include "footprints/body.h"
 #include "pads/pads.h"
 
 #include <algorithm>
@@ -460,14 +461,8 @@ double mountedHeight(const Footprint& f)
 void emitBody(std::ostringstream& scad, const Placement& p, double thickness)
 {
   if (!p.definition) {
-    // Only the reserved area and the height are known, so the preview is a plain block.
-    if (!p.land.contains("height")) return;
-    const auto& body = p.land.at("body");
-    scad << "translate([" << format(p.x) << "," << format(p.y) << ",0]) rotate([0,0," << p.rotation
-         << "]) color([0.24,0.26,0.30]) translate([" << format(body.at("x")) << ","
-         << format(body.at("y")) << "," << format(thickness + p.land.at("height").get<double>() / 2)
-         << "]) cube([" << format(body.at("width")) << "," << format(body.at("height")) << ","
-         << format(p.land.at("height")) << "],center=true);\n";
+    scad << body::scad(p.land, {.x = p.x, .y = p.y, .rotation = static_cast<double>(p.rotation)},
+                       thickness);
     return;
   }
   const auto& f = *p.definition;
