@@ -360,6 +360,40 @@ void checkRings()
   assert(count(scadagent::pcb(slot), "drill_clearance") == 2);
 }
 
+// Copper up to the edge of an unplated hole of its net.
+void checkAbutting()
+{
+  const auto check = [](double x, const char *net, bool stack) {
+    Json board =
+      stack ? stacked(Json::array({shaped("U1.1", "a", x, 10, Json::array({rectangle(0, -1, 2, 1)}))}))
+            : single(Json::array({shaped("U1.1", "a", x, 10, Json::array({rectangle(0, -1, 2, 1)}))}));
+    board["drills"] = {{{"name", "H1"}, {"x", 10}, {"y", 10}, {"diameter", 3}, {"net", net}}};
+    return count(stack ? scadagent::multilayer(board) : scadagent::pcb(board), "drill_clearance");
+  };
+  for (const bool stack : {false, true}) {
+    assert(check(11.5, "a", stack) == 0 && check(11.495, "a", stack) == 0);
+    assert(check(11.5, "b", stack) > 0);   // another net
+    assert(check(11.4, "a", stack) > 0);   // into the hole
+    assert(check(11.55, "a", stack) > 0);  // neither abutting nor clear
+  }
+}
+
+// Positions of turned parts are rounded to 0.0001 mm.
+void checkGridGap()
+{
+  const auto apart = [](double gap, const char *second) {
+    const auto pads =
+      Json::array({circle("U1.1", "a", 5, 10, 2), circle("U1.1@2", second, 7 + gap, 10, 2)});
+    return std::pair(scadagent::pcb(single(pads)), scadagent::multilayer(stacked(pads)));
+  };
+  const auto [flat, stack] = apart(1.4e-4, "a");
+  assert(flat.at("valid") == true && stack.at("valid") == true);
+  const auto [flatOpen, stackOpen] = apart(3e-4, "a");
+  assert(count(flatOpen, "disconnected_net") == 1 && count(stackOpen, "disconnected_net") == 1);
+  const auto [flatShort, stackShort] = apart(1.4e-4, "b");
+  assert(count(flatShort, "clearance") == 1 && count(stackShort, "clearance") > 0);
+}
+
 void checkPlanes()
 {
   // Only the drill cuts a plane of the net of an unplated hole. The hole still joins no layers.
@@ -455,5 +489,7 @@ int main()
   checkEdge();
   checkSlots();
   checkRings();
+  checkAbutting();
+  checkGridGap();
   checkPlanes();
 }

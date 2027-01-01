@@ -110,6 +110,12 @@ struct Hole {
   bool slot() const { return length > diameter; }
   Segment axis() const;  // centres of the two round ends
 };
+// Turned parts have positions on the 0.0001 mm grid, so pads that touch in the footprint can end up this
+// far apart. Pads of one net within it are connected.
+inline constexpr double gridGap = 1.5e-4;
+// Copper up to the edge of an unplated hole, with the outward error of approximated arcs. Copper that
+// reaches further into the hole does not abut.
+bool abuts(const std::vector<Shape>& copper, const Hole& hole);
 // Plated hole of a pad, if it has one.
 std::optional<Hole> hole(const Json& pad);
 // The hole itself: a circle, or the two round ends of a slot.

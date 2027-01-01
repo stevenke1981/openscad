@@ -208,6 +208,14 @@ Segment Hole::axis() const
   return {{center[0] - reach[0], center[1] - reach[1]}, {center[0] + reach[0], center[1] + reach[1]}};
 }
 
+bool abuts(const std::vector<Shape>& copper, const Hole& hole)
+{
+  const auto axis = hole.axis();
+  const double distance =
+    gap(copper, {{.points = {axis.first, axis.second}, .radius = hole.diameter / 2}});
+  return std::abs(distance) <= 0.006;
+}
+
 std::optional<Hole> hole(const Json& pad)
 {
   if (!pad.contains("drill") || pad.at("drill").is_null() || pad.at("drill") == 0) return std::nullopt;

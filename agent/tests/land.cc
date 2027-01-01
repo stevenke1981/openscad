@@ -367,6 +367,23 @@ void checkRings()
            .contains("surround"));
 }
 
+// A threaded spacer: the land up to the hole edge is a pad of its own.
+void checkMounting()
+{
+  const std::string hole =
+    "(pad \"\" np_thru_hole circle (at 0 0) (size 3 3) (drill 3) (layers \"*.Cu\" \"*.Mask\"))";
+  const auto pad = [](const char *number, const char *x) {
+    return std::string("(pad \"") + number + "\" smd rect (at " + x +
+           " 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\"))";
+  };
+  assert(land(hole + pad("1", "2")).at("holes")[0].at("number") == "1");
+  assert(land(hole + pad("1", "2") + pad("1", "-2")).at("holes")[0].at("number") == "1");
+  // Away from the edge, over the hole, or with two numbers the hole stays anonymous.
+  assert(!land(hole + pad("1", "2.1")).at("holes")[0].contains("number"));
+  assert(!land(hole + pad("1", "1.9")).at("holes")[0].contains("number"));
+  assert(!land(hole + pad("1", "2") + pad("2", "-2")).at("holes")[0].contains("number"));
+}
+
 void checkCircles()
 {
   const auto filled = one(custom("(gr_circle (center 2 0) (end 3 0) (width 0.4) (fill yes))"));
@@ -527,6 +544,7 @@ int main()
   checkOffset();
   checkSlots();
   checkRings();
+  checkMounting();
   checkCircles();
   checkArcs();
   checkPolygons();

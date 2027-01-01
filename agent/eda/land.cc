@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -553,6 +554,23 @@ void addBounds(Box& box, const Json& item)
       box.add(x + p[0] + shape.radius, y + p[1] + shape.radius);
     }
 }
+
+// Mounting footprints draw the land around an unplated hole with separate pads up to the hole edge. If
+// all copper at a hole has one number, the hole takes that number like the hole of a ring.
+void nameHoles(Json& holes, const Json& list)
+{
+  for (auto& item : holes) {
+    if (item.contains("number")) continue;
+    auto drilled = item;
+    drilled["drill"] = item.at("diameter");
+    const auto hole = pads::hole(drilled);
+    std::set<std::string> numbers;
+    for (const auto& pad : list)
+      if (pads::abuts(pads::shapes(pads::outline(pad)), *hole))
+        numbers.insert(pad.at("number").get<std::string>());
+    if (numbers.size() == 1 && !numbers.begin()->empty()) item["number"] = *numbers.begin();
+  }
+}
 }  // namespace
 
 Json land(const Json& entry)
@@ -657,6 +675,7 @@ Json land(const Json& entry)
       throw std::invalid_argument(
         "A footprint on the board has at most 512 pads and 512 unplated holes");
   }
+  nameHoles(holes, pads);
   if (pads.empty())
     throw std::invalid_argument("Footprint " + source.at("name").get<std::string>() +
                                 " has no copper pads");

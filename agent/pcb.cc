@@ -241,7 +241,9 @@ Json layout(const Json& args)
   };
   for (std::size_t i = 0; i < copper.size(); ++i) {
     for (std::size_t j = i + 1; j < copper.size(); ++j) {
-      if (copper[i].net == copper[j].net && copper_gaps[i][j] <= 1e-9) parent[root(i)] = root(j);
+      // The pads come first in the copper list.
+      const double reach = j < pads.size() ? pads::gridGap : 1e-9;
+      if (copper[i].net == copper[j].net && copper_gaps[i][j] <= reach) parent[root(i)] = root(j);
     }
   }
   std::map<std::string, std::set<std::size_t>> net_components;

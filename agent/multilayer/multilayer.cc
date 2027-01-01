@@ -32,7 +32,7 @@ struct Shape {
   bool through;
   std::string barrel;
   std::size_t pad = none;            // index into board.pads
-  std::vector<std::size_t> rings{};  // unplated holes that this pad surrounds
+  std::vector<std::size_t> rings{};  // unplated holes that this pad surrounds or abuts
 };
 
 struct Hole {
@@ -305,11 +305,14 @@ CopperRings copperRings(const Json& board, const std::vector<pads::Hole>& unplat
     const auto net = nets.find(pad.value("net", std::string{}));
     if (net == nets.end()) continue;
     const auto copper = pads::shapes(pads::outline(pad));
-    for (std::size_t h = 0; h < unplated.size(); ++h)
-      if (unplated[h].net == net->first &&
-          pads::depth(copper, unplated[h].axis()) >= unplated[h].diameter / 2 - 1e-9)
-        result.around[i].push_back(h);
-    if (result.around[i].empty() || pads::hole(pad)) {
+    bool surrounds = false;
+    for (std::size_t h = 0; h < unplated.size(); ++h) {
+      if (unplated[h].net != net->first) continue;
+      const bool ring = pads::depth(copper, unplated[h].axis()) >= unplated[h].diameter / 2 - 1e-9;
+      surrounds = surrounds || ring;
+      if (ring || pads::abuts(copper, unplated[h])) result.around[i].push_back(h);
+    }
+    if (!surrounds || pads::hole(pad)) {
       net->second.other = true;
       continue;
     }
@@ -552,7 +555,7 @@ Json multilayer(const Json& board)
       distance_budget += work;
       const double gap = copperGap(shapes[i].copper, shapes[j].copper);
       if (shapes[i].net == shapes[j].net) {
-        if (gap <= 1e-9) join(i, j);
+        if (gap <= (shapes[i].pad != none && shapes[j].pad != none ? pads::gridGap : 1e-9)) join(i, j);
       } else if (gap <= 1e-9 || gap + 1e-9 < clearance) {
         if (violations.size() >= 4096) throw std::invalid_argument("too many multilayer DRC violations");
         violations.push_back({{"type", "clearance"},
