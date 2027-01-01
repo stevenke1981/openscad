@@ -35,10 +35,22 @@ Json designRules(const Json& board)
   const double w = board.at("width"), h = board.at("height");
   const auto edge = [&](double x, double y) { return std::min({x, w - x, y, h - y}); };
   struct Hole {
-    double x, y, r;
+    pads::Segment axis;  // both ends are the centre of a round hole
+    double r;
     std::string id;
   };
   std::vector<Hole> holes;
+  const auto apart = [](const pads::Segment& a, const pads::Segment& b) {
+    if (a.first == a.second && b.first == b.second)
+      return std::hypot(b.first[0] - a.first[0], b.first[1] - a.first[1]);
+    return segmentDistance(a.first, a.second, b.first, b.second);
+  };
+  const auto drilled = [&](const pads::Hole& hole, const std::string& id) {
+    const auto axis = hole.axis();
+    for (const auto& other : holes)
+      check("minHoleGap", other.id + " / " + id, apart(other.axis, axis) - other.r - hole.diameter / 2);
+    holes.push_back({.axis = axis, .r = hole.diameter / 2, .id = id});
+  };
   for (const auto *group : {"pads", "vias", "traces", "planes"}) {
     if (!board.contains(group)) continue;
     std::size_t index = 0;
@@ -57,28 +69,37 @@ Json designRules(const Json& board)
         // Measure the real outline of pads, vias are always round.
         const auto shape = pads::outline(item);
         const double diameter = shape.narrow();
-        const auto reach = shape.extent();
         if (std::string_view(group) == "vias") check("minVia", id, diameter);
-        check("minEdge", id, std::min({x - reach[0], w - x - reach[0], y - reach[1], h - y - reach[1]}));
-        const double drill = item.value("drill", 0.0);
-        if (drill == 0) continue;
-        check("minDrill", id, drill);
-        check("minAnnular", id, (diameter - drill) / 2);
-        for (const auto& other : holes)
-          check("minHoleGap", other.id + " / " + id,
-                std::hypot(x - other.x, y - other.y) - other.r - drill / 2);
-        holes.push_back({.x = x, .y = y, .r = drill / 2, .id = id});
+        if (shape.shapes.empty()) {
+          const auto reach = shape.extent();
+          check("minEdge", id,
+                std::min({x - reach[0], w - x - reach[0], y - reach[1], h - y - reach[1]}));
+        } else {
+          // Shapes may reach further to one side of the pad position than to the other.
+          double margin = std::min(w, h);
+          for (const auto& part : pads::shapes(shape))
+            for (const auto& p : part.points) margin = std::min(margin, edge(p[0], p[1]) - part.radius);
+          check("minEdge", id, margin);
+        }
+        const auto hole = pads::hole(item);
+        if (!hole) continue;
+        check("minDrill", id, hole->diameter);
+        check("minAnnular", id,
+              shape.shapes.empty() && !hole->slot()
+                ? (diameter - hole->diameter) / 2
+                : pads::depth(pads::shapes(shape), hole->axis()) - hole->diameter / 2);
+        drilled(*hole, id);
       }
     }
   }
+  // An unplated hole needs no annular ring, also not inside a copper ring.
   for (const auto& hole : pads::unplated(board)) {
-    const double x = hole.center[0], y = hole.center[1], r = hole.diameter / 2;
+    const auto axis = hole.axis();
     check("minDrill", hole.name, hole.diameter);
-    check("minEdge", hole.name, edge(x, y) - r);
-    for (const auto& other : holes)
-      check("minHoleGap", other.id + " / " + hole.name,
-            std::hypot(x - other.x, y - other.y) - other.r - r);
-    holes.push_back({.x = x, .y = y, .r = r, .id = hole.name});
+    check("minEdge", hole.name,
+          std::min(edge(axis.first[0], axis.first[1]), edge(axis.second[0], axis.second[1])) -
+            hole.diameter / 2);
+    drilled(hole, hole.name);
   }
   return {
     {"valid", violations.empty()}, {"rules", std::move(limits)}, {"violations", std::move(violations)}};
