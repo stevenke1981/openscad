@@ -16,6 +16,7 @@
 #include "qt/component_canvas.h"
 #include "qt/component_editor.h"
 #include "live/live.h"
+#include "mechanical/mechanical.h"
 #include "qt/component_model.h"
 #include "qt/component_place.h"
 #include "qt/panel.h"
@@ -47,7 +48,9 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <filesystem>
 #include <exception>
 #include <functional>
@@ -922,7 +925,7 @@ void placeOptions()
 
   // The 3D body needs the component action "body". Builds without it say so.
   auto const *body = dialog.findChild<QLineEdit *>("placeBody");
-  expect(body->isEnabled() == canImportBody(root), "the row follows the core");
+  expect(body->isEnabled(), "a 3D body can be chosen");
   expect(!dialog.setBody(root / "missing.stl") && !message->text().isEmpty(),
          "a body that cannot be read is reported");
   expect(!dialog.request().contains("mesh"), "and not sent");
@@ -975,6 +978,78 @@ void boardPainting()
   expect(labelled("J1 (bottom)") && labelled("bottom side"), "the bottom part is marked");
 }
 
+// The smallest closed body.
+constexpr auto tetrahedron =
+  "solid a\n"
+  "facet normal 0 0 -1\nouter loop\nvertex 0 0 0\nvertex 0 1 0\nvertex 1 0 0\nendloop\nendfacet\n"
+  "facet normal 0 -1 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\n"
+  "facet normal 1 1 1\nouter loop\nvertex 1 0 0\nvertex 0 1 0\nvertex 0 0 1\nendloop\nendfacet\n"
+  "facet normal -1 0 0\nouter loop\nvertex 0 0 0\nvertex 0 0 1\nvertex 0 1 0\nendloop\nendfacet\n"
+  "endsolid a\n";
+
+// A STEP file with one tilted face, which closes no volume.
+constexpr auto openShell = R"step(ISO-10303-21;
+HEADER;
+FILE_DESCRIPTION((''),'2;1');
+FILE_NAME('open.step','',(''),(''),'','','');
+FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));
+ENDSEC;
+DATA;
+#1=CARTESIAN_POINT('',(0.,0.,0.));
+#2=CARTESIAN_POINT('',(4.,0.,0.));
+#3=CARTESIAN_POINT('',(4.,2.,1.));
+#4=CARTESIAN_POINT('',(0.,2.,1.));
+#5=VERTEX_POINT('',#1);
+#6=VERTEX_POINT('',#2);
+#7=VERTEX_POINT('',#3);
+#8=VERTEX_POINT('',#4);
+#9=DIRECTION('',(1.,0.,0.));
+#10=DIRECTION('',(0.,0.894427190999916,0.447213595499958));
+#11=DIRECTION('',(-1.,0.,0.));
+#12=DIRECTION('',(0.,-0.894427190999916,-0.447213595499958));
+#13=VECTOR('',#9,1.);
+#14=VECTOR('',#10,1.);
+#15=VECTOR('',#11,1.);
+#16=VECTOR('',#12,1.);
+#17=LINE('',#1,#13);
+#18=LINE('',#2,#14);
+#19=LINE('',#3,#15);
+#20=LINE('',#4,#16);
+#21=EDGE_CURVE('',#5,#6,#17,.T.);
+#22=EDGE_CURVE('',#6,#7,#18,.T.);
+#23=EDGE_CURVE('',#7,#8,#19,.T.);
+#24=EDGE_CURVE('',#8,#5,#20,.T.);
+#25=ORIENTED_EDGE('',*,*,#21,.T.);
+#26=ORIENTED_EDGE('',*,*,#22,.T.);
+#27=ORIENTED_EDGE('',*,*,#23,.T.);
+#28=ORIENTED_EDGE('',*,*,#24,.T.);
+#29=EDGE_LOOP('',(#25,#26,#27,#28));
+#30=FACE_OUTER_BOUND('',#29,.T.);
+#31=DIRECTION('',(0.,-0.447213595499958,0.894427190999916));
+#32=AXIS2_PLACEMENT_3D('',#1,#31,#9);
+#33=PLANE('',#32);
+#34=ADVANCED_FACE('',(#30),#33,.T.);
+#35=OPEN_SHELL('',(#34));
+#36=SHELL_BASED_SURFACE_MODEL('',(#35));
+#37=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#38=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+#39=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());
+#40=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-07),#37,'distance_accuracy_value','');
+#41=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#40))
+GLOBAL_UNIT_ASSIGNED_CONTEXT((#37,#38,#39))REPRESENTATION_CONTEXT('',''));
+#42=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#36),#41);
+#43=APPLICATION_CONTEXT('automotive design');
+#44=PRODUCT_CONTEXT('',#43,'mechanical');
+#45=PRODUCT('face','face','',(#44));
+#46=PRODUCT_DEFINITION_FORMATION('','',#45);
+#47=PRODUCT_DEFINITION_CONTEXT('part definition',#43,'design');
+#48=PRODUCT_DEFINITION('design','',#46,#47);
+#49=PRODUCT_DEFINITION_SHAPE('','',#48);
+#50=SHAPE_DEFINITION_REPRESENTATION(#49,#42);
+ENDSEC;
+END-ISO-10303-21;
+)step";
+
 // Side, angle, overhang, simulation model and body through the dialog into a saved project.
 void placeNewFields()
 {
@@ -984,17 +1059,14 @@ void placeNewFields()
   const Json layers{{"collection", "board"}, {"id", "outline"}, {"after", {{"layers", 2}}}};
   scadagent::live::execute(
     root, {{"action", "apply"}, {"expectedRevision", read().at("revision")}, {"changes", {layers}}});
-  const auto part =
+  auto part =
     component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
+  // The footprint says how its model sits: a quarter turn and 5 mm up.
+  part["land"]["extra"].push_back(
+    "(model \"${KICAD9_3DMODEL_DIR}/a.3dshapes/body.step\" (offset (xyz 0 0 5)) (scale (xyz 1 1 1)) "
+    "(rotate (xyz 0 0 90)))");
   const auto model = root / "body.stl";
-  // A tetrahedron is the smallest closed body.
-  write(QString::fromStdU16String(model.u16string()),
-        "solid a\n"
-        "facet normal 0 0 -1\nouter loop\nvertex 0 0 0\nvertex 0 1 0\nvertex 1 0 0\nendloop\nendfacet\n"
-        "facet normal 0 -1 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\n"
-        "facet normal 1 1 1\nouter loop\nvertex 1 0 0\nvertex 0 1 0\nvertex 0 0 1\nendloop\nendfacet\n"
-        "facet normal -1 0 0\nouter loop\nvertex 0 0 0\nvertex 0 0 1\nvertex 0 1 0\nendloop\nendfacet\n"
-        "endsolid a\n");
+  write(QString::fromStdU16String(model.u16string()), tetrahedron);
   PlaceDialog dialog(root, part);
   const auto combo = [&](const char *name) { return dialog.findChild<QComboBox *>(name); };
   const auto *message = dialog.findChild<QLabel *>("placeMessage");
@@ -1009,7 +1081,6 @@ void placeNewFields()
   dialog.findChild<QGroupBox *>("placeModel")->setChecked(true);
   dialog.findChild<QPlainTextEdit *>("placeSpice")
     ->setPlainText(".SUBCKT LOAD p n\nR1 p n 1000\n.ENDS\n");
-  expect(canImportBody(root), "the core offers the component action body");
   // The message is read after the call, so the two stay in separate statements.
   const bool read3d = dialog.setBody(model);
   expect(read3d, "the body is read: " + message->text().toStdString());
@@ -1022,6 +1093,16 @@ void placeNewFields()
          "side, angle and overhang are stored");
   const auto& entry = after.at("design").at("library").back();
   expect(entry.contains("model") && entry.contains("mesh"), "model and body are stored");
+  std::array<double, 3> low{1e9, 1e9, 1e9}, high{-1e9, -1e9, -1e9};
+  for (const auto& point : entry.value("mesh", Json::object()).value("points", Json::array()))
+    for (const std::size_t axis : {0uz, 1uz, 2uz}) {
+      low.at(axis) = std::min(low.at(axis), point[axis].get<double>());
+      high.at(axis) = std::max(high.at(axis), point[axis].get<double>());
+    }
+  // KiCad turns a model clockwise for a positive angle, so x points to -y.
+  expect(near(low[0], 0) && near(high[0], 1) && near(low[1], -1) && near(high[1], 0) &&
+           near(low[2], 5) && near(high[2], 6),
+         "the stored body is placed as the footprint's model line says");
   const Panel panel(root);
   expect(std::ranges::any_of(
            panel.findChildren<QGraphicsView *>(),
@@ -1032,6 +1113,52 @@ void placeNewFields()
              });
            }),
          "the board view marks the bottom part");
+}
+
+// A body file chosen by the user may have any name and sit in any folder.
+void bodyFiles()
+{
+  QTemporaryDir const folder;
+  const std::filesystem::path root = folder.path().toStdU16String();
+  const auto part =
+    component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
+  PlaceDialog dialog(root, part);
+  const auto *message = dialog.findChild<QLabel *>("placeMessage");
+  const auto *warnings = dialog.findChild<QLabel *>("placeBodyWarnings");
+  const auto said = [&] { return message->text().toStdString(); };
+  const auto sub = root / u"mod\u00e8le \u96f6\u4ef6 (2)";
+  std::filesystem::create_directory(sub);
+  const auto put = [&](const char16_t *name, const QByteArray& content) {
+    const auto file = sub / name;
+    write(QString::fromStdU16String(file.u16string()), content);
+    return file;
+  };
+
+  bool read = dialog.setBody(put(u"my part (1).stl", tetrahedron));
+  expect(read, "any file name is read: " + said());
+  read = dialog.setBody(put(u"\u96f6\u4ef6 \u00e9.STL", tetrahedron));
+  expect(read, "also one outside ASCII: " + said());
+  expect(dialog.request().value("mesh", Json::object()).value("points", Json::array()).size() == 4,
+         "the body is sent");
+  expect(!warnings->isVisibleTo(&dialog), "a sound body has no warnings");
+
+  read = dialog.setBody(put(u"large.stl", QByteArray(8 * 1024 * 1024 + 1, ' ')));
+  expect(!read && message->text().contains("8 MiB"), "a model over the limit is refused: " + said());
+  expect(dialog.request().contains("mesh"), "and the body chosen before stays");
+
+  if (!scadagent::eda::mechanical({{"action", "status"}}).at("available").get<bool>()) {
+    std::cout << "Importer warnings not checked: built without OpenCASCADE\n";
+    return;
+  }
+  read = dialog.setBody(put(u"open shell.step", openShell));
+  expect(read, "a STEP file with an open shell is read: " + said());
+  expect(warnings->isVisibleTo(&dialog) && warnings->text().contains("bounding box"),
+         "what the importer replaced is shown: " + warnings->text().toStdString());
+  expect(!dialog.setBody(root / "missing.step") && warnings->isVisibleTo(&dialog),
+         "a failed choice keeps the warnings of the body that stays");
+  dialog.findChild<QPushButton *>("placeBodyClear")->click();
+  expect(!warnings->isVisibleTo(&dialog) && !dialog.request().contains("mesh"),
+         "Clear drops the body and its warnings");
 }
 
 void run(const char *name, const std::function<void()>& test)
@@ -1063,6 +1190,7 @@ int main(int argc, char **argv)
   run("place", placeInProject);
   run("place options", placeOptions);
   run("new fields", placeNewFields);
+  run("body files", bodyFiles);
   run("board painting", boardPainting);
   if (failures) std::cerr << failures << " expectation(s) failed\n";
   return failures ? 1 : 0;

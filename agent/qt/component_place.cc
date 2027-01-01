@@ -40,11 +40,13 @@
 #include <set>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include "agent.h"
 #include "electrical/library.h"
 #include "live/live.h"
+#include "mechanical/model.h"
 
 namespace scadagent::qt {
 namespace {
@@ -178,26 +180,20 @@ Subckt firstSubckt(const QString& text)
   return {};
 }
 
-bool canImportBody(const std::filesystem::path& root)
+Json importBody(const std::filesystem::path& file, const Json& component)
 {
-  for (const auto& tool : Session(root, {}).tools()) {
-    if (tool.at("name") != "component") continue;
-    const auto& actions = tool.at("inputSchema").at("properties").at("action").at("enum");
-    return std::ranges::find(actions, "body") != actions.end();
-  }
-  return false;
-}
-
-Json bodyMesh(const std::filesystem::path& file)
-{
-  if (!canImportBody(file.parent_path()))
-    throw std::invalid_argument("This build cannot import 3D bodies");
-  // The session reads only files of its folder, so it starts in the folder of the model.
-  Session session(file.parent_path(), {});
-  auto result = session.call("component", {{"action", "body"}, {"modelPath", file.filename().string()}});
-  if (result.contains("mesh")) return result.at("mesh");
-  if (result.contains("points") && result.contains("faces")) return result;
-  throw std::invalid_argument("The model file gave no mesh");
+  // Read here and not through a session, whose file names are flat ASCII names of its own folder.
+  // Official KiCad STEP models of connectors are larger than a document.
+  constexpr qint64 limit = qint64{8} * 1024 * 1024;
+  QFile source(QString::fromStdU16String(file.u16string()));
+  if (!source.open(QIODevice::ReadOnly))
+    throw std::invalid_argument("Cannot read the model file: " + source.errorString().toStdString());
+  const auto content = source.read(limit + 1);
+  if (content.size() > limit) throw std::invalid_argument("The model file exceeds 8 MiB");
+  const auto name = file.filename().u8string();
+  return eda::modelMesh(
+    {{"action", "body"}, {"modelPath", std::string(name.begin(), name.end())}, {"component", component}},
+    std::string_view(content.constData(), static_cast<std::size_t>(content.size())));
 }
 
 PlaceDialog::PlaceDialog(std::filesystem::path root, Json component, QWidget *parent)
@@ -225,6 +221,8 @@ PlaceDialog::PlaceDialog(std::filesystem::path root, Json component, QWidget *pa
   buildBoard(design);
   message_ = new QLabel(this);
   message_->setObjectName("placeMessage");
+  // Messages quote names out of files. They are text, never markup.
+  message_->setTextFormat(Qt::PlainText);
   message_->setWordWrap(true);
   message_->setTextInteractionFlags(Qt::TextSelectableByMouse);
   layout->addWidget(message_);
@@ -284,12 +282,15 @@ void PlaceDialog::buildPart(const Json& design)
     button->setAutoDefault(false);
     row->addWidget(button);
   }
-  const bool bodies = canImportBody(root_);
-  body_->setPlaceholderText(bodies ? "none" : "not available in this build");
-  for (auto *widget :
-       {static_cast<QWidget *>(body_), static_cast<QWidget *>(choose), static_cast<QWidget *>(clear)})
-    widget->setEnabled(bodies);
+  body_->setPlaceholderText("none");
   form->addRow("3D body", row);
+  bodyWarnings_ = new QLabel(this);
+  bodyWarnings_->setObjectName("placeBodyWarnings");
+  bodyWarnings_->setTextFormat(Qt::PlainText);
+  bodyWarnings_->setWordWrap(true);
+  bodyWarnings_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  bodyWarnings_->hide();
+  form->addRow(QString(), bodyWarnings_);
   connect(choose, &QPushButton::clicked, this, [this] {
     const auto file = QFileDialog::getOpenFileName(this, "3D body of the part");
     if (!file.isEmpty()) setBody(std::filesystem::path(file.toStdU16String()));
@@ -297,6 +298,8 @@ void PlaceDialog::buildPart(const Json& design)
   connect(clear, &QPushButton::clicked, this, [this] {
     mesh_ = Json();
     body_->clear();
+    bodyWarnings_->clear();
+    bodyWarnings_->hide();
     outdated();
   });
   exclude_ = new QCheckBox("Leave out of the simulation", this);
@@ -546,9 +549,14 @@ bool PlaceDialog::setBody(const std::filesystem::path& file)
 {
   outdated();
   try {
-    mesh_ = bodyMesh(file);
+    const auto result = importBody(file, component_);
+    mesh_ = result.at("mesh");
     body_->setText(QString::fromStdU16String(file.filename().u16string()));
-    say("3D body read", false);
+    QStringList warnings;
+    for (const auto& warning : result.at("warnings")) warnings << plain(warning);
+    bodyWarnings_->setText(warnings.join("\n"));
+    bodyWarnings_->setVisible(!warnings.isEmpty());
+    say(warnings.isEmpty() ? "3D body read" : "3D body read with warnings, see below its name", false);
     return true;
   } catch (const std::exception& error) {
     say(QString::fromUtf8(error.what()), true);

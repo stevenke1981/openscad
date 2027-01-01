@@ -29,10 +29,9 @@ struct Subckt {
 };
 Subckt firstSubckt(const QString& text);
 
-// 3D bodies come from the core's component action "body". A build without it offers no import.
-bool canImportBody(const std::filesystem::path& root);
-// The mesh of a model file, as the library entry stores it. Throws with the core's message.
-Json bodyMesh(const std::filesystem::path& file);
+// The core's component action "body" on a model file, which may have any name and sit anywhere:
+// {"mesh", "warnings", ...}. The footprint of "component" says how its model is placed.
+Json importBody(const std::filesystem::path& file, const Json& component);
 
 // Puts a component document into the live project as one undoable edit: library entry, part, wires,
 // board placement and the traces of the new part.
@@ -76,6 +75,7 @@ private:
   std::vector<QString> filledPorts_;
   Json mesh_;
   QLineEdit *body_ = nullptr;
+  QLabel *bodyWarnings_ = nullptr;
   QWidget *content_ = nullptr;
   QGroupBox *board_ = nullptr;
   QDoubleSpinBox *x_ = nullptr;
