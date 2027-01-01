@@ -1,11 +1,15 @@
+#include "agent.h"
 #include "component/component.h"
 #include "component/detail.h"
+#include "component/sexpr.h"
 
 #include <algorithm>
 #include <charconv>
+#include <cstddef>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 namespace scadagent::component {
@@ -15,8 +19,9 @@ constexpr int oldestReadable = 20211014;  // KiCad 6. Older files spell overbars
 int integer(std::string_view text, const char *what)
 {
   int value = 0;
-  const auto *last = text.data() + text.size();
-  const auto parsed = std::from_chars(text.data(), last, value);
+  const auto *first = text.data();
+  const auto *last = first + text.size();
+  const auto parsed = std::from_chars(first, last, value);
   if (parsed.ec != std::errc{} || parsed.ptr != last || value < 0)
     throw std::invalid_argument(std::string("Invalid ") + what);
   return value;

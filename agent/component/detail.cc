@@ -1,11 +1,17 @@
 #include "component/detail.h"
 
-#include <charconv>
 #include <cmath>
+#include <cstddef>
+#include <initializer_list>
 #include <limits>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
+#include "component/sexpr.h"
+#include "agent.h"
 
 namespace scadagent::component::detail {
 namespace {
@@ -87,7 +93,7 @@ std::string wrapText(std::string_view path, std::string_view inner)
 {
   const auto heads = words(path);
   std::string value(inner);
-  for (auto it = heads.rbegin(); it != heads.rend(); ++it) value = "(" + *it + " " + value + ")";
+  for (const auto& head : std::views::reverse(heads)) value.insert(0, "(" + head + " ").push_back(')');
   return value;
 }
 
@@ -98,7 +104,7 @@ void collectChildren(const Json& extra, const std::vector<std::string>& path,
   for (const auto& item : extra) {
     if (!item.is_string()) throw std::invalid_argument("extra entries must be strings");
     const auto raw = item.get<std::string>();
-    Node root = parse(raw);
+    Node const root = parse(raw);
     const Node *target = pathNode(root, path);
     if (!target) continue;
     for (std::size_t i = 1; i < target->children.size(); ++i)
@@ -248,14 +254,14 @@ std::string effects(double size, double thickness, bool hide, const Json& extra,
     if (head == "size" || (head == "thickness" && thickness > 0)) continue;
     result += " " + rawFrom(raw, child);
   }
-  result += ")";
+  result += ')';
   for (const auto& [child, raw] : effectChildren) {
     const auto head = headOf(child);
     if (head == "font" || head == "hide") continue;
     result += " " + rawFrom(raw, child);
   }
   if (hide) result += " (hide yes)";
-  result += ")";
+  result += ')';
   return result;
 }
 
@@ -274,7 +280,7 @@ std::string stroke(const Json& graphic)
     if (head == "width" || head == "type") continue;
     result += " " + rawFrom(raw, child);
   }
-  result += ")";
+  result += ')';
   return result;
 }
 

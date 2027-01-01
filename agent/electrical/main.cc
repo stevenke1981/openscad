@@ -5,13 +5,12 @@
 #include <cstddef>
 #include <exception>
 #include <iostream>
-#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
 // Exit codes follow openscad-agent: 0 success, 1 rejected request, 3 findings in the report.
-int main(int argc, char **argv)
+int main(int argc, char *const *argv)
 {
   try {
     if (argc == 2 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "help")) {

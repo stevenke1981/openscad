@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,7 +10,7 @@
 namespace scadagent::component {
 
 struct Node {
-  enum class Kind { List, Word, Quoted };
+  enum class Kind : std::uint8_t { List, Word, Quoted };
   Kind kind = Kind::List;
   std::string text;            // Word and Quoted: decoded value
   std::vector<Node> children;  // List

@@ -1,4 +1,13 @@
 #include "component_canvas.h"
+#include <qcolor.h>
+#include <qhashfunctions.h>
+#include <qnamespace.h>
+#include <qtypes.h>
+#include <qwidget.h>
+#include <qsizepolicy.h>
+#include <qpoint.h>
+#include <qpolygon.h>
+#include <qcoreevent.h>
 
 #include <QFont>
 #include <QFontMetricsF>
@@ -13,10 +22,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <exception>
 #include <map>
 #include <numbers>
 #include <utility>
+#include "qt/component_model.h"
+#include <vector>
+#include "agent.h"
 
 namespace scadagent::qt {
 namespace {
@@ -33,13 +46,46 @@ struct Theme {
 Theme theme(const QPalette& palette, Side side)
 {
   if (side == Side::Footprint)
-    return {"#001023", "#2c3f56", "#5c7690", "#d0d2cd", "#d0d2cd", "#d0d2cd", "#d0d2cd",
-            "#d0d2cd", "#ffffff", "#f2eda1", "#70808f", "#ffffff", "#e8f0f8"};
+    return {.background = "#001023",
+            .grid = "#2c3f56",
+            .axis = "#5c7690",
+            .body = "#d0d2cd",
+            .fill = "#d0d2cd",
+            .outlineFill = "#d0d2cd",
+            .pin = "#d0d2cd",
+            .name = "#d0d2cd",
+            .number = "#ffffff",
+            .field = "#f2eda1",
+            .hidden = "#70808f",
+            .select = "#ffffff",
+            .tool = "#e8f0f8"};
   if (palette.color(QPalette::Base).lightness() < 128)
-    return {"#1d2126", "#3c444d", "#66727e", "#e58c7c", "#3b382a", "#e58c7c", "#e58c7c",
-            "#6fd0cf", "#f09a9a", "#9cc4ff", "#8b949c", "#7ab8ff", "#dfe5ea"};
-  return {"#f5f4ef", "#c9c8c2", "#8a8a86", "#840000", "#ffffc2", "#840000", "#840000",
-          "#006464", "#a90000", "#1c4f91", "#8f8f8f", "#1769d2", "#303030"};
+    return {.background = "#1d2126",
+            .grid = "#3c444d",
+            .axis = "#66727e",
+            .body = "#e58c7c",
+            .fill = "#3b382a",
+            .outlineFill = "#e58c7c",
+            .pin = "#e58c7c",
+            .name = "#6fd0cf",
+            .number = "#f09a9a",
+            .field = "#9cc4ff",
+            .hidden = "#8b949c",
+            .select = "#7ab8ff",
+            .tool = "#dfe5ea"};
+  return {.background = "#f5f4ef",
+          .grid = "#c9c8c2",
+          .axis = "#8a8a86",
+          .body = "#840000",
+          .fill = "#ffffc2",
+          .outlineFill = "#840000",
+          .pin = "#840000",
+          .name = "#006464",
+          .number = "#a90000",
+          .field = "#1c4f91",
+          .hidden = "#8f8f8f",
+          .select = "#1769d2",
+          .tool = "#303030"};
 }
 
 QColor layerColor(const QString& layer)
@@ -109,7 +155,7 @@ ComponentCanvas::ComponentCanvas(ComponentModel& model, Side side, QWidget *pare
 QPointF ComponentCanvas::toScreen(QPointF mm) const
 {
   const QPointF d = (mm - centre_) * scale_;
-  return QPointF(width() / 2.0 + d.x(), height() / 2.0 + (side_ == Side::Symbol ? -d.y() : d.y()));
+  return {width() / 2.0 + d.x(), height() / 2.0 + (side_ == Side::Symbol ? -d.y() : d.y())};
 }
 
 QPointF ComponentCanvas::toDocument(QPointF screen) const
@@ -251,7 +297,7 @@ void ComponentCanvas::finishShape()
   const auto index = model_.items(side_, list).size();
   points_.clear();
   model_.editAndSelect([&](Json& doc) { doc.at(sideKey(side_)).at(listKey(list)).push_back(item); },
-                       side_, {{list, index}});
+                       side_, {{.list = list, .index = index}});
   if (text) {
     setTool(Tool::Select);
     if (textPlaced) textPlaced();
@@ -584,7 +630,7 @@ void ComponentCanvas::paintPad(QPainter& painter, const Json& pad, bool selected
   const bool bare = type == "np_thru_hole";
   QColor ink = through ? QColor("#b5a642") : layerColor(layer);
   if (bare) ink = QColor("#1ac4d2");
-  const auto path = outline(model_.doc(), side_, {List::Pads, 0}, pad);
+  const auto path = outline(model_.doc(), side_, {.list = List::Pads, .index = 0}, pad);
   QPolygonF shape;
   for (const auto& point : path.toFillPolygon(QTransform::fromScale(scale_, scale_)))
     shape << toScreen(point / scale_);
@@ -608,14 +654,14 @@ void ComponentCanvas::paintPad(QPainter& painter, const Json& pad, bool selected
   const double w = numberAt(pad, "width"), h = numberAt(pad, "height");
   const double length = std::max<double>(1, static_cast<double>(number.size()));
   const bool tall = h > w * 1.2 && length > 1;
-  const double size = 0.55 * std::min(std::min(w, h), 1.3 * std::max(w, h) / length);
+  const double size = 0.55 * std::min({w, h, 1.3 * std::max(w, h) / length});
   paintText(painter, number, centre, rotation + (tall ? 90 : 0), size, 0, 0, colors.number);
 }
 
 void ComponentCanvas::paintGraphic(QPainter& painter, const Json& item, QColor ink, QColor fill,
                                    bool selected) const
 {
-  const auto path = outline(model_.doc(), side_, {List::Graphics, 0}, item);
+  const auto path = outline(model_.doc(), side_, {.list = List::Graphics, .index = 0}, item);
   QTransform view;
   view.translate(width() / 2.0, height() / 2.0);
   view.scale(scale_, side_ == Side::Symbol ? -scale_ : scale_);
@@ -692,7 +738,7 @@ void ComponentCanvas::paintEvent(QPaintEvent *)
     }
     if (const auto item = preview(); !item.is_null()) {
       painter.setOpacity(0.7);
-      paintItem(painter, {listFor(tool_), 0}, item, false);
+      paintItem(painter, {.list = listFor(tool_), .index = 0}, item, false);
       painter.setOpacity(1);
     }
     if (items.empty() && points_.empty() && tool_ == Tool::Select) {

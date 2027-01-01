@@ -1,4 +1,8 @@
 // Geometry of the drawn items, picking, and the operations on a selection.
+#include "agent.h"
+#include <qhashfunctions.h>
+#include <qpoint.h>
+#include <qtypes.h>
 #include "component_model.h"
 
 #include <QLineF>
@@ -7,11 +11,16 @@
 #include <QTransform>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 #include <numbers>
+#include <optional>
 #include <ranges>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace scadagent::qt {
 namespace {
@@ -25,7 +34,7 @@ double radians(double degrees)
 bool justified(const Json& item, const QString& word)
 {
   if (!item.contains("extra") || !item.at("extra").is_array()) return false;
-  const QRegularExpression expression("\\(justify\\b[^)]*\\b" + word + "\\b");
+  const QRegularExpression expression(R"(\(justify\b[^)]*\b)" + word + "\\b");
   return std::ranges::any_of(item.at("extra"), [&](const Json& extra) {
     return extra.is_string() && QString::fromStdString(extra.get<std::string>()).contains(expression);
   });
@@ -472,7 +481,8 @@ void duplicateSelection(ComponentModel& model, Side side, double grid)
   std::array<std::size_t, 4> added{};
   for (const auto ref : source)
     copies.push_back(
-      {ref.list, model.items(side, ref.list).size() + added[static_cast<std::size_t>(ref.list)]++});
+      {.list = ref.list,
+       .index = model.items(side, ref.list).size() + added[static_cast<std::size_t>(ref.list)]++});
   model.editAndSelect(
     [&](Json& doc) {
       for (const auto ref : source) {

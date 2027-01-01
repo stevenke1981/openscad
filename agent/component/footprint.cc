@@ -1,11 +1,16 @@
+#include "agent.h"
 #include "component/component.h"
 #include "component/detail.h"
+#include "component/sexpr.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <initializer_list>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace scadagent::component {
 namespace {
@@ -228,7 +233,7 @@ std::string padText(const Json& pad)
   text += " (layers";
   for (const auto& layer : detail::arrayField(pad, "layers"))
     text += " " + quote(layer.get<std::string>());
-  text += ")";
+  text += ')';
   if (shape == "roundrect")
     text += " (roundrect_rratio " + number(numberField(pad, "roundness"), -1) + ")";
   return text + children(extra, {"drill"}) + ")";

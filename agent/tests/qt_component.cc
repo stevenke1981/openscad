@@ -1,7 +1,21 @@
+#include "agent.h"
+#include <qhashfunctions.h>
+#include <qtypes.h>
+#include <qfiledevice.h>
+#include <qcontainerfwd.h>
+#include <qtestsupport_widgets.h>
+#include <qpoint.h>
+#include <qnamespace.h>
+#include <qtestmouse.h>
+#include <qcoreevent.h>
+#include <qtestkeyboard.h>
+#include <qtablewidget.h>
+#include <qobject.h>
+#include <qcoreapplication.h>
 #include "component/component.h"
 #include "qt/component_canvas.h"
 #include "qt/component_editor.h"
-#include "qt/component_panels.h"
+#include "qt/component_model.h"
 
 #include <QAction>
 #include <QApplication>
@@ -321,7 +335,8 @@ void placePadAndSelection()
   const Json first = f.land().at("pads")[0], second = f.land().at("pads")[1];
   f.click(Side::Footprint, first.at("x"), first.at("y"));
   f.click(Side::Footprint, second.at("x"), second.at("y"), Qt::ShiftModifier);
-  expect(f.editor.model().selection(Side::Footprint) == Selection({{List::Pads, 0}, {List::Pads, 1}}),
+  expect(f.editor.model().selection(Side::Footprint) ==
+           Selection({{.list = List::Pads, .index = 0}, {.list = List::Pads, .index = 1}}),
          "Shift adds to the selection");
   f.key(Side::Footprint, Qt::Key_Down);
   expect(near(f.land().at("pads")[0].at("y"), 0.5) && near(f.land().at("pads")[1].at("y"), 0.5),
@@ -353,12 +368,12 @@ void tablesAndForm()
   Fixture f;
   f.editor.newComponent("resistor");
   f.get<QTabWidget>("componentPanels")->setCurrentIndex(2);
-  auto *table = f.get<QTableWidget>("pinTable");
+  auto const *table = f.get<QTableWidget>("pinTable");
   expect(table->rowCount() == 2 && table->item(0, 0)->text() == "1", "pin table content");
   // Edit a cell as a user does.
   const auto cell = table->visualItemRect(table->item(0, 1)).center();
   QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, cell);
-  expect(f.editor.model().selection(Side::Symbol) == Selection({{List::Pins, 0}}),
+  expect(f.editor.model().selection(Side::Symbol) == Selection({{.list = List::Pins, .index = 0}}),
          "table row selects the pin");
   QTest::mouseDClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, cell);
   auto *edit = qobject_cast<QLineEdit *>(QApplication::focusWidget());
@@ -406,7 +421,7 @@ void tablesAndForm()
   // Pad type change keeps the pad valid.
   f.editor.showSide(Side::Footprint);
   f.get<QTabWidget>("componentPanels")->setCurrentIndex(2);
-  auto *pads = f.get<QTableWidget>("padTable");
+  auto const *pads = f.get<QTableWidget>("padTable");
   pads->item(0, 1)->setText("thru_hole");
   const auto& pad = f.land().at("pads")[0];
   expect(pad.at("drill").get<double>() > 0 && pad.at("layers") == Json({"*.Cu", "*.Mask"}),
@@ -423,7 +438,7 @@ void tablesAndForm()
   QTest::mouseClick(issues->viewport(), Qt::LeftButton, Qt::NoModifier, place);
   QTest::mouseDClick(issues->viewport(), Qt::LeftButton, Qt::NoModifier, place);
   expect(f.editor.side() == Side::Footprint &&
-           f.editor.model().selection(Side::Footprint) == Selection({{List::Pads, 1}}),
+           f.editor.model().selection(Side::Footprint) == Selection({{.list = List::Pads, .index = 1}}),
          "double-clicking a violation selects its pad");
 }
 
@@ -501,7 +516,7 @@ void savingRules()
   f.get<QTableWidget>("pinTable")->item(0, 0)->setText("");
   expect(!f.editor.saveSymbol(path) && read(path) == library(),
          "invalid symbol leaves the file unchanged");
-  auto *issues = f.get<QListWidget>("issueList");
+  auto const *issues = f.get<QListWidget>("issueList");
   expect(issues->count() > 1 && issues->item(0)->text().contains("not saved"), "refusal is listed");
   expect(f.get<QTabWidget>("componentPanels")->currentWidget() == issues, "the list is shown");
   f.trigger("undoEdit");
@@ -680,7 +695,7 @@ void invisibleParts()
   const auto before = picture();
   add(-0.000001);
   expect(picture() == before, "a negative line width draws nothing");
-  model.select(Side::Symbol, {{List::Graphics, 1}});
+  model.select(Side::Symbol, {{.list = List::Graphics, .index = 1}});
   expect(picture() != before, "a selected shape without a line can be seen");
   model.undo();
   add(0);
@@ -718,10 +733,10 @@ void smallWindow()
   f.editor.resize(640, 420);
   QCoreApplication::processEvents();
   expect(f.editor.size() == QSize(640, 420), "editor fits 640x420");
-  auto *canvas = f.editor.canvas(Side::Symbol);
+  auto const *canvas = f.editor.canvas(Side::Symbol);
   expect(canvas->width() >= 250 && canvas->height() >= 220, "the drawing stays usable when small");
   for (const auto *name : {"newMenu", "openMenu", "saveMenu"}) {
-    auto *button = f.get<QToolButton>(name);
+    auto const *button = f.get<QToolButton>(name);
     expect(button->isVisible() && button->focusPolicy() != Qt::NoFocus,
            std::string(name) + " is reachable");
   }
@@ -741,7 +756,7 @@ void run(const char *name, const std::function<void()>& test)
 
 int main(int argc, char **argv)
 {
-  QApplication app(argc, argv);
+  QApplication const app(argc, argv);
   run("pin", placePinAndHistory);
   run("shapes", symbolShapes);
   run("pad", placePadAndSelection);

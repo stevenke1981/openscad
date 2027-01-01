@@ -3,7 +3,9 @@
 #include <charconv>
 #include <cmath>
 #include <cctype>
+#include <cstddef>
 #include <stdexcept>
+#include <string_view>
 #include <system_error>
 
 namespace scadagent::component {
@@ -19,7 +21,7 @@ class Reader
 public:
   explicit Reader(std::string_view input) : input_(input)
   {
-    if (input_.size() > 16U * 1024U * 1024U) invalid("S-expression input exceeds 16 MiB");
+    if (input_.size() > std::size_t{16} * 1024 * 1024) invalid("S-expression input exceeds 16 MiB");
   }
 
   Node read()
@@ -37,7 +39,7 @@ private:
   void skipSpace()
   {
     while (position_ < input_.size()) {
-      const unsigned char ch = static_cast<unsigned char>(input_[position_]);
+      const auto ch = static_cast<unsigned char>(input_[position_]);
       if (std::isspace(ch) != 0) {
         ++position_;
       } else if (input_[position_] == ';') {
@@ -113,7 +115,7 @@ private:
   {
     const std::size_t start = position_;
     while (position_ < input_.size()) {
-      const unsigned char ch = static_cast<unsigned char>(input_[position_]);
+      const auto ch = static_cast<unsigned char>(input_[position_]);
       if (std::isspace(ch) != 0 || input_[position_] == '(' || input_[position_] == ')' ||
           input_[position_] == '"')
         break;

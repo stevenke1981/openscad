@@ -6,6 +6,7 @@
 #include <QTransform>
 #include <QWidget>
 
+#include <cstdint>
 #include <functional>
 #include <optional>
 #include <string>
@@ -55,7 +56,7 @@ protected:
   void leaveEvent(QEvent *event) override;
 
 private:
-  enum class Drag { None, Pan, Pending, Move, Band };
+  enum class Drag : std::uint8_t { None, Pan, Pending, Move, Band };
 
   QPointF snapped(QPointF mm) const;
   void setCursorPoint(QPointF mm);

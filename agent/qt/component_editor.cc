@@ -1,8 +1,19 @@
 #include "component_editor.h"
+#include <qtypes.h>
+#include <qnamespace.h>
+#include <qpolygon.h>
+#include <qhashfunctions.h>
+#include <qfont.h>
+#include <qframe.h>
+#include <qsizepolicy.h>
+#include <qkeysequence.h>
+#include <qlist.h>
 
+#include "agent.h"
 #include "component/component.h"
 #include "component_canvas.h"
 #include "component_panels.h"
+#include "qt/component_model.h"
 
 #include <QAction>
 #include <QActionGroup>
@@ -29,8 +40,13 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 #include <exception>
+#include <filesystem>
+#include <functional>
 #include <utility>
+#include <vector>
 
 namespace scadagent::qt {
 namespace {
@@ -47,23 +63,31 @@ struct ToolInfo {
   const char *key;
 };
 constexpr std::array symbolTools = {
-  ToolInfo{Tool::Select, "select", "Select and move", "S"},
-  ToolInfo{Tool::Pin, "pin", "Pin", "P"},
-  ToolInfo{Tool::Rectangle, "rectangle", "Rectangle", "B"},
-  ToolInfo{Tool::Circle, "circle", "Circle: centre, then edge", "C"},
-  ToolInfo{Tool::Arc, "arc", "Arc: start, end, then a point between", "A"},
-  ToolInfo{Tool::Poly, "polyline", "Polyline: double-click or Enter ends it", "L"},
-  ToolInfo{Tool::Text, "text", "Text", "T"},
+  ToolInfo{.tool = Tool::Select, .name = "select", .label = "Select and move", .key = "S"},
+  ToolInfo{.tool = Tool::Pin, .name = "pin", .label = "Pin", .key = "P"},
+  ToolInfo{.tool = Tool::Rectangle, .name = "rectangle", .label = "Rectangle", .key = "B"},
+  ToolInfo{.tool = Tool::Circle, .name = "circle", .label = "Circle: centre, then edge", .key = "C"},
+  ToolInfo{
+    .tool = Tool::Arc, .name = "arc", .label = "Arc: start, end, then a point between", .key = "A"},
+  ToolInfo{.tool = Tool::Poly,
+           .name = "polyline",
+           .label = "Polyline: double-click or Enter ends it",
+           .key = "L"},
+  ToolInfo{.tool = Tool::Text, .name = "text", .label = "Text", .key = "T"},
 };
 constexpr std::array footprintTools = {
-  ToolInfo{Tool::Select, "select", "Select and move", "S"},
-  ToolInfo{Tool::Pad, "pad", "Pad", "P"},
-  ToolInfo{Tool::Line, "line", "Line", "L"},
-  ToolInfo{Tool::Rectangle, "rectangle", "Rectangle", "B"},
-  ToolInfo{Tool::Circle, "circle", "Circle: centre, then edge", "C"},
-  ToolInfo{Tool::Arc, "arc", "Arc: start, end, then a point between", "A"},
-  ToolInfo{Tool::Poly, "polygon", "Polygon: double-click, Enter or the first point ends it", "G"},
-  ToolInfo{Tool::Text, "text", "Text", "T"},
+  ToolInfo{.tool = Tool::Select, .name = "select", .label = "Select and move", .key = "S"},
+  ToolInfo{.tool = Tool::Pad, .name = "pad", .label = "Pad", .key = "P"},
+  ToolInfo{.tool = Tool::Line, .name = "line", .label = "Line", .key = "L"},
+  ToolInfo{.tool = Tool::Rectangle, .name = "rectangle", .label = "Rectangle", .key = "B"},
+  ToolInfo{.tool = Tool::Circle, .name = "circle", .label = "Circle: centre, then edge", .key = "C"},
+  ToolInfo{
+    .tool = Tool::Arc, .name = "arc", .label = "Arc: start, end, then a point between", .key = "A"},
+  ToolInfo{.tool = Tool::Poly,
+           .name = "polygon",
+           .label = "Polygon: double-click, Enter or the first point ends it",
+           .key = "G"},
+  ToolInfo{.tool = Tool::Text, .name = "text", .label = "Text", .key = "T"},
 };
 
 QIcon toolIcon(Tool tool, const QColor& ink, qreal ratio)
@@ -99,7 +123,7 @@ QIcon toolIcon(Tool tool, const QColor& ink, qreal ratio)
     p.drawLine(QPointF(11, 5), QPointF(11, 18));
     break;
   }
-  return QIcon(pixmap);
+  return {pixmap};
 }
 
 std::size_t keptEntries(const Json& part)
@@ -115,7 +139,7 @@ std::size_t keptEntries(const Json& part)
 QString issueTarget(const Json& violation)
 {
   static const QRegularExpression expression(
-    "^(symbol|land)\\.(pins|pads|graphics|properties)\\[(\\d+)\\]");
+    R"(^(symbol|land)\.(pins|pads|graphics|properties)\[(\d+)\])");
   const auto match = expression.match(textAt(violation, "item"));
   return match.hasMatch()
            ? QString("/%1/%2/%3").arg(match.captured(1), match.captured(2), match.captured(3))
@@ -142,7 +166,7 @@ QScrollArea *scrolled(QWidget *content, QWidget *parent)
   return area;
 }
 
-void focusable(QToolBar *bar)
+void focusable(QToolBar const *bar)
 {
   // Qt gives tool bar buttons no focus. They must be reachable with Tab here.
   for (auto *button : bar->findChildren<QToolButton *>()) button->setFocusPolicy(Qt::TabFocus);
@@ -259,7 +283,7 @@ ComponentEditor::ComponentEditor(const std::filesystem::path& root, QWidget *par
           [this](QListWidgetItem *entry) { showIssue(issues_->row(entry)); });
   connect(issues_, &QListWidget::itemDoubleClicked, this,
           [this](QListWidgetItem *entry) { showIssue(issues_->row(entry)); });
-  model_.listeners.push_back([this] { refresh(); });
+  model_.listeners.emplace_back([this] { refresh(); });
   paintToolIcons();
   model_.load(component::execute({{"action", "template"}, {"kind", "blank"}}).at("component"), true,
               true);
@@ -480,7 +504,7 @@ QWidget *ComponentEditor::buildTable(Side side)
       for (const auto *key : {"type", "shape", "rotation", "length", "width", "height", "drill",
                               "drillHeight", "roundness", "layers"})
         if (items.back().contains(key)) item[key] = items.back().at(key);
-    const Ref ref{list, items.size()};
+    const Ref ref{.list = list, .index = items.size()};
     model_.editAndSelect([&](Json& doc) { doc.at(sideKey(side)).at(listKey(list)).push_back(item); },
                          side, {ref});
   });
@@ -494,7 +518,7 @@ QWidget *ComponentEditor::buildTable(Side side)
 void ComponentEditor::paintToolIcons()
 {
   const QColor ink = palette().color(QPalette::ButtonText);
-  for (auto& page : pages_)
+  for (auto const& page : pages_)
     if (page.tools)
       for (auto *action : page.tools->actions())
         action->setIcon(toolIcon(static_cast<Tool>(action->data().toInt()), ink, devicePixelRatioF()));
@@ -531,7 +555,7 @@ void ComponentEditor::flush()
 {
   for (auto *form : {itemForm_, symbolForm_, landForm_})
     if (form) form->flush();
-  for (auto& page : pages_)
+  for (auto const& page : pages_)
     if (page.table) page.table->flush();
 }
 
@@ -682,7 +706,7 @@ void ComponentEditor::showIssue(int row)
                     : parts[2] == "pads"     ? List::Pads
                     : parts[2] == "graphics" ? List::Graphics
                                              : List::Properties;
-  const Ref ref{list, static_cast<std::size_t>(parts[3].toULongLong())};
+  const Ref ref{.list = list, .index = static_cast<std::size_t>(parts[3].toULongLong())};
   const auto *item = model_.find(side, ref);
   if (!item) return;
   showSide(side);
@@ -701,7 +725,7 @@ bool ComponentEditor::event(QEvent *event)
 {
   if (event->type() == QEvent::ShortcutOverride) {
     // Claim these keys before a menu of the surrounding window takes them.
-    auto *key = static_cast<QKeyEvent *>(event);
+    auto const *key = static_cast<QKeyEvent *>(event);
     const auto keys = key->keyCombination();
     if (key->matches(QKeySequence::Undo) || key->matches(QKeySequence::Redo) ||
         key->matches(QKeySequence::Save) || key->matches(QKeySequence::SelectAll) ||
@@ -754,7 +778,7 @@ void ComponentEditor::changeEvent(QEvent *event)
   if (event->type() == QEvent::PaletteChange) paintToolIcons();
 }
 
-QWidget *makeComponentEditor(std::filesystem::path root, QWidget *parent)
+QWidget *makeComponentEditor(const std::filesystem::path& root, QWidget *parent)
 {
   return new ComponentEditor(root, parent);
 }

@@ -2,6 +2,34 @@
 
 本表以可重跑的電路、幾何及檔案行為判定進度。參考軟體只用於辨認公開功能與輸出語意。本次數值比對使用 ngspice，未對 KiCad、LTspice、Altium 或 FreeCAD 進行操作速度或數值等效認證。既有 OpenSCAD 與第三方授權、原始碼和告知義務維持原狀。
 
+## 純電氣 target 與 KiCad 元件編輯器
+
+基準為 `ff30c4f`，在獨立分支 `eda/electrical-kicad` 實作。[OpenSCAD::Electrical](agent/electrical/electrical.h) 沿用 `OpenSCAD::EDA` 的 JSON 要求與 `openscad.eda/1` 專案格式，可用 `cmake -S agent/electrical` 單獨建置，不需 PCB、幾何、Qt 或外部程序。
+
+P1 分壓案例為 5 V 與兩顆 1 kΩ。同一份 [eda-create.json](agent/examples/eda-create.json) 交給三個求解器，由 [交叉比對](agent/tests/electrical-crosscheck.cjs) 逐點核對所有節點電壓與電源電流。每項差異都須小於 1e−9，最後一點另與解析值核對。
+
+| 分析 | 點數 | V(mid) | 與 ngspice 47 的最大差 | 與 Forma3D CLI 的最大差 | 狀態 |
+|---|---:|---:|---|---|---|
+| 工作點 | 1 | 2.5 V | 0 V、0 A | 0 V、0 A | PASS |
+| R2 改為 2 kΩ | 1 | 3.3333333333 V | 4.44e−16 V、0 A | 4.44e−16 V、0 A | PASS |
+| DC 0 至 5 V，每步 0.1 V | 51 | 2.5 V | 2.22e−15 V、1.30e−18 A | 0 V、0 A | PASS |
+| AC 10 至 1000 Hz，線性，1 V | 100 | 0.5 V | 0 V、0 A | 0 V、6.12e−20 A | PASS |
+| 反證：R2 誤差 1% | 1 | 非比對項 | 差 12.438 mV，能察覺 | 差 12.438 mV，能察覺 | PASS |
+
+線性電阻網路只證明接線、單位、符號與掃描格點一致，不能推論電容、電感、非線性元件或暫態的準確度。
+
+| 參考能力 | 實作與測試證據 | 尚未驗收與優先順序 |
+|---|---|---|
+| 純電氣 C++23 target | PASS。[介面測試](agent/tests/electrical.cc) 涵蓋建立、預覽、套用、還原、重做、原理圖、網表、求解、CSV 與波形。單獨建置 3/3。含電路板的專案可讀取與分析，回報 `boardChecked: false`，並拒絕修改。 | P1。RLC 與暫態的三方比對、C ABI 與版本相容承諾 NOT_RUN。 |
+| KiCad 符號與封裝檔 | PASS。[讀寫](agent/component/component.h) `.kicad_sym` 與 `.kicad_mod`，未支援的內容以原文保留。KiCad 10.0.9 附帶的 10,597 個符號與 15,472 個封裝讀入、寫出再讀入，資料相同。67 個封裝的空白 tags 欄位會省略。10 個符號可讀取，但因重複或空白腳號而無法匯出。 | P1。使用 `extends` 的 12,340 個衍生符號拒絕匯入，需改開母符號。P2。KiCad 5 以前的格式不支援。 |
+| KiCad 實際開檔 | PASS。[測試](agent/tests/component-files.cjs) 用 kicad-cli 10.0.9 讀取並重存兩種範本、官方庫的 11 個符號與 6 個封裝，以及手寫的 KiCad 6／7 格式舊檔，再比對內容。兩種範本另輸出非空 SVG。 | P1。KiCad 8 與 9 開檔 NOT_RUN，僅查閱公開原始碼的部分語法。KiCad 圖形介面開檔 NOT_RUN。 |
+| 元件編輯畫面 | PASS。Qt 的 Component 分頁可編輯符號與封裝。[事件測試](agent/tests/qt_component.cc) 以滑鼠與鍵盤放置、移動、旋轉、復原，並驗證屬性表、多單元、存檔衝突、關閉前詢問及 640 × 420 視窗。以離屏視窗檢視亮色與暗色畫面。 | P1。實體螢幕、原生檔案對話框與高 DPI NOT_RUN。P2。圖形沒有拖曳控制點，自訂焊盤僅顯示錨點，Bézier 保留但不顯示，也不能新增自訂欄位。 |
+| CLI、MCP 與專案整合 | PASS。`component` 提供 template、check、export、import，CLI 與 MCP 輸出檔逐位元組相同。已有檔案不覆寫。 | P1。自製元件放入電路專案或 PCB 尚未實作。P2。3D 模型編輯與供應商同步尚未實作。 |
+
+Windows 11、GCC 16.2、Release。含 Qt 與 OCCT23 為 125/125，無 Qt、無 OCCT23 為 115/115，基準 `ff30c4f` 為 118/118。基準首輪有 8 項因執行環境的 PATH 與 Python 設定失敗，修正設定後單獨重跑通過。新增的 C++ 檔以 clang-tidy 23.1.7 檢查為零警告。Linux、macOS、MSVC、`EXPERIMENTAL=OFF` 與完整 OpenSCAD 主程式重建均為 NOT_RUN。
+
+獨立唯讀審查提出 10 項。9 項已修正，行為修正的測試在修正前的程式上會失敗。1 項查閱 KiCad 8 原始碼後確認不成立。
+
 ## Rescue C 單板硬體救援器
 
 | 項目 | 目前實作與證據 | 尚待驗證 |
@@ -339,7 +367,7 @@ Windows 11、Ryzen 9 3900X、32 GB、WinLibs GCC 16.2 UCRT、Qt 6.12.1、OCCT23�
 |Studio · P0|跨視圖工作區|[瀏覽器測試](agent/tests/studio-browser.cjs) 實際操作新建、拖曳、Apply、Undo、Redo、分析、封裝、機構及錯誤回復。[傳輸測試](agent/tests/studio-transport.cjs) 核對 30 個工具、12 組 CLI/MCP 請求、roots/list 與 5 次發布通知|未嵌入 Qt 或 Forma3D，無多人即時同步|PASS|
 |原理圖 · P1|KiCad 互動編輯|[editor](agent/tests/editor.cc) 檢查 XY 成對、座標限值與版本。空白頁放 V、R、接地和 3 條線後通過檢查。拖曳保留網路|扁平視圖，尚缺分頁、母線、任意折線及多腳符號編輯|PASS|
 |走線 · P2|KiCad、Altium 手動走線|[routing](agent/tests/routing.cc) 檢查正交、45°、格點。另用[真實核心](agent/tests/studio.cc) 和 GUI 修改 t2，0.1 mm 違反最小線寬時禁止 Apply|一次一條，缺推擠、互動換層放孔及覆銅顯示|PASS|
-|元件庫 · P2|KiCad 元件與封裝對應|[catalog](agent/tests/catalog.cc) 搜尋、版本化增改刪、驗證型別和模型、重複 ID、擺放提案，GUI 匯入範本後可接線|v1 專案僅可放 R/L/C/V/I，缺自由符號繪製及供應商同步|PASS|
+|元件庫 · P2|KiCad 元件與封裝對應|[catalog](agent/tests/catalog.cc) 搜尋、版本化增改刪、驗證型別和模型、重複 ID、擺放提案，GUI 匯入範本後可接線|v1 專案僅可放 R/L/C/V/I。自由符號繪製見元件編輯器，缺放入專案及供應商同步|PASS|
 |進階 MNA · P1|ngspice 非線性 DC|[nonlinear](agent/tests/nonlinear.cc) 含奇異矩陣、迭代上限、電容開路、Shockley 參數。[實機比對](agent/tests/nonlinear_crosscheck.cc) 含 OP 與 0 至 5 V、0.5 V 間隔的 11 點掃描|27 °C 二極體，稠密矩陣。未驗證非線性暫態、AC 小訊號、MOS 或 BJT|PASS|
 |機構 · P3|FreeCAD 實體、Altium ECAD/MCAD|[mechanical](agent/tests/mechanical.cc) 旋轉零件相交、過孔禁入區及 SDK 缺席。完整 SDK 的 48 × 36 mm 分壓板、3 個元件包絡與 56 × 44 × 24 mm 殼體回讀 5 個有效實體，體積差 0 mm³。9 mm 殼深遭攔截|包絡約束。未切削實際鑽孔、建立焊銅及倒圓角，也未以第三方 CAD 交叉驗收|PASS|
 
@@ -365,7 +393,7 @@ PASS 限表列條件。PARTIAL 表示有可執行子集且仍有缺口。NOT_RUN
 |P1|符號、網表、ERC|電路導出 SVG 和 .cir，重複參照、地、回路與短路檢查|[schematic](agent/tests/schematic.cc)、[erc](agent/tests/erc.cc)、[netlist](agent/tests/netlist.cc)|目前 SVG 是平面網路圖，缺自由佈線、引腳方向矩陣及規則豁免|PARTIAL|
 |P1|[ngspice 基礎線性分析](https://ngspice.sourceforge.io/docs.html)|獨立複數 MNA，R/L/C/V/I，OP、DC、AC、固定步長 backward Euler，奇異或殘差失敗即停止|[mna](agent/tests/mna.cc) 分壓、RC、RL、奇異網路，[crosscheck](agent/tests/crosscheck.cc) 實際 ngspice|以小電路為界，稀疏大型求解待實作。適應步長見 1.5.0|PASS|
 |P1|[LTspice 波形與分析](https://www.analog.com/en/resources/design-tools-and-calculators/ltspice-simulator.html)|游標、複數幅相、單位、CSV、JSON、離線互動 HTML|[samples](agent/tests/samples.cc)、[waveform](agent/tests/waveform.cc)，實測游標、縮放與鍵盤重設|沒有 LTspice 執行對照，缺雙游標、運算式及多軸比較|PARTIAL|
-|P2|[KiCad 封裝與元件庫](https://www.kicad.org/about/kicad/)|既有六個示範封裝、焊盤、幾何尺寸、符號類型與 placement 對應|[footprints](agent/tests/footprints.cc)、[layout](agent/tests/layout.cc)、[enclosure](agent/tests/enclosure.cc)|缺大規模料號管理、版本化自訂符號及供應商 3D 裝配模型|PARTIAL|
+|P2|[KiCad 封裝與元件庫](https://www.kicad.org/about/kicad/)|既有六個示範封裝、焊盤、幾何尺寸、符號類型與 placement 對應|[footprints](agent/tests/footprints.cc)、[layout](agent/tests/layout.cc)、[enclosure](agent/tests/enclosure.cc)|自訂符號與封裝見元件編輯器。缺大規模料號管理、放入專案及供應商 3D 裝配模型|PARTIAL|
 |P2|[PCB 佈局與層疊](https://docs.kicad.org/9.0/en/pcbnew/pcbnew.html)|矩形板框、焊盤、貫孔、走線、矩形平面避空，單層或 2/4/6/8 層|[multilayer](agent/tests/multilayer.cc)、[pcb](agent/tests/pcb.cc)、四層製造回讀|缺自由多邊形、局部重灌、盲埋孔與介質層材料|PARTIAL|
 |P2|雙向同步|元件衍生焊盤網路，references 依 placement ID 反註記，上下游預覽與復原|[project](agent/tests/project.cc) R2 改 R7 保持網路，layout 拒絕另塞 nets|缺完整 ECO、差異合併、衝突 UI|PARTIAL|
 |P2|手動走線與 DRC|依 ID 增改折線，預覽 DRC，短路、未接、線寬、間距、孔徑、板邊、網路類別最小線寬|[drc](agent/tests/drc.cc)、[layout](agent/tests/layout.cc)、project 拒絕未知網路與過細走線|推擠與單網自動佈線見 1.5.0，缺每類間距矩陣|PARTIAL|

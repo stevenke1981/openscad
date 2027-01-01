@@ -3,8 +3,8 @@
 #include "component/detail.h"
 #include "component/sexpr.h"
 
-#include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <initializer_list>
 #include <set>
 #include <stdexcept>
@@ -21,15 +21,14 @@ namespace {
   throw std::invalid_argument(std::string(path) + " must be " + std::string(expected));
 }
 
-const Json& object(const Json& value, std::string_view path)
+void expectObject(const Json& value, std::string_view path)
 {
   if (!value.is_object()) badType(path, "an object");
-  return value;
 }
 
 const Json& required(const Json& value, const char *key, std::string_view path)
 {
-  object(value, path);
+  expectObject(value, path);
   const auto it = value.find(key);
   if (it == value.end()) throw std::invalid_argument(std::string(path) + "." + key + " is required");
   return *it;
@@ -167,7 +166,8 @@ void checkPropertyList(Reporter& out, const Json& owner, const std::string& path
   const auto& props = array(owner, "properties", path);
   for (std::size_t i = 0; i < props.size(); ++i) {
     const std::string p = at(path + ".properties", i);
-    const auto& prop = object(props[i], p);
+    const auto& prop = props[i];
+    expectObject(prop, p);
     const std::string key = text(prop, "key", p);
     if (footprint ||
         !hasOnly(key, {"Reference", "Value", "Footprint", "Datasheet", "Description", "ki_keywords"}))
@@ -190,7 +190,7 @@ void checkPropertyList(Reporter& out, const Json& owner, const std::string& path
 void checkSymbol(Reporter& out, const Json& symbol)
 {
   const std::string root = "symbol";
-  object(symbol, root);
+  expectObject(symbol, root);
   (void)intValue(required(symbol, "version", root), root + ".version");
   (void)boolean(symbol, "hidePinNumbers", root);
   (void)boolean(symbol, "hidePinNames", root);
@@ -210,7 +210,8 @@ void checkSymbol(Reporter& out, const Json& symbol)
   std::vector<SeenPin> seen;
   for (std::size_t i = 0; i < pins.size(); ++i) {
     const std::string p = at("symbol.pins", i);
-    const auto& pin = object(pins[i], p);
+    const auto& pin = pins[i];
+    expectObject(pin, p);
     const std::string number = text(pin, "number", p);
     const std::string type = text(pin, "type", p);
     const std::string shape = text(pin, "shape", p);
@@ -231,7 +232,7 @@ void checkSymbol(Reporter& out, const Json& symbol)
           out.add("duplicate_pin", p,
                   "Visible pin number is duplicated in the same unit and body style");
       }
-      seen.push_back({number, unit, style});
+      seen.push_back({.number = number, .unit = unit, .style = style});
     }
     checkUnit(out, pin, p);
     const double x = numeric(pin, "x", p);
@@ -251,7 +252,8 @@ void checkSymbol(Reporter& out, const Json& symbol)
   const auto& graphics = array(symbol, "graphics", root);
   for (std::size_t i = 0; i < graphics.size(); ++i) {
     const std::string g = at("symbol.graphics", i);
-    const auto& graphic = object(graphics[i], g);
+    const auto& graphic = graphics[i];
+    expectObject(graphic, g);
     const std::string kind = text(graphic, "kind", g);
     if (!hasOnly(kind, {"rectangle", "circle", "arc", "polyline", "text"})) {
       out.add("graphic", g, "Unsupported schematic graphic kind");
@@ -297,7 +299,7 @@ void checkSymbol(Reporter& out, const Json& symbol)
 void checkLand(Reporter& out, const Json& land)
 {
   const std::string root = "land";
-  object(land, root);
+  expectObject(land, root);
   (void)intValue(required(land, "version", root), root + ".version");
   (void)text(land, "name", root);
   (void)text(land, "layer", root);
@@ -311,7 +313,8 @@ void checkLand(Reporter& out, const Json& land)
   const auto& pads = array(land, "pads", root);
   for (std::size_t i = 0; i < pads.size(); ++i) {
     const std::string p = at("land.pads", i);
-    const auto& pad = object(pads[i], p);
+    const auto& pad = pads[i];
+    expectObject(pad, p);
     (void)text(pad, "number", p);
     const std::string type = text(pad, "type", p);
     const std::string shape = text(pad, "shape", p);
@@ -346,7 +349,8 @@ void checkLand(Reporter& out, const Json& land)
   const auto& graphics = array(land, "graphics", root);
   for (std::size_t i = 0; i < graphics.size(); ++i) {
     const std::string g = at("land.graphics", i);
-    const auto& graphic = object(graphics[i], g);
+    const auto& graphic = graphics[i];
+    expectObject(graphic, g);
     const std::string kind = text(graphic, "kind", g);
     if (!hasOnly(kind, {"line", "rect", "circle", "arc", "poly", "text"})) {
       out.add("graphic", g, "Unsupported footprint graphic kind");
@@ -388,7 +392,7 @@ void checkLand(Reporter& out, const Json& land)
 
 Json check(const Json& component)
 {
-  object(component, "component");
+  expectObject(component, "component");
   const std::string format = text(component, "format", "component");
   Reporter out;
   if (format != "openscad.component/1")

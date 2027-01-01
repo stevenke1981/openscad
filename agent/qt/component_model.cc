@@ -3,7 +3,14 @@
 #include <QRegularExpression>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include "agent.h"
+#include <string>
+#include <vector>
+#include <utility>
+#include <functional>
 
 namespace scadagent::qt {
 namespace {
@@ -81,7 +88,7 @@ std::vector<Ref> ComponentModel::visible(Side side) const
   std::vector<Ref> result;
   for (const auto list : allLists)
     for (std::size_t i = 0; i < items(side, list).size(); ++i)
-      if (isVisible(side, {list, i})) result.push_back({list, i});
+      if (isVisible(side, {.list = list, .index = i})) result.push_back({.list = list, .index = i});
   return result;
 }
 
@@ -150,7 +157,7 @@ void ComponentModel::load(Json doc, bool symbol, bool footprint)
 {
   undo_.clear();
   redo_.clear();
-  now_ = {std::move(doc), {}};
+  now_ = {.doc = std::move(doc), .selection = {}};
   if (symbol) saved_[index(Side::Symbol)] = now_.doc;
   if (footprint) saved_[index(Side::Footprint)] = now_.doc;
   unit_ = style_ = 1;

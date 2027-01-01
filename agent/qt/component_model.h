@@ -7,6 +7,7 @@
 #include <QString>
 #include <QStringList>
 
+#include <cstdint>
 #include <array>
 #include <compare>
 #include <cstddef>
@@ -19,9 +20,9 @@
 // Document state and item geometry of the component editor. No widgets.
 namespace scadagent::qt {
 
-enum class Side { Symbol, Footprint };
-enum class List { Graphics, Pads, Pins, Properties };
-enum class Tool { Select, Pin, Pad, Line, Rectangle, Circle, Arc, Poly, Text };
+enum class Side : std::uint8_t { Symbol, Footprint };
+enum class List : std::uint8_t { Graphics, Pads, Pins, Properties };
+enum class Tool : std::uint8_t { Select, Pin, Pad, Line, Rectangle, Circle, Arc, Poly, Text };
 
 // One drawable item, named by its place in the document.
 struct Ref {
@@ -128,7 +129,7 @@ void moveSelection(ComponentModel& model, Side side, QPointF by);
 
 // Editable fields, shared by the property form and the tables.
 struct Field {
-  enum class Type { Number, Integer, Text, Check, Choice, Layers, Points };
+  enum class Type : std::uint8_t { Number, Integer, Text, Check, Choice, Layers, Points };
   std::string key;  // JSON pointer below the edited object
   QString label;
   Type type = Type::Text;

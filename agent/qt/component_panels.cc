@@ -1,4 +1,11 @@
 #include "component_panels.h"
+#include <qstyleoption.h>
+#include <qtmetamacros.h>
+#include <qabstractitemmodel.h>
+#include <qnamespace.h>
+#include <qtablewidget.h>
+#include <qcontainerfwd.h>
+#include <qabstractitemview.h>
 
 #include <QApplication>
 #include <QCheckBox>
@@ -13,13 +20,17 @@
 #include <QStyledItemDelegate>
 
 #include <algorithm>
+#include <cstddef>
 #include <exception>
+#include <string>
 #include <utility>
+#include "qt/component_model.h"
+#include <vector>
 
 namespace scadagent::qt {
 namespace {
 
-constexpr int longestText = 1 << 24;  // matches the largest file the core reads
+constexpr int longestText = 16 * 1024 * 1024;  // matches the largest file the core reads
 
 QLineEdit *lineEditor(QWidget *parent)
 {
@@ -105,7 +116,7 @@ void PropertyForm::rebuild(const std::vector<Field>& fields)
   while (layout_->rowCount()) {
     // Deleted later because the change may come from a signal of one of these editors.
     const auto row = layout_->takeRow(0);
-    for (auto *item : {row.labelItem, row.fieldItem}) {
+    for (auto const *item : {row.labelItem, row.fieldItem}) {
       if (!item) continue;
       if (auto *widget = item->widget()) {
         widget->disconnect(this);
@@ -140,7 +151,7 @@ void PropertyForm::rebuild(const std::vector<Field>& fields)
     editor->setObjectName("field" + QString::fromStdString(field.key).replace('/', '-'));
     editor->setAccessibleName(field.label);
     layout_->addRow(field.type == Field::Type::Check ? QString() : field.label, editor);
-    rows_.push_back({field, editor, {}});
+    rows_.push_back({.field = field, .editor = editor, .shown = {}});
   }
 }
 
@@ -175,7 +186,7 @@ void PropertyForm::fill(Row& row)
 void PropertyForm::commit(std::size_t index)
 {
   if (index >= rows_.size()) return;
-  auto& row = rows_[index];
+  auto const& row = rows_[index];
   const auto *box = qobject_cast<QComboBox *>(row.editor);
   auto *edit = qobject_cast<QLineEdit *>(row.editor);
   const QString text = box ? box->currentText() : edit ? edit->text() : QString();
@@ -293,7 +304,7 @@ void ItemTable::commit(int row, int column)
 {
   if (updating_) return;
   const auto field = fields_[static_cast<std::size_t>(column)];
-  const Ref ref{list_, static_cast<std::size_t>(row)};
+  const Ref ref{.list = list_, .index = static_cast<std::size_t>(row)};
   const auto *object = model_.find(side_, ref);
   const Json::json_pointer key(field.key);
   const QString text = item(row, column)->text();
@@ -313,14 +324,15 @@ void ItemTable::selectFromTable()
   if (updating_) return;
   Selection selection;
   for (const auto& index : selectionModel()->selectedRows())
-    selection.push_back({list_, static_cast<std::size_t>(index.row())});
+    selection.push_back({.list = list_, .index = static_cast<std::size_t>(index.row())});
   if (selection.empty()) {
     model_.select(side_, {});
     return;
   }
   if (side_ == Side::Symbol && currentRow() >= 0) {
     // Show the unit of the chosen pin.
-    if (const auto *pin = model_.find(side_, {list_, static_cast<std::size_t>(currentRow())})) {
+    if (const auto *pin =
+          model_.find(side_, {.list = list_, .index = static_cast<std::size_t>(currentRow())})) {
       const int unit = static_cast<int>(numberAt(*pin, "unit")),
                 style = static_cast<int>(numberAt(*pin, "style"));
       model_.setView(unit ? unit : model_.unit(), style ? style : model_.style());
@@ -333,7 +345,7 @@ void ItemTable::selectFromTable()
 void ItemTable::flush()
 {
   // Losing focus makes the open cell editor hand over its text.
-  if (auto *focus = QApplication::focusWidget(); focus && focus != this && isAncestorOf(focus))
+  if (auto const *focus = QApplication::focusWidget(); focus && focus != this && isAncestorOf(focus))
     setFocus();
 }
 

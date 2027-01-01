@@ -1,7 +1,11 @@
+#include "agent.h"
 #include "component/component.h"
 #include "component/detail.h"
+#include "component/sexpr.h"
 
 #include <algorithm>
+#include <initializer_list>
+#include <cstddef>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -56,8 +60,8 @@ std::string graphicText(const Json& graphic)
 // KiCad 9 replaced the bare word hide by (hide yes).
 std::string hide(bool hidden, int version)
 {
-  if (!hidden) return "";
-  return version >= 20241004 ? " (hide yes)" : " hide";
+  const std::string word = version >= 20241004 ? " (hide yes)" : " hide";
+  return hidden ? word : std::string();
 }
 
 std::string pinText(const Json& pin, int version)

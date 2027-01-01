@@ -138,7 +138,7 @@ constexpr std::string_view module = R"KI((footprint "TO-92_Test"
 
 void sexpr()
 {
-  const auto node = parse("(a \"q \\\"x\\\" \\\\ \\n\" -1.5 (b c) (b d))");
+  const auto node = parse(R"((a "q \"x\" \\ \n" -1.5 (b c) (b d)))");
   expect(node.isList("a") && node.children.size() == 5, "list structure");
   expect(node.atom(1) == "q \"x\" \\ \n" && node.children[1].kind == Node::Kind::Quoted,
          "string escapes");
@@ -154,7 +154,7 @@ void sexpr()
   expect(number(-0.0) == "0" && number(1.27) == "1.27" && number(-0.0000001) == "0", "numbers");
   expect(number(0.1 + 0.2) == "0.3" && number(1000000) == "1000000" && number(2.5400001) == "2.54",
          "rounding");
-  expect(quote("a\"b\\\n") == "\"a\\\"b\\\\\\n\"", "quote");
+  expect(quote("a\"b\\\n") == R"("a\"b\\\n")", "quote");
   expect(parse("(a " + quote("t\te\r\n\"\\") + ")").atom(1) == "t\te\r\n\"\\", "quote and parse");
 }
 
@@ -205,7 +205,7 @@ void symbolImport()
   expect(rejects([] { parseSymbol(library, "Missing"); }), "missing symbol");
   expect(rejects([] { parseSymbol("(kicad_sch (version 1))", ""); }), "other file type");
   expect(rejects([] {
-           parseSymbol("(kicad_symbol_lib (version 20231120) (symbol \"B\" (extends \"A\")))", "B");
+           parseSymbol(R"((kicad_symbol_lib (version 20231120) (symbol "B" (extends "A"))))", "B");
          }),
          "derived symbol is refused");
 }
@@ -264,13 +264,13 @@ void versions()
   expect(upgraded.at("description") == "From KiCad 7" && upgraded.at("symbol").at("version") == 20231120,
          "KiCad 7 description");
   const auto text = writeSymbol(upgraded);
-  expect(has(text, "\"Description\" \"From KiCad 7\"") && !has(text, "ki_description"),
+  expect(has(text, R"("Description" "From KiCad 7")") && !has(text, "ki_description"),
          "description field of KiCad 8");
   expect(rejects([] { parseSymbol("(kicad_symbol_lib (version 20201005) (symbol \"A\"))", "A"); }),
          "files before KiCad 6");
   expect(rejects([] {
-           parseSymbol(
-             "(kicad_symbol_lib (version 20231120) (symbol \"A\" (symbol \"A_2000000000_1\")))", "A");
+           parseSymbol(R"((kicad_symbol_lib (version 20231120) (symbol "A" (symbol "A_2000000000_1"))))",
+                       "A");
          }),
          "absurd unit number");
 

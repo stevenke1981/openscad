@@ -1,7 +1,16 @@
+#include <qtypes.h>
+#include <qhashfunctions.h>
+#include <qfiledevice.h>
+#include "agent.h"
+#include <qcontainerfwd.h>
+#include <qwidget.h>
+#include <qobject.h>
+#include <qnamespace.h>
 #include "component_editor.h"
 
 #include "component/component.h"
 #include "component_canvas.h"
+#include "qt/component_model.h"
 
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -16,15 +25,18 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cstddef>
 #include <exception>
+#include <functional>
 #include <stdexcept>
+#include <string>
 #include <utility>
 
 // Opening, saving and the questions around them.
 namespace scadagent::qt {
 namespace {
 
-constexpr qint64 largestFile = 16 << 20;
+constexpr qint64 largestFile = 16LL * 1024 * 1024;
 constexpr auto symbolFilter = "KiCad symbol library (*.kicad_sym)";
 constexpr auto footprintFilter = "KiCad footprint (*.kicad_mod)";
 
@@ -132,7 +144,7 @@ std::string ComponentEditor::symbolText(const std::string& existing)
 {
   // The footprint is saved on its own, so an unfinished one must not stop the symbol.
   Json component = model_.doc();
-  Json blank = {{"action", "template"}, {"kind", "blank"}, {"name", component.at("name")}};
+  Json const blank = {{"action", "template"}, {"kind", "blank"}, {"name", component.at("name")}};
   component["land"] = component::execute(blank).at("component").at("land");
   Json request = {{"action", "export"}, {"component", component}};
   if (!existing.empty()) request["symbolLibrary"] = existing;
@@ -183,7 +195,7 @@ bool ComponentEditor::newComponent(const std::string& kind)
     if (!mayDiscard(true, true)) return false;
     sources_ = {};
     model_.load(std::move(doc), true, true);
-    for (auto& page : pages_) page.canvas->zoomToFit();
+    for (auto const& page : pages_) page.canvas->zoomToFit();
     say(QString("New component from the %1 template").arg(QString::fromStdString(kind)));
     return true;
   });
@@ -207,11 +219,12 @@ bool ComponentEditor::openSymbol(const QString& path, QString name)
     joined["land"] = model_.doc().at("land");
     const bool keep = belongTogether(joined);
     if (!mayDiscard(true, !keep)) return false;
-    sources_[0] = {path, name, component::parseSymbol(text, name.toStdString())};
+    sources_[0] = {
+      .path = path, .name = name, .content = component::parseSymbol(text, name.toStdString())};
     if (!keep) sources_[1] = {};
     model_.load(keep ? std::move(joined) : std::move(doc), true, !keep);
     showSide(Side::Symbol);
-    for (auto& page : pages_) page.canvas->zoomToFit();
+    for (auto const& page : pages_) page.canvas->zoomToFit();
     say(keep ? QString("Opened %1. Kept the footprint because it belongs to this symbol.").arg(name)
              : QString("Opened %1. The footprint side starts blank.").arg(name));
     return true;
@@ -229,10 +242,10 @@ bool ComponentEditor::openFootprint(const QString& path)
     const bool keep = belongTogether(joined);
     if (!mayDiscard(!keep, true)) return false;
     if (!keep) sources_[0] = {};
-    sources_[1] = {path, textAt(doc.at("land"), "name"), text};
+    sources_[1] = {.path = path, .name = textAt(doc.at("land"), "name"), .content = text};
     model_.load(keep ? std::move(joined) : std::move(doc), !keep, true);
     showSide(Side::Footprint);
-    for (auto& page : pages_) page.canvas->zoomToFit();
+    for (auto const& page : pages_) page.canvas->zoomToFit();
     say(keep ? QString("Opened %1. Kept the symbol because it belongs to this footprint.")
                  .arg(sources_[1].name)
              : QString("Opened %1. The symbol side starts blank.").arg(sources_[1].name));
@@ -274,7 +287,7 @@ bool ComponentEditor::saveSymbol(const QString& path)
     }
     writeFile(path, text);
     const QString old = samePath(source.path, path) && source.name != name ? source.name : QString();
-    source = {path, name, component::parseSymbol(text, name.toStdString())};
+    source = {.path = path, .name = name, .content = component::parseSymbol(text, name.toStdString())};
     model_.markSaved(Side::Symbol);
     say(QString("Saved symbol %1 to %2").arg(name, QFileInfo(path).fileName()) +
         (old.isEmpty() ? QString() : QString(". The library still has %1 too.").arg(old)));
@@ -302,7 +315,7 @@ bool ComponentEditor::saveFootprint(const QString& path)
     }
     writeFile(path, text);
     const auto name = textAt(model_.doc().at("land"), "name");
-    source = {path, name, text};
+    source = {.path = path, .name = name, .content = text};
     model_.markSaved(Side::Footprint);
     say(QString("Saved footprint %1 to %2").arg(name, QFileInfo(path).fileName()) +
         (QFileInfo(path).completeBaseName() == name

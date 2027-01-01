@@ -1,4 +1,8 @@
 // Descriptions of the editable fields and the conversion between their text and the document.
+#include <qhashfunctions.h>
+#include "agent.h"
+#include <qcontainerfwd.h>
+#include <qnamespace.h>
 #include "component_model.h"
 
 #include "component/sexpr.h"
@@ -10,7 +14,10 @@
 #include <cmath>
 #include <initializer_list>
 #include <stdexcept>
+#include <set>
+#include <string>
 #include <utility>
+#include <vector>
 
 namespace scadagent::qt {
 namespace {
@@ -33,23 +40,34 @@ using Type = Field::Type;
 
 Field typeOfPin()
 {
-  return {"/type", "Type", Type::Choice,
-          words({"input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified",
-                 "power_in", "power_out", "open_collector", "open_emitter", "no_connect"})};
+  return {
+    .key = "/type",
+    .label = "Type",
+    .type = Type::Choice,
+    .choices = words({"input", "output", "bidirectional", "tri_state", "passive", "free", "unspecified",
+                      "power_in", "power_out", "open_collector", "open_emitter", "no_connect"})};
 }
 Field shapeOfPin()
 {
-  return {"/shape", "Shape", Type::Choice,
-          words({"line", "inverted", "clock", "inverted_clock", "input_low", "clock_low", "output_low",
-                 "edge_clock_high", "non_logic"})};
+  return {.key = "/shape",
+          .label = "Shape",
+          .type = Type::Choice,
+          .choices = words({"line", "inverted", "clock", "inverted_clock", "input_low", "clock_low",
+                            "output_low", "edge_clock_high", "non_logic"})};
 }
 Field typeOfPad()
 {
-  return {"/type", "Type", Type::Choice, words({"smd", "thru_hole", "connect", "np_thru_hole"})};
+  return {.key = "/type",
+          .label = "Type",
+          .type = Type::Choice,
+          .choices = words({"smd", "thru_hole", "connect", "np_thru_hole"})};
 }
 Field shapeOfPad()
 {
-  return {"/shape", "Shape", Type::Choice, words({"circle", "rect", "oval", "roundrect", "trapezoid"})};
+  return {.key = "/shape",
+          .label = "Shape",
+          .type = Type::Choice,
+          .choices = words({"circle", "rect", "oval", "roundrect", "trapezoid"})};
 }
 
 }  // namespace
@@ -66,25 +84,28 @@ std::vector<Field> itemFields(Side side, Ref ref, const Json& item)
   const bool symbol = side == Side::Symbol;
   std::vector<Field> fields;
   const auto number = [&](const char *key, const QString& label) {
-    fields.push_back({key, label, Type::Number, {}});
+    fields.push_back({.key = key, .label = label, .type = Type::Number, .choices = {}});
   };
   if (ref.list == List::Pins) {
-    fields = {{"/number", "Number", Type::Text, {}},
-              {"/name", "Name", Type::Text, {}},
+    fields = {{.key = "/number", .label = "Number", .type = Type::Text, .choices = {}},
+              {.key = "/name", .label = "Name", .type = Type::Text, .choices = {}},
               typeOfPin(),
               shapeOfPin()};
     number("/x", "X mm");
     number("/y", "Y mm");
-    fields.push_back({"/rotation",
-                      "Direction",
-                      Type::Choice,
-                      {{"0 - right", 0}, {"90 - up", 90}, {"180 - left", 180}, {"270 - down", 270}}});
+    fields.push_back(
+      {.key = "/rotation",
+       .label = "Direction",
+       .type = Type::Choice,
+       .choices = {{"0 - right", 0}, {"90 - up", 90}, {"180 - left", 180}, {"270 - down", 270}}});
     number("/length", "Length mm");
-    fields.push_back({"/hidden", "Hidden", Type::Check, {}});
+    fields.push_back({.key = "/hidden", .label = "Hidden", .type = Type::Check, .choices = {}});
     number("/nameSize", "Name size mm");
     number("/numberSize", "Number size mm");
   } else if (ref.list == List::Pads) {
-    fields = {{"/number", "Number", Type::Text, {}}, typeOfPad(), shapeOfPad()};
+    fields = {{.key = "/number", .label = "Number", .type = Type::Text, .choices = {}},
+              typeOfPad(),
+              shapeOfPad()};
     for (const auto& [key, label] : {std::pair{"/x", "X mm"},
                                      {"/y", "Y mm"},
                                      {"/rotation", "Rotation deg"},
@@ -94,11 +115,12 @@ std::vector<Field> itemFields(Side side, Ref ref, const Json& item)
                                      {"/drillHeight", "Drill height mm"},
                                      {"/roundness", "Corner ratio"}})
       number(key, label);
-    fields.push_back({"/layers", "Layers", Type::Layers, {}});
+    fields.push_back({.key = "/layers", .label = "Layers", .type = Type::Layers, .choices = {}});
   } else {
     if (ref.list == List::Properties && item.contains("value"))
-      fields.push_back({"/value", "Text", Type::Text, {}});
-    if (item.contains("text")) fields.push_back({"/text", "Text", Type::Text, {}});
+      fields.push_back({.key = "/value", .label = "Text", .type = Type::Text, .choices = {}});
+    if (item.contains("text"))
+      fields.push_back({.key = "/text", .label = "Text", .type = Type::Text, .choices = {}});
     for (const auto& [key, label] : {std::pair{"/x", "X mm"},
                                      {"/y", "Y mm"},
                                      {"/radius", "Radius mm"},
@@ -111,7 +133,8 @@ std::vector<Field> itemFields(Side side, Ref ref, const Json& item)
                                      {"/x2", "End X mm"},
                                      {"/y2", "End Y mm"}})
       if (item.contains(key + 1)) number(key, label);
-    if (item.contains("points")) fields.push_back({"/points", "Points", Type::Points, {}});
+    if (item.contains("points"))
+      fields.push_back({.key = "/points", .label = "Points", .type = Type::Points, .choices = {}});
     for (const auto& [key, label] : {std::pair{"/rotation", "Rotation deg"},
                                      {"/size", "Text size mm"},
                                      {"/thickness", "Line width mm"}})
@@ -120,19 +143,29 @@ std::vector<Field> itemFields(Side side, Ref ref, const Json& item)
     const bool drawn = textAt(item, "kind") != "text";
     if (drawn && item.contains("strokeWidth")) number("/strokeWidth", "Line width mm");
     if (drawn && item.contains("strokeType"))
-      fields.push_back({"/strokeType", "Line style", Type::Choice,
-                        words({"default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"})});
+      fields.push_back(
+        {.key = "/strokeType",
+         .label = "Line style",
+         .type = Type::Choice,
+         .choices = words({"default", "solid", "dash", "dot", "dash_dot", "dash_dot_dot"})});
     if (drawn && item.contains("fill")) {
       if (symbol)
-        fields.push_back({"/fill", "Fill", Type::Choice, words({"none", "outline", "background"})});
-      else fields.push_back({"/fill", "Filled", Type::Check, {}});
+        fields.push_back({.key = "/fill",
+                          .label = "Fill",
+                          .type = Type::Choice,
+                          .choices = words({"none", "outline", "background"})});
+      else fields.push_back({.key = "/fill", .label = "Filled", .type = Type::Check, .choices = {}});
     }
-    if (item.contains("hidden")) fields.push_back({"/hidden", "Hidden", Type::Check, {}});
-    if (!symbol) fields.push_back({"/layer", "Layer", Type::Choice, layerChoices()});
+    if (item.contains("hidden"))
+      fields.push_back({.key = "/hidden", .label = "Hidden", .type = Type::Check, .choices = {}});
+    if (!symbol)
+      fields.push_back(
+        {.key = "/layer", .label = "Layer", .type = Type::Choice, .choices = layerChoices()});
   }
   if (symbol && ref.list != List::Properties) {
-    fields.push_back({"/unit", "Unit (0 = all)", Type::Integer, {}});
-    fields.push_back({"/style", "Style (0 = all)", Type::Integer, {}});
+    fields.push_back({.key = "/unit", .label = "Unit (0 = all)", .type = Type::Integer, .choices = {}});
+    fields.push_back(
+      {.key = "/style", .label = "Style (0 = all)", .type = Type::Integer, .choices = {}});
   }
   return fields;
 }
@@ -140,53 +173,69 @@ std::vector<Field> itemFields(Side side, Ref ref, const Json& item)
 std::vector<Field> documentFields(Side side)
 {
   if (side == Side::Symbol)
-    return {{"/name", "Name", Type::Text, {}},
-            {"/reference", "Reference", Type::Text, {}},
-            {"/value", "Value", Type::Text, {}},
-            {"/footprint", "Footprint", Type::Text, {}},
-            {"/datasheet", "Datasheet", Type::Text, {}},
-            {"/description", "Description", Type::Text, {}},
-            {"/keywords", "Keywords", Type::Text, {}},
-            {"/symbol/hidePinNumbers", "Hide pin numbers", Type::Check, {}},
-            {"/symbol/hidePinNames", "Hide pin names", Type::Check, {}},
-            {"/symbol/pinNameOffset", "Pin name offset mm", Type::Number, {}},
-            {"/symbol/inBom", "In bill of materials", Type::Check, {}},
-            {"/symbol/onBoard", "On board", Type::Check, {}},
-            {"/symbol/excludeFromSim", "Exclude from simulation", Type::Check, {}}};
-  return {{"/land/name", "Footprint name", Type::Text, {}},
-          {"/land/description", "Description", Type::Text, {}},
-          {"/land/tags", "Tags", Type::Text, {}},
-          {"/land/attribute", "Attribute", Type::Choice, words({"smd", "through_hole", "none"})},
-          {"/land/layer", "Placement layer", Type::Choice, words({"F.Cu", "B.Cu"})}};
+    return {
+      {.key = "/name", .label = "Name", .type = Type::Text, .choices = {}},
+      {.key = "/reference", .label = "Reference", .type = Type::Text, .choices = {}},
+      {.key = "/value", .label = "Value", .type = Type::Text, .choices = {}},
+      {.key = "/footprint", .label = "Footprint", .type = Type::Text, .choices = {}},
+      {.key = "/datasheet", .label = "Datasheet", .type = Type::Text, .choices = {}},
+      {.key = "/description", .label = "Description", .type = Type::Text, .choices = {}},
+      {.key = "/keywords", .label = "Keywords", .type = Type::Text, .choices = {}},
+      {.key = "/symbol/hidePinNumbers", .label = "Hide pin numbers", .type = Type::Check, .choices = {}},
+      {.key = "/symbol/hidePinNames", .label = "Hide pin names", .type = Type::Check, .choices = {}},
+      {.key = "/symbol/pinNameOffset",
+       .label = "Pin name offset mm",
+       .type = Type::Number,
+       .choices = {}},
+      {.key = "/symbol/inBom", .label = "In bill of materials", .type = Type::Check, .choices = {}},
+      {.key = "/symbol/onBoard", .label = "On board", .type = Type::Check, .choices = {}},
+      {.key = "/symbol/excludeFromSim",
+       .label = "Exclude from simulation",
+       .type = Type::Check,
+       .choices = {}}};
+  return {{.key = "/land/name", .label = "Footprint name", .type = Type::Text, .choices = {}},
+          {.key = "/land/description", .label = "Description", .type = Type::Text, .choices = {}},
+          {.key = "/land/tags", .label = "Tags", .type = Type::Text, .choices = {}},
+          {.key = "/land/attribute",
+           .label = "Attribute",
+           .type = Type::Choice,
+           .choices = words({"smd", "through_hole", "none"})},
+          {.key = "/land/layer",
+           .label = "Placement layer",
+           .type = Type::Choice,
+           .choices = words({"F.Cu", "B.Cu"})}};
 }
 
 std::vector<Field> tableFields(Side side)
 {
   const std::vector<std::pair<QString, Json>> yesNo = {{"no", false}, {"yes", true}};
   if (side == Side::Symbol)
-    return {{"/number", "Number", Type::Text, {}},
-            {"/name", "Name", Type::Text, {}},
+    return {{.key = "/number", .label = "Number", .type = Type::Text, .choices = {}},
+            {.key = "/name", .label = "Name", .type = Type::Text, .choices = {}},
             typeOfPin(),
             shapeOfPin(),
-            {"/unit", "Unit", Type::Integer, {}},
-            {"/style", "Style", Type::Integer, {}},
-            {"/x", "X", Type::Number, {}},
-            {"/y", "Y", Type::Number, {}},
-            {"/rotation", "Angle", Type::Choice, {{"0", 0}, {"90", 90}, {"180", 180}, {"270", 270}}},
-            {"/length", "Length", Type::Number, {}},
-            {"/hidden", "Hidden", Type::Choice, yesNo}};
-  return {{"/number", "Number", Type::Text, {}},
+            {.key = "/unit", .label = "Unit", .type = Type::Integer, .choices = {}},
+            {.key = "/style", .label = "Style", .type = Type::Integer, .choices = {}},
+            {.key = "/x", .label = "X", .type = Type::Number, .choices = {}},
+            {.key = "/y", .label = "Y", .type = Type::Number, .choices = {}},
+            {.key = "/rotation",
+             .label = "Angle",
+             .type = Type::Choice,
+             .choices = {{"0", 0}, {"90", 90}, {"180", 180}, {"270", 270}}},
+            {.key = "/length", .label = "Length", .type = Type::Number, .choices = {}},
+            {.key = "/hidden", .label = "Hidden", .type = Type::Choice, .choices = yesNo}};
+  return {{.key = "/number", .label = "Number", .type = Type::Text, .choices = {}},
           typeOfPad(),
           shapeOfPad(),
-          {"/x", "X", Type::Number, {}},
-          {"/y", "Y", Type::Number, {}},
-          {"/rotation", "Angle", Type::Number, {}},
-          {"/width", "Width", Type::Number, {}},
-          {"/height", "Height", Type::Number, {}},
-          {"/drill", "Drill", Type::Number, {}},
-          {"/drillHeight", "Drill H", Type::Number, {}},
-          {"/roundness", "Corner", Type::Number, {}},
-          {"/layers", "Layers", Type::Layers, {}}};
+          {.key = "/x", .label = "X", .type = Type::Number, .choices = {}},
+          {.key = "/y", .label = "Y", .type = Type::Number, .choices = {}},
+          {.key = "/rotation", .label = "Angle", .type = Type::Number, .choices = {}},
+          {.key = "/width", .label = "Width", .type = Type::Number, .choices = {}},
+          {.key = "/height", .label = "Height", .type = Type::Number, .choices = {}},
+          {.key = "/drill", .label = "Drill", .type = Type::Number, .choices = {}},
+          {.key = "/drillHeight", .label = "Drill H", .type = Type::Number, .choices = {}},
+          {.key = "/roundness", .label = "Corner", .type = Type::Number, .choices = {}},
+          {.key = "/layers", .label = "Layers", .type = Type::Layers, .choices = {}}};
 }
 
 QString display(const Field& field, const Json& value)
@@ -275,12 +324,9 @@ void setField(Json& object, const Field& field, const Json& value)
   // KiCad's layer defaults follow the pad type. Layers the user chose stay.
   const bool hole = value == "thru_hole" || value == "np_thru_hole";
   const Json surface = {"F.Cu", "F.Paste", "F.Mask"}, through = {"*.Cu", "*.Mask"};
-  auto current = object.value("layers", Json::array());
-  const auto same = [&](Json expected) {
-    std::sort(current.begin(), current.end());
-    std::sort(expected.begin(), expected.end());
-    return current == expected;
-  };
+  using Names = std::multiset<std::string>;
+  const auto current = object.value("layers", Json::array()).get<Names>();
+  const auto same = [&](const Json& expected) { return current == expected.get<Names>(); };
   if (hole) {
     if (numberAt(object, "drill") <= 0)
       object["drill"] = tidy(0.6 * std::min(numberAt(object, "width"), numberAt(object, "height")));

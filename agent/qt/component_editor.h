@@ -48,13 +48,13 @@ public:
   std::function<QString(const QStringList& names)> chooseSymbol;
 
   QSize minimumSizeHint() const override { return {480, 320}; }
+  bool eventFilter(QObject *object, QEvent *event) override;
 
 protected:
   bool event(QEvent *event) override;
   void keyPressEvent(QKeyEvent *event) override;
   void showEvent(QShowEvent *event) override;
   void changeEvent(QEvent *event) override;
-  bool eventFilter(QObject *object, QEvent *event) override;
 
 private:
   struct Page {
@@ -124,6 +124,6 @@ private:
   QAction *delete_ = nullptr;
 };
 
-QWidget *makeComponentEditor(std::filesystem::path root, QWidget *parent = nullptr);
+QWidget *makeComponentEditor(const std::filesystem::path& root, QWidget *parent = nullptr);
 
 }  // namespace scadagent::qt
