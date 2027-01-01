@@ -8,6 +8,7 @@
 #include <exception>
 #include "panel.h"
 
+#include "component_editor.h"
 #include "editor/editor.h"
 #include "footprints/footprints.h"
 #include "live/live.h"
@@ -319,6 +320,7 @@ void Panel::buildUi()
   tabs->addTab(boardTab, "Board layout");
   tabs->addTab(makeWaves(root_, tabs), "Waves");
   tabs->addTab(makeWorkbench(root_, tabs), "Engineering");
+  tabs->addTab(makeComponentEditor(root_, tabs), "Component");
   viewLayout->addWidget(tabs);
   body->addWidget(inspector);
   body->addWidget(viewFrame);
