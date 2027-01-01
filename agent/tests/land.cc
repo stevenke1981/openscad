@@ -368,6 +368,19 @@ void checkRings()
            .contains("surround"));
 }
 
+// Inch drill sizes on the grid of the drill files.
+void checkDrillGrid()
+{
+  const auto plated =
+    land("(pad \"1\" thru_hole circle (at 0 0) (size 4 4) (drill 2.49936) (layers \"*.Cu\"))");
+  assert(plated.at("pads")[0].at("drill").get<double>() == 2.4994);
+  const auto bare = land(
+    "(pad \"1\" smd rect (at 9 0) (size 1 1) (layers \"F.Cu\"))"
+    "(pad \"\" np_thru_hole circle (at 0 0) (size 3.250001 3.250001) (drill 3.250001)"
+    " (layers \"*.Cu\"))");
+  assert(bare.at("holes")[0].at("diameter").get<double>() == 3.25);
+}
+
 // A threaded spacer: the land up to the hole edge is a pad of its own.
 void checkMounting()
 {
@@ -546,6 +559,7 @@ int main()
   checkSlots();
   checkRings();
   checkMounting();
+  checkDrillGrid();
   checkCircles();
   checkArcs();
   checkPolygons();

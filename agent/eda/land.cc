@@ -615,7 +615,8 @@ Json land(const Json& entry)
                 .rotation = turned < 0 ? turned + 180 : turned};
       }
       const auto addHole = [&](Json& item, const char *diameter) {
-        item[diameter] = hole.diameter;
+        // Drill files hold 0.0001 mm. Inch sizes such as 2.49936 mm have more digits.
+        item[diameter] = std::round(hole.diameter * 1e4) / 1e4;
         if (hole.slot()) item["oblong"] = {{"length", hole.length}, {"rotation", hole.rotation}};
       };
       // KiCad centres the copper at the position plus the turned offset.
