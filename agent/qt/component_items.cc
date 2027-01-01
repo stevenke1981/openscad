@@ -275,7 +275,8 @@ std::optional<Ref> pick(const ComponentModel& model, Side side, QPointF at, doub
     const auto& item = *model.find(side, ref);
     const auto path = outline(model.doc(), side, ref, item);
     const bool text = ref.list == List::Properties || textAt(item, "kind") == "text";
-    const double edge = std::max(0.0, distanceTo(path, at) - numberAt(item, "strokeWidth") / 2);
+    const double edge =
+      std::max(0.0, distanceTo(path, at) - std::max(0.0, numberAt(item, "strokeWidth")) / 2);
     const bool inside = (text || ref.list == List::Pads || isFilled(item)) && path.contains(at);
     if (!inside && edge > tolerance) continue;
     // Pins, pads and texts lie on top of bodies. An outline under the cursor beats a filled area.

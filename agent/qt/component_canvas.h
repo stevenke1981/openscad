@@ -70,7 +70,7 @@ private:
   void paintItem(QPainter& painter, Ref ref, const Json& item, bool selected) const;
   void paintPin(QPainter& painter, const Json& pin, QColor ink, bool override) const;
   void paintPad(QPainter& painter, const Json& pad, bool selected) const;
-  void paintGraphic(QPainter& painter, const Json& item, QColor ink, QColor fill) const;
+  void paintGraphic(QPainter& painter, const Json& item, QColor ink, QColor fill, bool selected) const;
   void paintText(QPainter& painter, const QString& text, QPointF mm, double rotation, double size,
                  int horizontal, int vertical, const QColor& ink) const;
 

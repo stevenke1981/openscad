@@ -386,9 +386,10 @@ void tablesAndForm()
   f.type("field-reference", "RX");
   expect(f.editor.model().doc().at("reference") == "RX", "component field edit");
   f.get<QTabWidget>("componentPanels")->setCurrentIndex(1);
+  const bool hidden = f.symbol().at("hidePinNumbers");
   auto *numbers = f.get<QCheckBox>("field-symbol-hidePinNumbers");
   QTest::mouseClick(numbers, Qt::LeftButton, Qt::NoModifier, QPoint(8, numbers->height() / 2));
-  expect(f.symbol().at("hidePinNumbers") == true, "pin number visibility");
+  expect(f.symbol().at("hidePinNumbers") != hidden, "pin number visibility");
 
   // Text typed but not confirmed is part of the next command.
   auto *value = f.get<QLineEdit>("field-value");
@@ -618,6 +619,42 @@ void discardAndClose()
   expect(f.editor.close() && f.questions == 3, "a clean editor closes without a question");
 }
 
+// KiCad uses a negative line width for "no outline" and text size 0 for "no text".
+void invisibleParts()
+{
+  Fixture f;
+  f.editor.newComponent("header");
+  auto& model = f.editor.model();
+  auto *canvas = f.editor.canvas(Side::Symbol);
+  const auto picture = [&] { return canvas->grab().toImage(); };
+  const auto add = [&](double stroke) {
+    model.edit([&](Json& doc) {
+      Json shape = doc.at("symbol").at("graphics")[0];
+      shape.update({{"x1", 5.08}, {"x2", 7.62}, {"strokeWidth", stroke}, {"fill", "none"}});
+      doc["symbol"]["graphics"].push_back(shape);
+    });
+  };
+  const auto before = picture();
+  add(-0.000001);
+  expect(picture() == before, "a negative line width draws nothing");
+  model.select(Side::Symbol, {{List::Graphics, 1}});
+  expect(picture() != before, "a selected shape without a line can be seen");
+  model.undo();
+  add(0);
+  expect(picture() != before, "line width 0 is the default line");
+  model.undo();
+  const auto numbers = [&](double size) {
+    model.edit([&](Json& doc) {
+      for (auto& pin : doc["symbol"]["pins"]) pin["numberSize"] = size;
+    });
+    return picture();
+  };
+  const auto none = numbers(0);
+  expect(none != before, "pin number size 0 hides the number");
+  model.edit([](Json& doc) { doc["symbol"]["hidePinNumbers"] = true; });
+  expect(picture() == none, "size 0 looks like hidden pin numbers");
+}
+
 // Destroying the editor while a field has focus and unconfirmed, even unusable text must not crash.
 void destroyWhileTyping()
 {
@@ -670,6 +707,7 @@ int main(int argc, char **argv)
   run("saving", savingRules);
   run("footprint files", footprintFilesAndKeepRule);
   run("discard", discardAndClose);
+  run("invisible", invisibleParts);
   run("destroy", destroyWhileTyping);
   run("small", smallWindow);
   if (failures) std::cerr << failures << " expectation(s) failed\n";

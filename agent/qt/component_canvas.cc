@@ -608,17 +608,20 @@ void ComponentCanvas::paintPad(QPainter& painter, const Json& pad, bool selected
   paintText(painter, number, centre, rotation + (tall ? 90 : 0), size, 0, 0, colors.number);
 }
 
-void ComponentCanvas::paintGraphic(QPainter& painter, const Json& item, QColor ink, QColor fill) const
+void ComponentCanvas::paintGraphic(QPainter& painter, const Json& item, QColor ink, QColor fill,
+                                   bool selected) const
 {
   const auto path = outline(model_.doc(), side_, {List::Graphics, 0}, item);
   QTransform view;
   view.translate(width() / 2.0, height() / 2.0);
   view.scale(scale_, side_ == Side::Symbol ? -scale_ : scale_);
   view.translate(-centre_.x(), -centre_.y());
-  // A zero width means the default line of the sheet, which is 6 mil.
+  // A zero width means the default line of the sheet, which is 6 mil. A negative one means no line,
+  // but a selected shape still shows where it is.
   const double stroke = numberAt(item, "strokeWidth");
   painter.setPen(QPen(ink, std::max(1.2, (stroke > 0 ? stroke : 0.1524) * scale_),
                       penStyle(textAt(item, "strokeType")), Qt::RoundCap, Qt::RoundJoin));
+  if (stroke < 0) painter.setPen(selected ? QPen(ink, 1.2, Qt::DotLine) : QPen(Qt::NoPen));
   painter.setBrush(fill.isValid() ? QBrush(fill) : Qt::NoBrush);
   painter.drawPath(view.map(path));
 }
@@ -645,7 +648,7 @@ void ComponentCanvas::paintItem(QPainter& painter, Ref ref, const Json& item, bo
     if (!symbol) fill.setAlpha(120);
   }
   if (selected) ink = colors.select;
-  if (textAt(item, "kind") != "text") return paintGraphic(painter, item, ink, fill);
+  if (textAt(item, "kind") != "text") return paintGraphic(painter, item, ink, fill, selected);
   auto text = textAt(item, "text");
   for (const auto& property : model_.items(side_, List::Properties)) {
     const auto key = textAt(property, "key");
