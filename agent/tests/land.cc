@@ -232,7 +232,8 @@ void checkSimple()
   // The package body of the library entry goes on with the land.
   auto part = entry("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))");
   assert(!eda::land(part).contains("mesh"));
-  part["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}, {"faces", {{0, 1, 2}}}};
+  part["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
+                  {"faces", {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}}}};
   assert(eda::land(part).at("mesh") == part.at("mesh"));
 
   // A primitive without copper adds nothing.
@@ -341,7 +342,7 @@ void checkSlots()
   // Copper as large as the slot is no ring.
   const Json open{
     {"x", 0.0}, {"y", -20.0}, {"diameter", 1.0}, {"oblong", {{"length", 2.0}, {"rotation", 45.0}}}};
-  assert(result.at("holes") == Json({open}) && pads.size() == 2);
+  assert(result.at("holes") == Json::array({open}) && pads.size() == 2);
 }
 
 void checkRings()
@@ -365,6 +366,36 @@ void checkRings()
   assert(shifted.at("pads")[0].at("x") == 0.0 && boxed(shifted.at("pads")[0], -1, -1.5, 2, 1.5, 1e-6));
   assert(refusal("(pad \"1\" np_thru_hole oval (at 0 0) (size 3 1) (drill 1.5) (layers \"*.Cu\"))")
            .contains("surround"));
+}
+
+// Inch drill sizes on the grid of the drill files.
+void checkDrillGrid()
+{
+  const auto plated =
+    land("(pad \"1\" thru_hole circle (at 0 0) (size 4 4) (drill 2.49936) (layers \"*.Cu\"))");
+  assert(plated.at("pads")[0].at("drill").get<double>() == 2.4994);
+  const auto bare = land(
+    "(pad \"1\" smd rect (at 9 0) (size 1 1) (layers \"F.Cu\"))"
+    "(pad \"\" np_thru_hole circle (at 0 0) (size 3.250001 3.250001) (drill 3.250001)"
+    " (layers \"*.Cu\"))");
+  assert(bare.at("holes")[0].at("diameter").get<double>() == 3.25);
+}
+
+// A threaded spacer: the land up to the hole edge is a pad of its own.
+void checkMounting()
+{
+  const std::string hole =
+    "(pad \"\" np_thru_hole circle (at 0 0) (size 3 3) (drill 3) (layers \"*.Cu\" \"*.Mask\"))";
+  const auto pad = [](const char *number, const char *x) {
+    return std::string("(pad \"") + number + "\" smd rect (at " + x +
+           " 0) (size 1 1) (layers \"F.Cu\" \"F.Mask\"))";
+  };
+  assert(land(hole + pad("1", "2")).at("holes")[0].at("number") == "1");
+  assert(land(hole + pad("1", "2") + pad("1", "-2")).at("holes")[0].at("number") == "1");
+  // Away from the edge, over the hole, or with two numbers the hole stays anonymous.
+  assert(!land(hole + pad("1", "2.1")).at("holes")[0].contains("number"));
+  assert(!land(hole + pad("1", "1.9")).at("holes")[0].contains("number"));
+  assert(!land(hole + pad("1", "2") + pad("2", "-2")).at("holes")[0].contains("number"));
 }
 
 void checkCircles()
@@ -527,6 +558,8 @@ int main()
   checkOffset();
   checkSlots();
   checkRings();
+  checkMounting();
+  checkDrillGrid();
   checkCircles();
   checkArcs();
   checkPolygons();

@@ -858,10 +858,11 @@ void checks()
   // The body is checked elsewhere. Here only its form.
   auto mesh = design(Json::array({entry("m", device(numbers(3)), good)}),
                      Json::array({two("V1", "V", 5, "vin", "0"), two("R1", "R", 1, "vin", "0")}));
-  mesh["library"][0]["mesh"] = Json::object();
+  mesh["library"][0]["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
+                                {"faces", {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}}}};
   assert(create(mesh).at("valid") == true);
   mesh["library"][0]["mesh"] = 1;
-  assert(contains(failure([&] { create(mesh); }), "mesh"));
+  assert(contains(failure([&] { create(mesh); }), "Mesh of"));
 }
 }  // namespace
 

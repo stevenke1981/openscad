@@ -110,8 +110,25 @@ struct Hole {
   bool slot() const { return length > diameter; }
   Segment axis() const;  // centres of the two round ends
 };
+// Turned parts have positions on the 0.0001 mm grid, so pads that touch in the footprint can end up this
+// far apart. Pads of one net within it are connected.
+inline constexpr double gridGap = 1.5e-4;
+// Copper up to the edge of an unplated hole, with the outward error of approximated arcs. Copper that
+// reaches further into the hole does not abut.
+bool abuts(const std::vector<Shape>& copper, const Hole& hole);
 // Plated hole of a pad, if it has one.
 std::optional<Hole> hole(const Json& pad);
+// The hole itself: a circle, or the two round ends of a slot.
+Shape bore(const Hole& hole);
+
+// Counterclockwise convex polygon of the shape widened by radius + grow, with `turn` segments on a full
+// circle. around: it contains the exact outline, with arcs at most radius * (1/cos(pi/turn) - 1)
+// outside. within: it lies inside, at most radius * (1 - cos(pi/turn)) short of the arcs. Use around to
+// keep clear of copper and within to rely on it.
+enum class Fit { around, within };
+std::vector<Point> polygon(const Shape& shape, double grow, Fit fit, int turn = 32);
+// The copper of both shares an area, so it is one piece. Touching edges or corners do not count.
+bool overlaps(const Shape& a, const Shape& b);
 // Unplated holes of custom footprints: board "drills" [{"name","x","y","diameter","oblong"?,"net"?}].
 // They cut every layer. "net" names the copper ring around the hole, which is a pair of pads of its own.
 std::vector<Hole> unplated(const Json& board);

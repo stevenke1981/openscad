@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -17,6 +18,7 @@
 #include "agent.h"
 #include "component/sexpr.h"
 #include "eda/convex.h"
+#include "footprints/body.h"
 #include "pads/pads.h"
 
 namespace scadagent::eda {
@@ -553,6 +555,23 @@ void addBounds(Box& box, const Json& item)
       box.add(x + p[0] + shape.radius, y + p[1] + shape.radius);
     }
 }
+
+// Mounting footprints draw the land around an unplated hole with separate pads up to the hole edge. If
+// all copper at a hole has one number, the hole takes that number like the hole of a ring.
+void nameHoles(Json& holes, const Json& list)
+{
+  for (auto& item : holes) {
+    if (item.contains("number")) continue;
+    auto drilled = item;
+    drilled["drill"] = item.at("diameter");
+    const auto hole = pads::hole(drilled);
+    std::set<std::string> numbers;
+    for (const auto& pad : list)
+      if (pads::abuts(pads::shapes(pads::outline(pad)), *hole))
+        numbers.insert(pad.at("number").get<std::string>());
+    if (numbers.size() == 1 && !numbers.begin()->empty()) item["number"] = *numbers.begin();
+  }
+}
 }  // namespace
 
 Json land(const Json& entry)
@@ -596,7 +615,8 @@ Json land(const Json& entry)
                 .rotation = turned < 0 ? turned + 180 : turned};
       }
       const auto addHole = [&](Json& item, const char *diameter) {
-        item[diameter] = hole.diameter;
+        // Drill files hold 0.0001 mm. Inch sizes such as 2.49936 mm have more digits.
+        item[diameter] = std::round(hole.diameter * 1e4) / 1e4;
         if (hole.slot()) item["oblong"] = {{"length", hole.length}, {"rotation", hole.rotation}};
       };
       // KiCad centres the copper at the position plus the turned offset.
@@ -657,6 +677,7 @@ Json land(const Json& entry)
       throw std::invalid_argument(
         "A footprint on the board has at most 512 pads and 512 unplated holes");
   }
+  nameHoles(holes, pads);
   if (pads.empty())
     throw std::invalid_argument("Footprint " + source.at("name").get<std::string>() +
                                 " has no copper pads");
@@ -681,7 +702,7 @@ Json land(const Json& entry)
                 {"height", body.top - body.bottom}}},
               {"inBom", component.at("symbol").at("inBom")}};
   if (entry.contains("height")) result["height"] = entry.at("height");
-  if (entry.contains("mesh")) result["mesh"] = entry.at("mesh");
+  body::describe(result, entry);
   return result;
 }
 

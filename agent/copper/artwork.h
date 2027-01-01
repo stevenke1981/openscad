@@ -16,5 +16,9 @@ struct Artwork {
   std::vector<Foil> foils;
 #endif
 };
-Json build(const Json& args, Artwork *artwork);
+// The builders take the board from args["project"]. With `assembly`, an assembled board (placements,
+// pads, drills, traces) is checked instead and args carry no project.
+Json build(const Json& args, Artwork *artwork, const Json *assembly = nullptr);
+Json buildStackup(const Json& args, const Json *assembly);
+Json buildFinish(const Json& args, const Json *assembly);
 }  // namespace scadagent::eda::copper_detail

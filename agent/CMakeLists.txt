@@ -29,8 +29,8 @@ agent_library(openscad-agent-multilayer multilayer/multilayer.cc multilayer/fact
 target_link_libraries(openscad-agent-multilayer PUBLIC openscad-agent-geometry openscad-agent-pads)
 agent_library(openscad-agent-advanced advanced/solver.cc)
 target_link_libraries(openscad-agent-advanced PUBLIC openscad-agent-netlist PRIVATE openscad-agent-process)
-agent_library(openscad-agent-footprints footprints/footprints.cc)
-target_link_libraries(openscad-agent-footprints PUBLIC openscad-agent-pads)
+agent_library(openscad-agent-footprints footprints/footprints.cc footprints/body.cc)
+target_link_libraries(openscad-agent-footprints PUBLIC openscad-agent-pads openscad-agent-mesh)
 agent_library(openscad-agent-spice spice/engine.cc)
 target_link_libraries(openscad-agent-spice PUBLIC openscad-agent-models openscad-agent-advanced PRIVATE openscad-agent-process)
 # EDA model and in-memory operations. No session, Qt, renderer or GUI dependency. Schematic, ERC and
@@ -257,15 +257,13 @@ if(BUILD_TESTING)
       add_test(NAME agent-${test} COMMAND agent-test-${test})
     endif()
   endforeach()
-  # Library parts and their footprints. A work package adds its file, the list is already complete.
+  # Library parts and their footprints.
   foreach(test custom pads land boardshapes fabshapes sides bodies simmodel padmodules)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}.cc")
-      add_executable(agent-test-${test} tests/${test}.cc)
-      target_link_libraries(agent-test-${test} PRIVATE openscad-agent-core)
-      target_compile_options(agent-test-${test} PRIVATE
-        $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-      add_test(NAME agent-${test} COMMAND agent-test-${test})
-    endif()
+    add_executable(agent-test-${test} tests/${test}.cc)
+    target_link_libraries(agent-test-${test} PRIVATE openscad-agent-core)
+    target_compile_options(agent-test-${test} PRIVATE
+      $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME agent-${test} COMMAND agent-test-${test})
   endforeach()
   if(NODE_TEST_EXECUTABLE)
     add_test(NAME agent-component-files COMMAND "${NODE_TEST_EXECUTABLE}"
@@ -283,6 +281,9 @@ if(BUILD_TESTING)
     add_test(NAME agent-studio-component COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/studio-component.cjs" "$<TARGET_FILE:openscad-eda-studio>"
       "${CMAKE_CURRENT_BINARY_DIR}/studio-component")
+    add_test(NAME agent-studio-place COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/studio-place.cjs" "$<TARGET_FILE:openscad-eda-studio>"
+      "${CMAKE_CURRENT_BINARY_DIR}/studio-place")
   endif()
   add_test(NAME agent-p0 COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:openscad-agent>"
     "-DRENDERER=${OPENSCAD_TEST_EXECUTABLE}" "-DNGSPICE=${NGSPICE_TEST_EXECUTABLE}"

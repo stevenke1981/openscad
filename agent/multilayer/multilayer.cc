@@ -14,7 +14,6 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
-#include <utility>
 #include <vector>
 #include "agent.h"
 #include "pads/pads.h"
@@ -22,24 +21,28 @@
 namespace scadagent {
 namespace {
 
+constexpr std::size_t none = std::numeric_limits<std::size_t>::max();
+
+// Copper of one item on one layer.
 struct Shape {
   std::string net;
   std::string label;
   int layer;
-  double radius;
-  std::vector<std::pair<Point, Point>> segments;
+  CopperParts copper;
   bool through;
   std::string barrel;
-  bool filled = false;
+  std::size_t pad = none;            // index into board.pads
+  std::vector<std::size_t> rings{};  // unplated holes that this pad surrounds or abuts
 };
 
 struct Hole {
   std::string net;
   std::string label;
-  Point center;
-  double diameter;
+  pads::Segment axis;  // both ends are the centre of a round hole
+  double diameter;     // width of a slot
   int fromLayer;
   int toLayer;
+  std::size_t unplated = none;  // index into the unplated holes
 };
 
 int layerValue(const Json& object, const char *key, int count, int fallback)
@@ -123,46 +126,100 @@ std::string fmt(double value)
   return out.str();
 }
 
-double shapeDistance(const Shape& a, const Shape& b)
-{
-  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
-}
-
 bool inBounds(Point p, double radius, double width, double height)
 {
   return p[0] - radius >= 0 && p[1] - radius >= 0 && p[0] + radius <= width && p[1] + radius <= height;
 }
 
-double distanceToPoint(const Shape& shape, Point p)
+CopperParts bore(const pads::Segment& axis, double radius)
 {
-  return pads::coreDistance(shape.segments, shape.filled, {{p, p}}, false) - shape.radius;
+  return {{.edges = {axis}, .radius = radius}};
 }
 
-struct Obstacle {
-  std::vector<std::pair<Point, Point>> segments;
-  double radius;
-  bool filled = false;
-};
-
-double obstacleDistance(const Obstacle& a, const Obstacle& b)
+CopperParts grown(CopperParts copper, double margin)
 {
-  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
+  for (auto& part : copper) part.radius += margin;
+  return copper;
 }
 
-std::array<double, 4> obstacleBounds(const Obstacle& obstacle)
+std::array<double, 4> copperBounds(const CopperParts& copper)
 {
   std::array<double, 4> bounds{
     std::numeric_limits<double>::infinity(), std::numeric_limits<double>::infinity(),
     -std::numeric_limits<double>::infinity(), -std::numeric_limits<double>::infinity()};
-  for (const auto& segment : obstacle.segments) {
-    for (const Point p : {segment.first, segment.second}) {
-      bounds[0] = std::min(bounds[0], p[0] - obstacle.radius);
-      bounds[1] = std::min(bounds[1], p[1] - obstacle.radius);
-      bounds[2] = std::max(bounds[2], p[0] + obstacle.radius);
-      bounds[3] = std::max(bounds[3], p[1] + obstacle.radius);
+  for (const auto& part : copper) {
+    for (const auto& segment : part.edges) {
+      for (const Point p : {segment.first, segment.second}) {
+        bounds[0] = std::min(bounds[0], p[0] - part.radius);
+        bounds[1] = std::min(bounds[1], p[1] - part.radius);
+        bounds[2] = std::max(bounds[2], p[0] + part.radius);
+        bounds[3] = std::max(bounds[3], p[1] + part.radius);
+      }
     }
   }
   return bounds;
+}
+
+// Whether the parts surround an area that they do not cover. A flood fill from outside on a grid of 512
+// cells along the longer side: narrower openings count as closed, areas below 4 cells are ignored.
+bool encloses(const CopperParts& copper, std::size_t& work)
+{
+  const auto bounds = copperBounds(copper);
+  const double cell = std::max(bounds[2] - bounds[0], bounds[3] - bounds[1]) / 512;
+  const auto cells = [cell](double length) {
+    return static_cast<std::size_t>(std::max(0.0, length / cell));
+  };
+  const std::size_t columns = cells(bounds[2] - bounds[0]) + 3, rows = cells(bounds[3] - bounds[1]) + 3;
+  std::vector<char> seen(columns * rows, 0);  // covered by copper or already visited
+  for (const auto& part : copper) {
+    const auto own = copperBounds({part});
+    const std::size_t right = std::min(columns, cells(own[2] - bounds[0]) + 3),
+                      top = std::min(rows, cells(own[3] - bounds[1]) + 3);
+    for (std::size_t row = cells(own[1] - bounds[1]); row < top; ++row) {
+      for (std::size_t column = cells(own[0] - bounds[0]); column < right; ++column) {
+        if (seen[row * columns + column] != 0) continue;
+        work += part.edges.size();
+        if (work > 100'000'000)
+          throw std::invalid_argument("plane topology check exceeds supported geometric workload");
+        const Point p{bounds[0] + (static_cast<double>(column) - 0.5) * cell,
+                      bounds[1] + (static_cast<double>(row) - 0.5) * cell};
+        if (pads::coreDistance(part.edges, part.filled, {{p, p}}, false) <= part.radius + 1e-9)
+          seen[row * columns + column] = 1;
+      }
+    }
+  }
+  std::vector<std::size_t> stack;
+  const auto fill = [&](std::size_t start) {
+    std::size_t size = 1;
+    seen[start] = 1;
+    stack.push_back(start);
+    while (!stack.empty()) {
+      const std::size_t row = stack.back() / columns, column = stack.back() % columns;
+      stack.pop_back();
+      for (std::size_t y = row == 0 ? 0 : row - 1; y < std::min(rows, row + 2); ++y)
+        for (std::size_t x = column == 0 ? 0 : column - 1; x < std::min(columns, column + 2); ++x) {
+          if (seen[y * columns + x] != 0) continue;
+          seen[y * columns + x] = 1;
+          stack.push_back(y * columns + x);
+          ++size;
+        }
+    }
+    return size;
+  };
+  fill(0);  // the first cell lies outside
+  for (std::size_t i = 0; i < seen.size(); ++i)
+    if (seen[i] == 0 && fill(i) >= 4) return true;
+  return false;
+}
+
+// 2D OpenSCAD circle or slot, moved by -shift in both axes.
+std::string holeShape(const pads::Segment& axis, double diameter, double shift)
+{
+  const auto at = [shift](Point p) { return "[" + fmt(p[0] - shift) + "," + fmt(p[1] - shift) + "]"; };
+  if (axis.first == axis.second)
+    return "translate(" + at(axis.first) + ") circle(d=" + fmt(diameter) + ");";
+  return "hull() for(p=[" + at(axis.first) + "," + at(axis.second) +
+         "]) translate(p) circle(d=" + fmt(diameter) + ");";
 }
 
 bool segmentHitsRect(Point a, Point b, double left, double bottom, double right, double top)
@@ -187,6 +244,92 @@ bool segmentHitsRect(Point a, Point b, double left, double bottom, double right,
 }
 
 }  // namespace
+
+CopperParts copperParts(const pads::Outline& shape)
+{
+  if (shape.shapes.empty()) return {pads::core(shape)};
+  CopperParts result;
+  for (const auto& item : shape.shapes)
+    result.push_back(pads::core({.center = shape.center, .shapes = {item}}));
+  return result;
+}
+
+double copperGap(const CopperParts& a, const CopperParts& b)
+{
+  double result = std::numeric_limits<double>::infinity();
+  for (const auto& x : a)
+    for (const auto& y : b)
+      result =
+        std::min(result, pads::coreDistance(x.edges, x.filled, y.edges, y.filled) - x.radius - y.radius);
+  return result;
+}
+
+std::size_t edgeCount(const CopperParts& copper)
+{
+  std::size_t result = 0;
+  for (const auto& part : copper) result += part.edges.size();
+  return result;
+}
+
+std::optional<pads::Hole> platedHole(const Json& pad, const pads::Outline& shape)
+{
+  const auto hole = pads::hole(pad);
+  if (!hole && pad.contains("oblong"))
+    throw std::invalid_argument("pad " + pad.value("name", std::string("?")) +
+                                " has oblong but no drill. Give the slot width as drill");
+  // Callers compare a round hole in a simple pad with the shorter side.
+  if (hole && (!shape.shapes.empty() || hole->slot()) &&
+      pads::depth(pads::shapes(shape), hole->axis()) <= hole->diameter / 2)
+    throw std::invalid_argument("pad " + pad.value("name", std::string("?")) +
+                                ": the plated hole breaks out of the copper. Widen the copper around "
+                                "the hole or make the drill smaller");
+  return hole;
+}
+
+CopperRings copperRings(const Json& board, const std::vector<pads::Hole>& unplated)
+{
+  const Json empty = Json::array();
+  const Json& list = board.contains("pads") ? board.at("pads") : empty;
+  CopperRings result{.around = std::vector<std::vector<std::size_t>>(list.size()), .mechanical = {}};
+  struct Net {
+    std::set<std::string> terminals;  // pad names without the @n of further pads of one number
+    std::set<std::size_t> holes;
+    bool other = false;  // has copper besides the rings
+  };
+  std::map<std::string, Net> nets;
+  for (const auto& hole : unplated)
+    if (!hole.net.empty()) nets.try_emplace(hole.net);
+  if (nets.empty()) return result;
+  for (std::size_t i = 0; i < list.size(); ++i) {
+    const auto& pad = list.at(i);
+    const auto net = nets.find(pad.value("net", std::string{}));
+    if (net == nets.end()) continue;
+    const auto copper = pads::shapes(pads::outline(pad));
+    bool surrounds = false;
+    for (std::size_t h = 0; h < unplated.size(); ++h) {
+      if (unplated[h].net != net->first) continue;
+      const bool ring = pads::depth(copper, unplated[h].axis()) >= unplated[h].diameter / 2 - 1e-9;
+      surrounds = surrounds || ring;
+      if (ring || pads::abuts(copper, unplated[h])) result.around[i].push_back(h);
+    }
+    if (!surrounds || pads::hole(pad)) {
+      net->second.other = true;
+      continue;
+    }
+    const auto name = pad.value("name", std::string{});
+    net->second.terminals.insert(name.substr(0, name.rfind('@')));
+    net->second.holes.insert(result.around[i].begin(), result.around[i].end());
+  }
+  for (const auto *group : {"traces", "vias", "planes"})
+    for (const auto& item : board.contains(group) ? board.at(group) : empty) {
+      const auto net = nets.find(item.value("net", std::string{}));
+      if (net != nets.end()) net->second.other = true;
+    }
+  for (const auto& [name, net] : nets)
+    if (!net.other && (net.terminals.size() == 1 || net.holes.size() == 1))
+      result.mechanical.insert(name);
+  return result;
+}
 
 Json multilayer(const Json& board)
 {
@@ -235,20 +378,21 @@ Json multilayer(const Json& board)
   std::set<std::string> pad_names;
   Json violations = Json::array();
   std::size_t total_segments = 0;
-  for (const auto& value : pads_json) {
+  for (std::size_t index = 0; index < pads_json.size(); ++index) {
+    const auto& value = pads_json[index];
     if (!value.is_object()) throw std::invalid_argument("each pad must be an object");
     const auto name = stringField(value, "name");
     const auto net = stringField(value, "net");
     if (!pad_names.insert(name).second) throw std::invalid_argument("pad names must be unique");
-    const Point center{number(value, "x", 0, true), number(value, "y", 0, true)};
     const double drill = number(value, "drill", 0);
     const auto outline = pads::outline(value);
-    if (drill < 0 || drill >= outline.narrow())
+    if (drill < 0 || (outline.shapes.empty() && drill >= outline.narrow()))
       throw std::invalid_argument("pad diameter must be positive; drill must be smaller than pad");
+    const auto hole = platedHole(value, outline);
     const int pad_layer = layer(value, layers);
     if (!pads::inBounds(outline, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", name}});
-    const auto core = pads::core(outline);
+    const auto copper = copperParts(outline);
     const int first = drill > 0 ? 1 : pad_layer;
     const int last = drill > 0 ? layers : pad_layer;
     if (shapes.size() + static_cast<std::size_t>(last - first + 1) > 8192)
@@ -257,15 +401,14 @@ Json multilayer(const Json& board)
       shapes.push_back({.net = net,
                         .label = name,
                         .layer = current,
-                        .radius = core.radius,
-                        .segments = core.edges,
+                        .copper = copper,
                         .through = drill > 0,
                         .barrel = drill > 0 ? "pad:" + name : "",
-                        .filled = core.filled});
-    if (drill > 0)
+                        .pad = index});
+    if (hole)
       holes.push_back({.net = net,
                        .label = name,
-                       .center = center,
+                       .axis = hole->axis(),
                        .diameter = drill,
                        .fromLayer = 1,
                        .toLayer = layers});
@@ -293,12 +436,11 @@ Json multilayer(const Json& board)
     Shape trace{.net = net,
                 .label = "trace " + std::to_string(i),
                 .layer = trace_layer,
-                .radius = line_width / 2,
-                .segments = {},
+                .copper = {{.edges = {}, .radius = line_width / 2}},
                 .through = false,
                 .barrel = ""};
     for (std::size_t j = 1; j < points.size(); ++j)
-      trace.segments.emplace_back(points[j - 1], points[j]);
+      trace.copper.front().edges.emplace_back(points[j - 1], points[j]);
     shapes.push_back(std::move(trace));
   }
 
@@ -316,6 +458,8 @@ Json multilayer(const Json& board)
                                                        : "via " + std::to_string(i);
     if (!pad_names.insert(label).second)
       throw std::invalid_argument("via and pad names must be unique: " + label);
+    if (value.contains("oblong"))
+      throw std::invalid_argument(label + ": a via hole is round. Remove oblong or use a pad");
     const std::string kind = value.value("kind", std::string("through"));
     if (kind != "through" && kind != "blind" && kind != "buried")
       throw std::invalid_argument("via kind must be through, blind or buried");
@@ -340,29 +484,37 @@ Json multilayer(const Json& board)
       shapes.push_back({.net = net,
                         .label = label,
                         .layer = current,
-                        .radius = diameter / 2,
-                        .segments = {{center, center}},
+                        .copper = bore({center, center}, diameter / 2),
                         .through = true,
                         .barrel = "via:" + std::to_string(i)});
     holes.push_back({.net = net,
                      .label = label,
-                     .center = center,
+                     .axis = {center, center},
                      .diameter = drill,
                      .fromLayer = from_layer,
                      .toLayer = to_layer});
   }
 
-  // Unplated holes have no net, so the checks below keep copper of every net away from them.
-  for (const auto& hole : pads::unplated(board)) {
-    if (!inBounds(hole.center, hole.diameter / 2, width, height))
+  // Unplated holes have no barrel, so nothing is joined through them. The checks below keep all copper
+  // away from them except the rings and planes of their own net.
+  const auto unplated = pads::unplated(board);
+  for (std::size_t i = 0; i < unplated.size(); ++i) {
+    const auto& hole = unplated[i];
+    const auto axis = hole.axis();
+    if (!inBounds(axis.first, hole.diameter / 2, width, height) ||
+        !inBounds(axis.second, hole.diameter / 2, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", hole.name}});
-    holes.push_back({.net = "",
+    holes.push_back({.net = hole.net,
                      .label = hole.name,
-                     .center = hole.center,
+                     .axis = axis,
                      .diameter = hole.diameter,
                      .fromLayer = 1,
-                     .toLayer = layers});
+                     .toLayer = layers,
+                     .unplated = i});
   }
+  const auto rings = copperRings(board, unplated);
+  for (auto& shape : shapes)
+    if (shape.pad != none) shape.rings = rings.around[shape.pad];
 
   std::set<int> plane_layers;
   for (const auto& value : planes_json) {
@@ -397,13 +549,13 @@ Json multilayer(const Json& board)
   for (std::size_t i = 0; i < shapes.size(); ++i) {
     for (std::size_t j = i + 1; j < shapes.size(); ++j) {
       if (shapes[i].layer != shapes[j].layer) continue;
-      const std::size_t work = shapes[i].segments.size() * shapes[j].segments.size();
+      const std::size_t work = edgeCount(shapes[i].copper) * edgeCount(shapes[j].copper);
       if (work > 40'000'000 - distance_budget)
         throw std::invalid_argument("multilayer board exceeds supported geometric DRC workload");
       distance_budget += work;
-      const double gap = shapeDistance(shapes[i], shapes[j]);
+      const double gap = copperGap(shapes[i].copper, shapes[j].copper);
       if (shapes[i].net == shapes[j].net) {
-        if (gap <= 1e-9) join(i, j);
+        if (gap <= (shapes[i].pad != none && shapes[j].pad != none ? pads::gridGap : 1e-9)) join(i, j);
       } else if (gap <= 1e-9 || gap + 1e-9 < clearance) {
         if (violations.size() >= 4096) throw std::invalid_argument("too many multilayer DRC violations");
         violations.push_back({{"type", "clearance"},
@@ -425,7 +577,7 @@ Json multilayer(const Json& board)
   for (const auto& hole : holes) {
     (void)hole;
     for (const auto& shape : shapes) {
-      const std::size_t work = shape.segments.size();
+      const std::size_t work = edgeCount(shape.copper);
       if (work > 40'000'000 - drill_work)
         throw std::invalid_argument("multilayer board exceeds supported drill-clearance workload");
       drill_work += work;
@@ -434,8 +586,10 @@ Json multilayer(const Json& board)
   for (const auto& hole : holes) {
     for (const auto& shape : shapes) {
       if (shape.layer < hole.fromLayer || shape.layer > hole.toLayer) continue;
-      if (shape.label == hole.label || shape.net == hole.net) continue;
-      const double gap = distanceToPoint(shape, hole.center) - hole.diameter / 2;
+      if (hole.unplated == none ? shape.label == hole.label || shape.net == hole.net
+                                : std::ranges::contains(shape.rings, hole.unplated))
+        continue;
+      const double gap = copperGap(shape.copper, bore(hole.axis, hole.diameter / 2));
       if (gap + 1e-9 < clearance) {
         if (violations.size() >= 4096) throw std::invalid_argument("too many multilayer DRC violations");
         violations.push_back({{"type", "drill_clearance"},
@@ -453,23 +607,26 @@ Json multilayer(const Json& board)
     const double bottom = plane.clearance;
     const double right = width - plane.clearance;
     const double top = height - plane.clearance;
-    std::vector<Obstacle> obstacles;
+    std::vector<CopperParts> obstacles;
     bool unsupported_trace = false;
     for (const auto& shape : shapes) {
       if (shape.layer == plane.layer && shape.net != plane.net) {
         if (shape.label.starts_with("trace ")) unsupported_trace = true;
-        else
-          obstacles.push_back({.segments = shape.segments,
-                               .radius = shape.radius + plane.clearance,
-                               .filled = shape.filled});
+        else obstacles.push_back(grown(shape.copper, plane.clearance));
       }
     }
     for (const auto& hole : holes) {
-      if (hole.net == plane.net && plane.layer >= hole.fromLayer && plane.layer <= hole.toLayer)
-        obstacles.push_back({.segments = {{hole.center, hole.center}}, .radius = hole.diameter / 2});
-      else if (hole.net.empty())
-        obstacles.push_back(
-          {.segments = {{hole.center, hole.center}}, .radius = hole.diameter / 2 + plane.clearance});
+      if (hole.net == plane.net && plane.layer >= hole.fromLayer && plane.layer <= hole.toLayer) {
+        // Only the drill cuts a plane of the net of a hole, plated or not.
+        obstacles.push_back(bore(hole.axis, hole.diameter / 2));
+      } else if (hole.unplated != none) {
+        // The antipad of a ring of another net already covers that of its hole.
+        if (std::ranges::none_of(shapes, [&](const Shape& shape) {
+              return shape.layer == plane.layer && shape.net != plane.net &&
+                     std::ranges::contains(shape.rings, hole.unplated);
+            }))
+          obstacles.push_back(bore(hole.axis, hole.diameter / 2 + plane.clearance));
+      }
     }
     if (obstacles.size() > 2048)
       throw std::invalid_argument("plane obstacle count exceeds supported limit");
@@ -483,11 +640,11 @@ Json multilayer(const Json& board)
     bool cycle = false;
     for (std::size_t i = 0; i < obstacles.size(); ++i) {
       for (std::size_t j = i + 1; j < obstacles.size(); ++j) {
-        const std::size_t work = obstacles[i].segments.size() * obstacles[j].segments.size();
+        const std::size_t work = edgeCount(obstacles[i]) * edgeCount(obstacles[j]);
         if (work > 2'000'000 - obstacle_work)
           throw std::invalid_argument("plane topology check exceeds supported geometric workload");
         obstacle_work += work;
-        if (obstacleDistance(obstacles[i], obstacles[j]) <= 1e-9) {
+        if (copperGap(obstacles[i], obstacles[j]) <= 1e-9) {
           const auto ri = root(i);
           const auto rj = root(j);
           if (ri == rj) cycle = true;
@@ -497,7 +654,7 @@ Json multilayer(const Json& board)
     }
     std::map<std::size_t, std::array<bool, 4>> touches;
     for (std::size_t i = 0; i < obstacles.size(); ++i) {
-      const auto bounds = obstacleBounds(obstacles[i]);
+      const auto bounds = copperBounds(obstacles[i]);
       const auto r = root(i);
       auto& edge = touches[r];
       const bool overlaps_y = bounds[3] >= bottom && bounds[1] <= top;
@@ -513,6 +670,23 @@ Json multilayer(const Json& board)
          {"net", plane.net},
          {"layer", plane.layer},
          {"reason", unsupported_trace ? "foreign trace topology is not supported" : "antipad loop"}});
+    // The antipad of a pad with several shapes can surround plane copper without forming a loop of
+    // obstacles, alone or together with its neighbours.
+    std::map<std::size_t, CopperParts> groups;
+    std::set<std::size_t> several;
+    for (std::size_t i = 0; i < obstacles.size(); ++i) {
+      auto& group = groups[root(i)];
+      group.insert(group.end(), obstacles[i].begin(), obstacles[i].end());
+      if (obstacles[i].size() > 1) several.insert(root(i));
+    }
+    std::size_t raster_work = 0;
+    for (const auto component : several)
+      if (encloses(groups.at(component), raster_work))
+        violations.push_back({{"type", "plane_split"},
+                              {"net", plane.net},
+                              {"layer", plane.layer},
+                              {"obstacle_component", component},
+                              {"reason", "antipad encloses plane copper"}});
     for (const auto& [component, edge] : touches) {
       if (edge[0] || edge[1] || edge[2] || edge[3]) {
         violations.push_back({{"type", "plane_split"},
@@ -534,10 +708,13 @@ Json multilayer(const Json& board)
       const auto& shape = shapes[i];
       if (shape.layer != plane.layer || shape.net != plane.net) continue;
       bool intersects = false;
-      for (const auto& segment : shape.segments) {
-        const double r = shape.radius;
-        intersects =
-          segmentHitsRect(segment.first, segment.second, left - r, bottom - r, right + r, top + r);
+      for (const auto& part : shape.copper) {
+        for (const auto& segment : part.edges) {
+          const double r = part.radius;
+          intersects =
+            segmentHitsRect(segment.first, segment.second, left - r, bottom - r, right + r, top + r);
+          if (intersects) break;
+        }
         if (intersects) break;
       }
       if (intersects) join(i, plane_offset + p);
@@ -548,7 +725,7 @@ Json multilayer(const Json& board)
   for (std::size_t i = 0; i < planes.size(); ++i)
     net_components[planes[i].net].insert(netRoot(plane_offset + i));
   for (const auto& [net, components] : net_components) {
-    if (components.size() > 1)
+    if (components.size() > 1 && !rings.mechanical.contains(net))
       violations.push_back(
         {{"type", "disconnected_net"}, {"net", net}, {"components", components.size()}});
   }
@@ -607,20 +784,19 @@ Json multilayer(const Json& board)
         const double drill =
           pad.contains("drill") && !pad.at("drill").is_null() ? number(pad, "drill", 0) : 0;
         if (pad_net == plane.net && drill > 0) {
-          scad << "        translate([" << fmt(number(pad, "x", 0, true) - plane.clearance) << ","
-               << fmt(number(pad, "y", 0, true) - plane.clearance) << "]) circle(d=" << fmt(drill)
-               << ");\n";
+          scad << "        " << holeShape(pads::hole(pad).value().axis(), drill, plane.clearance)
+               << "\n";
         } else if (pad_net != plane.net && (drill > 0 || layer(pad, layers) == plane.layer)) {
           auto antipad = pads::outline(pad);
           for (auto& coordinate : antipad.center) coordinate -= plane.clearance;
           scad << "        " << pads::scad(antipad, plane.clearance) << "\n";
         }
       }
+      // A plane runs up to an unplated hole of its net, where the drill below cuts it.
       for (const auto& hole : holes)
-        if (hole.net.empty())
-          scad << "        translate([" << fmt(hole.center[0] - plane.clearance) << ","
-               << fmt(hole.center[1] - plane.clearance)
-               << "]) circle(d=" << fmt(hole.diameter + 2 * plane.clearance) << ");\n";
+        if (hole.unplated != none && hole.net != plane.net)
+          scad << "        "
+               << holeShape(hole.axis, hole.diameter + 2 * plane.clearance, plane.clearance) << "\n";
       for (const auto& via : vias_json) {
         const int via_from = layerValue(via, "fromLayer", layers, 1);
         const int via_to = layerValue(via, "toLayer", layers, layers);
@@ -667,8 +843,13 @@ Json multilayer(const Json& board)
     const double last_z = layerZ(bottom_layer);
     const int first_explode = layers - top_layer + 1;
     const int last_explode = layers - bottom_layer + 1;
-    scad << "  translate([" << fmt(hole.center[0]) << "," << fmt(hole.center[1]) << ",min("
-         << fmt(first_z) << "+" << first_explode << "*explode_layers," << fmt(last_z) << "+"
+    const auto at = [](Point p) { return "[" + fmt(p[0]) + "," + fmt(p[1]) + "]"; };
+    if (hole.axis.first == hole.axis.second)
+      scad << "  translate([" << fmt(hole.axis.first[0]) << "," << fmt(hole.axis.first[1]) << ",";
+    else
+      scad << "  hull() for(p=[" << at(hole.axis.first) << "," << at(hole.axis.second)
+           << "]) translate([p[0],p[1],";
+    scad << "min(" << fmt(first_z) << "+" << first_explode << "*explode_layers," << fmt(last_z) << "+"
          << last_explode << "*explode_layers)-0.1]) cylinder(h=abs((" << fmt(first_z) << "+"
          << first_explode << "*explode_layers)-(" << fmt(last_z) << "+" << last_explode
          << "*explode_layers))"

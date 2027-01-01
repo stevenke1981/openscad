@@ -4,6 +4,7 @@
 #include "command_schema.h"
 #include "bsim/bsim.h"
 #include "component/component.h"
+#include "mechanical/model.h"
 #include "agent.h"
 #include "boardroute/boardroute.h"
 #include "studio/studio.h"
@@ -37,6 +38,8 @@
 namespace scadagent {
 namespace {
 constexpr std::size_t maxSource = 1024uz * 1024;
+// Official KiCad STEP models of connectors are larger than a document.
+constexpr std::size_t maxModel = 8 * maxSource;
 
 std::string filename(const Json& value, const std::string& extension)
 {
@@ -56,12 +59,13 @@ std::string filename(const Json& value, const std::string& extension)
   return name;
 }
 
-std::string readSource(const fs::path& path)
+std::string readSource(const fs::path& path, std::size_t limit = maxSource)
 {
   if (!fs::is_regular_file(fs::symlink_status(path)) || fs::hard_link_count(path) != 1)
     throw std::invalid_argument("Expected an existing, unlinked regular input file");
   const auto size = fs::file_size(path);
-  if (size > maxSource) throw std::invalid_argument("Input file exceeds 1 MiB");
+  if (size > limit)
+    throw std::invalid_argument("Input file exceeds " + std::to_string(limit / maxSource) + " MiB");
   std::ifstream input(path, std::ios::binary);
   std::string text(size, '\0');
   if (!input.read(text.data(), static_cast<std::streamsize>(size)) || input.peek() != EOF)
@@ -458,8 +462,24 @@ Json Session::call(const std::string& name, const Json& args)
       request["component"] = parseProject(readSource(root / filename(request.at("path"), ".json")));
       request.erase("path");
     }
-    auto result = component::execute(request);
+    Json result;
+    if (request.value("action", "") == "body") {
+      const auto model = request.value("modelPath", "");
+      auto ext = fs::path(model).extension().string();
+      std::string kind = ext;
+      for (auto& c : kind) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+      if (kind != ".step" && kind != ".stp" && kind != ".stl")
+        throw std::invalid_argument("body needs modelPath ending in .step, .stp or .stl");
+      result = eda::modelMesh(request, readSource(root / filename(model, ext), maxModel));
+    } else {
+      result = component::execute(request);
+    }
     if (!args.contains("output")) return result;
+    if (request.at("action") == "body") {
+      result["output"] = save(".json", result.at("mesh").dump() + "\n");
+      result.erase("mesh");
+      return result;
+    }
     if (request.at("action") != "export") {
       if (!result.contains("component")) throw std::invalid_argument("check has no file to publish");
       result["output"] = save(".json", result.at("component").dump(2) + "\n");

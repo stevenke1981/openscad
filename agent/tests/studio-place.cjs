@@ -1,8 +1,8 @@
-// End-to-end checks of the Studio place dialog that need the core side of the new contracts (packages
-// place, land and model). Not part of ctest until those are in. Nothing is skipped: a refused field is
-// a failure. Pass the built openscad-eda-studio and optionally a folder for the scratch project.
+// End-to-end checks of the Studio place dialog: side, angle, overhang, SPICE model, slots and custom
+// copper, from the request of the page to the board view. Pass the built openscad-eda-studio and
+// optionally a folder for the scratch project.
 //
-//   node agent/tests/studio-merged.cjs build/agent/openscad-eda-studio.exe build/agent/studio-merged
+//   node agent/tests/studio-place.cjs build/agent/openscad-eda-studio.exe build/agent/studio-place
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -39,11 +39,11 @@ const shaped = `(pad "1" thru_hole oval (at -1.8 0) (size 1.6 2.6) (drill oval 0
     (primitives (gr_poly (pts (xy -0.4 -0.4) (xy 1.6 -0.4) (xy 1.6 0.4) (xy -0.4 0.4))
       (width 0.1) (fill yes))))
   (pad "3" smd rect (at 1.2 1) (size 1.4 0.8) (layers "F.Cu" "F.Mask"))
-  (pad "" np_thru_hole oval (at 2.7 0) (size 0.6 1.4) (drill oval 0.6 1.4) (layers "*.Cu" "*.Mask"))`;
+  (pad "" np_thru_hole oval (at 3.1 0) (size 0.6 1.4) (drill oval 0.6 1.4) (layers "*.Cu" "*.Mask"))`;
 
 async function main(exe, out) {
   fs.mkdirSync(out, { recursive: true });
-  const workspace = fs.mkdtempSync(path.join(out, "studio-merged-"));
+  const workspace = fs.mkdtempSync(path.join(out, "studio-place-"));
   const child = spawn(exe, ["--root", workspace], {
     windowsHide: true,
     stdio: ["ignore", "pipe", "inherit"],
@@ -102,7 +102,7 @@ async function main(exe, out) {
         rotation: "0",
         side: "top",
         overhang: false,
-        route: false,
+        route: true,
         width: "0.4",
         ...placement,
       },
@@ -138,7 +138,8 @@ async function main(exe, out) {
     ]) {
       const found = pad(drawn, "J9." + number);
       const [x, y] = at(...local);
-      assert.ok(Math.abs(found.x - x) < 1e-6 && Math.abs(found.y - y) < 1e-6, "pad " + number);
+      // Turned positions are rounded to the 0.0001 mm grid of the drill file.
+      assert.ok(Math.abs(found.x - x) < 5.1e-5 && Math.abs(found.y - y) < 5.1e-5, "pad " + number);
     }
     assert.equal(pad(drawn, "J9.1").layer, 2);
     assert.equal(pad(drawn, "J9.3").layer, undefined);
@@ -189,7 +190,7 @@ async function main(exe, out) {
             ["3", "0"],
           ],
         },
-        {},
+        { y: String(board.height - 4) },
       ),
     );
     drawn = await view();

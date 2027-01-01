@@ -13,6 +13,7 @@
 #include <iomanip>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -26,7 +27,7 @@ struct Pad {
   std::string name;
   std::string net;
   pads::Outline outline;
-  double drill;
+  std::optional<pads::Hole> hole{};
 };
 
 struct Trace {
@@ -37,10 +38,8 @@ struct Trace {
 
 struct Copper {
   std::string net;
-  double radius;
-  std::vector<std::pair<Point, Point>> segments;
+  CopperParts parts;
   std::string label;
-  bool filled = false;
 };
 
 double number(const Json& object, const char *key, double fallback, bool required = false)
@@ -96,9 +95,17 @@ bool inBounds(Point p, double radius, double width, double height)
          p[1] + radius <= height;
 }
 
-double copperDistance(const Copper& a, const Copper& b)
+// Through cut of a round hole or slot.
+std::string cut(const pads::Hole& hole)
 {
-  return pads::coreDistance(a.segments, a.filled, b.segments, b.filled) - a.radius - b.radius;
+  const auto axis = hole.axis();
+  const std::string cylinder =
+    ") cylinder(h=board_thickness+copper_thickness+0.2,d=" + scadNumber(hole.diameter) + ");\n";
+  if (axis.first == axis.second)
+    return "  translate([" + scadNumber(axis.first[0]) + "," + scadNumber(axis.first[1]) + ",-0.1]" +
+           cylinder;
+  return "  hull() for(p=[" + scadPoint(axis.first) + "," + scadPoint(axis.second) +
+         "]) translate([p[0],p[1],-0.1]" + cylinder;
 }
 
 Json layout(const Json& args)
@@ -131,23 +138,20 @@ Json layout(const Json& args)
 
   for (const auto& value : pads_json) {
     if (!value.is_object()) throw std::invalid_argument("each pad must be an object");
-    const Pad pad{.name = stringField(value, "name"),
-                  .net = stringField(value, "net"),
-                  .outline = pads::outline(value),
-                  .drill = number(value, "drill", 0.0)};
+    Pad pad{.name = stringField(value, "name"),
+            .net = stringField(value, "net"),
+            .outline = pads::outline(value)};
+    const double drill = number(value, "drill", 0.0);
     if (!pad_names.insert(pad.name).second) throw std::invalid_argument("pad names must be unique");
-    if ((value.contains("drill") && pad.drill < 1e-6) || pad.drill >= pad.outline.narrow())
+    if ((value.contains("drill") && drill < 1e-6) ||
+        (pad.outline.shapes.empty() && drill >= pad.outline.narrow()))
       throw std::invalid_argument(
         "pad diameter must be positive and drill must be smaller than diameter");
+    pad.hole = platedHole(value, pad.outline);
     if (!pads::inBounds(pad.outline, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", pad.name}});
-    pads.push_back(pad);
-    auto core = pads::core(pad.outline);
-    copper.push_back({.net = pad.net,
-                      .radius = core.radius,
-                      .segments = std::move(core.edges),
-                      .label = pad.name,
-                      .filled = core.filled});
+    copper.push_back({.net = pad.net, .parts = copperParts(pad.outline), .label = pad.name});
+    pads.push_back(std::move(pad));
   }
   for (std::size_t i = 0; i < traces_json.size(); ++i) {
     const auto& value = traces_json[i];
@@ -166,11 +170,10 @@ Json layout(const Json& args)
         violations.push_back({{"type", "out_of_bounds"}, {"item", "trace " + std::to_string(i)}});
     }
     Copper shape{.net = trace.net,
-                 .radius = trace.width / 2.0,
-                 .segments = {},
+                 .parts = {{.edges = {}, .radius = trace.width / 2.0}},
                  .label = "trace " + std::to_string(i)};
     for (std::size_t j = 1; j < trace.points.size(); ++j)
-      shape.segments.emplace_back(trace.points[j - 1], trace.points[j]);
+      shape.parts.front().edges.emplace_back(trace.points[j - 1], trace.points[j]);
     copper.push_back(std::move(shape));
     traces.push_back(std::move(trace));
   }
@@ -180,11 +183,11 @@ Json layout(const Json& args)
     copper.size(), std::vector<double>(copper.size(), std::numeric_limits<double>::infinity()));
   for (std::size_t i = 0; i < copper.size(); ++i) {
     for (std::size_t j = i + 1; j < copper.size(); ++j) {
-      const std::size_t work = copper[i].segments.size() * copper[j].segments.size();
+      const std::size_t work = edgeCount(copper[i].parts) * edgeCount(copper[j].parts);
       if (work > 2'000'000 - distance_budget)
         throw std::invalid_argument("PCB exceeds supported geometric DRC workload");
       distance_budget += work;
-      copper_gaps[i][j] = copperDistance(copper[i], copper[j]);
+      copper_gaps[i][j] = copperGap(copper[i].parts, copper[j].parts);
     }
   }
 
@@ -205,13 +208,19 @@ Json layout(const Json& args)
   }
 
   const auto unplated = pads::unplated(args);
-  for (const auto& hole : unplated) {
-    if (!inBounds(hole.center, hole.diameter / 2, width, height))
+  const auto rings = copperRings(args, unplated);
+  for (std::size_t h = 0; h < unplated.size(); ++h) {
+    const auto& hole = unplated[h];
+    const auto axis = hole.axis();
+    if (!inBounds(axis.first, hole.diameter / 2, width, height) ||
+        !inBounds(axis.second, hole.diameter / 2, width, height))
       violations.push_back({{"type", "out_of_bounds"}, {"item", hole.name}});
-    for (const auto& item : copper) {
-      const double gap =
-        pads::coreDistance(item.segments, item.filled, {{hole.center, hole.center}}, false) -
-        item.radius - hole.diameter / 2;
+    const CopperParts bore{{.edges = {axis}, .radius = hole.diameter / 2}};
+    // The pads come first in the copper list. A ring may surround the hole of its net.
+    for (std::size_t i = 0; i < copper.size(); ++i) {
+      const auto& item = copper[i];
+      if (i < pads.size() && std::ranges::contains(rings.around[i], h)) continue;
+      const double gap = copperGap(item.parts, bore);
       if (gap + 1e-9 >= clearance) continue;
       if (violations.size() >= 4096)
         throw std::invalid_argument("Too many DRC violations. Check dimensions and net assignments");
@@ -232,7 +241,9 @@ Json layout(const Json& args)
   };
   for (std::size_t i = 0; i < copper.size(); ++i) {
     for (std::size_t j = i + 1; j < copper.size(); ++j) {
-      if (copper[i].net == copper[j].net && copper_gaps[i][j] <= 1e-9) parent[root(i)] = root(j);
+      // The pads come first in the copper list.
+      const double reach = j < pads.size() ? pads::gridGap : 1e-9;
+      if (copper[i].net == copper[j].net && copper_gaps[i][j] <= reach) parent[root(i)] = root(j);
     }
   }
   std::map<std::string, std::set<std::size_t>> net_components;
@@ -242,7 +253,7 @@ Json layout(const Json& args)
     net_items[copper[i].net].push_back(copper[i].label);
   }
   for (const auto& [net, components] : net_components) {
-    if (components.size() > 1)
+    if (components.size() > 1 && !rings.mechanical.contains(net))
       violations.push_back({{"type", "disconnected_net"}, {"net", net}, {"items", net_items.at(net)}});
   }
 
@@ -261,17 +272,9 @@ Json layout(const Json& args)
            << ") circle(d=" << scadNumber(trace.width) << "); }\n";
   }
   scad << "    }\n  }\n";
-  for (const auto& pad : pads) {
-    if (pad.drill > 0.0)
-      scad << "  translate([" << scadNumber(pad.outline.center[0]) << ","
-           << scadNumber(pad.outline.center[1])
-           << ",-0.1]) cylinder(h=board_thickness+copper_thickness+0.2,d=" << scadNumber(pad.drill)
-           << ");\n";
-  }
-  for (const auto& hole : unplated)
-    scad << "  translate([" << scadNumber(hole.center[0]) << "," << scadNumber(hole.center[1])
-         << ",-0.1]) cylinder(h=board_thickness+copper_thickness+0.2,d=" << scadNumber(hole.diameter)
-         << ");\n";
+  for (const auto& pad : pads)
+    if (pad.hole) scad << cut(*pad.hole);
+  for (const auto& hole : unplated) scad << cut(hole);
   scad << "}\n";
 
   return {

@@ -146,7 +146,6 @@ Json boardem(const Json& args)
     need(checked.at("valid").get<bool>(), "boardem requires a valid PCB board");
     board = checked.value("expanded", args.at("board"));
   }
-  pads::requireRound(board, "boardem");
   need(!args.at("simulation").contains("materials"),
        "simulation must omit materials; boardem derives them from PCB geometry");
   const Json empty = Json::array();
@@ -196,8 +195,12 @@ Json boardem(const Json& args)
          "each trace requires at least two points");
     segmentCount += trace.at("points").size() - 1;
   }
-  const std::size_t geometryCount = pads.size() + vias.size() + segmentCount;
-  need(geometryCount <= 2048 && cellCount <= 20'000'000 / std::max<std::size_t>(1, geometryCount),
+  std::size_t geometryCount = pads.size() + vias.size() + segmentCount;
+  for (const auto& pad : pads)
+    geometryCount += scadagent::pads::shapes(scadagent::pads::outline(pad)).size() - 1;
+  const auto unplated = scadagent::pads::unplated(board);
+  const std::size_t work = geometryCount + unplated.size();
+  need(work <= 2048 && cellCount <= 20'000'000 / std::max<std::size_t>(1, work),
        "boardem voxelization exceeds bounded geometry work");
 
   std::vector<unsigned char> metal(cellCount, 0);
@@ -225,6 +228,28 @@ Json boardem(const Json& args)
             metal[cellIndex(i, j, k, nx, ny)] = 1;
         }
   };
+  // Every cell whose centre lies on one of the shapes, or strictly inside them for a hole.
+  const auto forCells = [&](const std::vector<scadagent::pads::Shape>& copper, int firstK, int lastK,
+                            double reach, const auto& mark) {
+    double left = width, right = 0, bottom = height, top = 0;
+    for (const auto& shape : copper)
+      for (const auto& p : shape.points) {
+        left = std::min(left, p[0] - shape.radius);
+        right = std::max(right, p[0] + shape.radius);
+        bottom = std::min(bottom, p[1] - shape.radius);
+        top = std::max(top, p[1] + shape.radius);
+      }
+    const int i0 = std::max(0, static_cast<int>(std::floor(left / dx)));
+    const int i1 = std::min(static_cast<int>(nx) - 1, static_cast<int>(std::floor(right / dx)));
+    const int j0 = std::max(0, static_cast<int>(std::floor(bottom / dy)));
+    const int j1 = std::min(static_cast<int>(ny) - 1, static_cast<int>(std::floor(top / dy)));
+    for (int j = j0; j <= j1; ++j)
+      for (int i = i0; i <= i1; ++i) {
+        const Point center{(i + 0.5) * dx, (j + 0.5) * dy};
+        if (scadagent::pads::gap(copper, {{.points = {center}, .radius = 0}}) > reach) continue;
+        for (int k = firstK; k <= lastK; ++k) mark(i, j, k);
+      }
+  };
   for (const auto& pad : pads) {
     const double x = numeric(pad, "x", 0, true), y = numeric(pad, "y", 0, true),
                  diameter = numeric(pad, "diameter", 0, true);
@@ -233,7 +258,19 @@ Json boardem(const Json& args)
     const int layer = pad.value("layer", 1);
     const int first = through ? static_cast<int>(airCells) : static_cast<int>(zCellForLayer(layer));
     const int last = through ? static_cast<int>(nz - airCells - 1) : first;
-    paintAnnulus(x, y, diameter / 2, through ? drill / 2 : 0, first, last);
+    const auto outline = scadagent::pads::outline(pad);
+    const auto hole = scadagent::pads::hole(pad);
+    if (outline.round() && !(hole && hole->slot())) {
+      paintAnnulus(x, y, diameter / 2, through ? drill / 2 : 0, first, last);
+      continue;
+    }
+    std::vector<unsigned char> bore(nx * ny, 0);
+    if (hole)
+      forCells({scadagent::pads::bore(*hole)}, 0, 0, -1e-12,
+               [&](int i, int j, int) { bore[cellIndex(i, j, 0, nx, ny)] = 1; });
+    forCells(scadagent::pads::shapes(outline), first, last, 1e-12, [&](int i, int j, int k) {
+      if (!bore[cellIndex(i, j, 0, nx, ny)]) metal[cellIndex(i, j, k, nx, ny)] = 1;
+    });
   }
   for (const auto& trace : traces) {
     const double lineWidth = numeric(trace, "width", 0, true);
@@ -265,6 +302,16 @@ Json boardem(const Json& args)
     const auto bottom = static_cast<int>(zCellForLayer(to));
     paintAnnulus(x, y, diameter / 2, drill / 2, std::min(top, bottom), std::max(top, bottom));
   }
+  // Unplated holes remove the laminate and any copper in it. They stay background air.
+  std::vector<unsigned char> open(cellCount, 0);
+  for (const auto& hole : unplated)
+    forCells({scadagent::pads::bore(hole)}, static_cast<int>(airCells),
+             static_cast<int>(nz - airCells - 1), -1e-12, [&](int i, int j, int k) {
+               open[cellIndex(i, j, k, nx, ny)] = 1;
+               metal[cellIndex(i, j, k, nx, ny)] = 0;
+             });
+  const std::size_t holeCells =
+    static_cast<std::size_t>(std::ranges::count(open, static_cast<unsigned char>(1)));
   const std::size_t metalCells =
     static_cast<std::size_t>(std::ranges::count(metal, static_cast<unsigned char>(1)));
   const auto metalBoxes =
@@ -275,7 +322,7 @@ Json boardem(const Json& args)
   // for both solvers, including FEM's non-overlap constraint.
   std::vector<unsigned char> substrate(cellCount);
   for (std::size_t i = nx * ny * airCells; i < cellCount - nx * ny * airCells; ++i)
-    substrate[i] = static_cast<unsigned char>(metal[i] == 0);
+    substrate[i] = static_cast<unsigned char>(metal[i] == 0 && open[i] == 0);
   const auto dielectric =
     boxesFromMask(substrate, static_cast<int>(nx), static_cast<int>(ny), static_cast<int>(nz));
   need(metalBoxes.size() + dielectric.size() <= maxBoxes,
@@ -314,7 +361,7 @@ Json boardem(const Json& args)
     {"dyMm", dy},
     {"dzMm", dz},
     {"airCells", airCells},
-    {"substrateCells", nx * ny * slabCells - metalCells},
+    {"substrateCells", nx * ny * slabCells - metalCells - holeCells},
     {"metalCells", metalCells},
     {"metalBoxes", metalBoxes.size()},
     {"materialBoxes", boxes.size()},
@@ -322,6 +369,7 @@ Json boardem(const Json& args)
      Json::array(
        {"Copper is voxelized at cell centers; sub-cell copper and surface roughness are not modeled.",
         "Rectangular plane pours are not supported by boardem."})}};
+  if (!unplated.empty()) result["voxelization"]["holeCells"] = holeCells;
   return result;
 }
 
