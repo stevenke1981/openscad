@@ -170,6 +170,87 @@ std::optional<Hole> hole(const Json& pad)
   return result;
 }
 
+Shape bore(const Hole& hole)
+{
+  Shape result{.points = {hole.center}, .radius = hole.diameter / 2};
+  if (hole.slot()) {
+    const auto axis = hole.axis();
+    result.points = {axis.first, axis.second};
+  }
+  return result;
+}
+
+std::vector<Point> polygon(const Shape& shape, double grow, Fit fit, int turn)
+{
+  const double radius = shape.radius + grow;
+  const auto& points = shape.points;
+  const auto count = points.size();
+  if (radius <= tolerance) return points;
+  std::vector<Point> result;
+  const auto same = [](Point a, Point b) { return near(a[0], b[0]) && near(a[1], b[1]); };
+  const auto add = [&](Point p) {
+    if (result.empty() || !same(result.back(), p)) result.push_back(p);
+  };
+  // Direction of the outward normal of the edge that starts at corner i.
+  const auto normal = [&](std::size_t i) {
+    const Point a = points[i], b = points[(i + 1) % count];
+    return std::atan2(a[0] - b[0], b[1] - a[1]);
+  };
+  for (std::size_t i = 0; i < count; ++i) {
+    double from = 0, sweep = 2 * std::numbers::pi;
+    if (count > 1) {
+      from = normal((i + count - 1) % count);
+      sweep = normal(i) - from;
+      if (sweep < -1e-6) sweep += 2 * std::numbers::pi;
+      sweep = std::max(sweep, 0.0);
+    }
+    const int pieces =
+      std::max(1, static_cast<int>(std::ceil(sweep * turn / (2 * std::numbers::pi) - 1e-9)));
+    const double part = sweep / pieces;
+    const auto at = [&](double angle, double reach) {
+      return Point{points[i][0] + reach * std::cos(angle), points[i][1] + reach * std::sin(angle)};
+    };
+    if (fit == Fit::within) {
+      for (int k = 0; k <= pieces; ++k) add(at(from + k * part, radius));
+      continue;
+    }
+    // Corners of the tangents. The first and last one lie on the straight edges.
+    if (count > 1) add(at(from, radius));
+    for (int k = 0; k < pieces; ++k) add(at(from + (k + 0.5) * part, radius / std::cos(part / 2)));
+    if (count > 1) add(at(from + sweep, radius));
+  }
+  if (result.size() > 1 && same(result.front(), result.back())) result.pop_back();
+  return result;
+}
+
+bool overlaps(const Shape& a, const Shape& b)
+{
+  const double reach = a.radius + b.radius;
+  if (reach > tolerance)
+    return coreDistance(edges(a.points), a.points.size() > 2, edges(b.points), b.points.size() > 2) <
+           reach - tolerance;
+  // Sharp convex polygons share an area if no edge of either one separates them.
+  for (const auto *shape : {&a, &b})
+    for (const auto& [p, q] : edges(shape->points)) {
+      const Point n{q[1] - p[1], p[0] - q[0]};
+      const double length = std::hypot(n[0], n[1]);
+      if (length <= tolerance) continue;
+      const auto span = [&](const Shape& other) {
+        std::pair<double, double> result{std::numeric_limits<double>::infinity(),
+                                         -std::numeric_limits<double>::infinity()};
+        for (const auto& v : other.points) {
+          const double along = (v[0] * n[0] + v[1] * n[1]) / length;
+          result = {std::min(result.first, along), std::max(result.second, along)};
+        }
+        return result;
+      };
+      const auto first = span(a), second = span(b);
+      if (std::min(first.second, second.second) - std::max(first.first, second.first) <= tolerance)
+        return false;
+    }
+  return a.points.size() > 2 && b.points.size() > 2;
+}
+
 bool Outline::round() const
 {
   return shapes.empty() && near(width, height) && near(corner, width / 2);
