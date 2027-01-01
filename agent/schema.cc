@@ -1099,9 +1099,15 @@ Json Session::tools() const
   add("component",
       "Create, check and convert one library component in mm. Import and export KiCad .kicad_sym and "
       ".kicad_mod text or workspace files. Export into an existing library keeps its other symbols. "
-      "See COMPONENT.md.",
+      "body reads a STEP or STL workspace file as the mesh of a library entry. See COMPONENT.md.",
       object(
-        {{"action", {{"type", "string"}, {"enum", {"template", "check", "export", "import"}}}},
+        {{"action", {{"type", "string"}, {"enum", {"template", "check", "export", "import", "body"}}}},
+         {"modelPath", text},
+         {"offset", list(number)},
+         {"rotation", list(number)},
+         {"scale", list(number)},
+         {"color", list(number)},
+         {"tolerance", number},
          {"kind", {{"type", "string"}, {"enum", {"resistor", "header", "blank"}}}},
          {"name", text},
          {"component", record},

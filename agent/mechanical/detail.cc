@@ -9,6 +9,12 @@
 #include <TopoDS_Compound.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRep_Builder.hxx>
+#include <BRepBuilderAPI_MakeEdge.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
+#include <BRepBuilderAPI_MakeWire.hxx>
+#include <BRepPrimAPI_MakePrism.hxx>
+#include <NCollection_List.hxx>
+#include <gp_Circ.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -171,20 +177,58 @@ Component component(const Json& footprint, const Json& placement, double x, doub
           .drills = std::move(bores)};
 }
 
+TopoDS_Shape holeSolid(const Drill& hole, double z, double height)
+{
+  const double radius = hole.diameter / 2;
+  if (hole.length <= hole.diameter) return cylinder(hole.x, hole.y, z, radius, height);
+  const double angle = hole.rotation * std::numbers::pi / 180.0,
+               half = (hole.length - hole.diameter) / 2;
+  const double c = std::cos(angle), s = std::sin(angle);
+  const auto at = [&](double u, double v) {
+    return gp_Pnt(hole.x + u * c - v * s, hole.y + u * s + v * c, z);
+  };
+  // Arcs run counterclockwise from the first to the second point.
+  const auto round = [&](double u, const gp_Pnt& from, const gp_Pnt& to) {
+    return BRepBuilderAPI_MakeEdge(gp_Circ(gp_Ax2(at(u, 0), gp_Dir(0, 0, 1)), radius), from, to).Edge();
+  };
+  BRepBuilderAPI_MakeWire wire;
+  wire.Add(BRepBuilderAPI_MakeEdge(at(-half, -radius), at(half, -radius)).Edge());
+  wire.Add(round(half, at(half, -radius), at(half, radius)));
+  wire.Add(BRepBuilderAPI_MakeEdge(at(half, radius), at(-half, radius)).Edge());
+  wire.Add(round(-half, at(-half, radius), at(-half, -radius)));
+  return BRepPrimAPI_MakePrism(BRepBuilderAPI_MakeFace(wire.Wire()).Face(), gp_Vec(0, 0, height))
+    .Shape();
+}
+
 TopoDS_Shape drilledBoard(const TopoDS_Shape& board, const std::vector<Drill>& drills, double bottom,
-                          double thickness)
+                          double thickness, bool separate)
 {
   if (drills.empty()) return board;
-  TopoDS_Compound cutters;
-  BRep_Builder().MakeCompound(cutters);
   const double epsilon = Precision::Confusion() * 10;
-  for (const auto& hole : drills)
-    add(cutters, cylinder(hole.x, hole.y, bottom - epsilon, hole.diameter / 2, thickness + 2 * epsilon));
-  BRepAlgoAPI_Cut cut(board, cutters);
-  cut.SetRunParallel(false);
-  cut.Build();
-  if (!cut.IsDone()) throw std::runtime_error("OCCT board drill cut failed");
-  return cut.Shape();
+  const auto tool = [&](const Drill& hole) {
+    return holeSolid(hole, bottom - epsilon, thickness + 2 * epsilon);
+  };
+  const auto finish = [](BRepAlgoAPI_Cut& cut) {
+    cut.SetRunParallel(false);
+    cut.Build();
+    if (!cut.IsDone()) throw std::runtime_error("OCCT board drill cut failed");
+    return cut.Shape();
+  };
+  if (!separate) {
+    TopoDS_Compound cutters;
+    BRep_Builder().MakeCompound(cutters);
+    for (const auto& hole : drills) add(cutters, tool(hole));
+    BRepAlgoAPI_Cut cut(board, cutters);
+    return finish(cut);
+  }
+  // Solids inside one compound must not intersect, single tools of a list may.
+  NCollection_List<TopoDS_Shape> arguments, tools;
+  arguments.Append(board);
+  for (const auto& hole : drills) tools.Append(tool(hole));
+  BRepAlgoAPI_Cut cut;
+  cut.SetArguments(arguments);
+  cut.SetTools(tools);
+  return finish(cut);
 }
 }  // namespace scadagent::eda::mechanical_detail
 #endif
