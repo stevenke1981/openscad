@@ -164,9 +164,54 @@ const circuits = {
       ".MODEL T1 PNP(IS=1e-15 BF=150 BR=3 VAF=80)\n.ENDS\n",
     parts: [["V1", "V", "in", "0", -1.5, 1], ["V2", "V", "vcc", "0", -9], ["R1", "R", "out", "0", 47000]]},
 };
+
+// Device models with the parameters a vendor gives. Gradings are 0, so that the capacitances of
+// ngspice are as constant as ours.
+const ZENER = ".SUBCKT Z A K\nD1 A K DZ\n.MODEL DZ D(IS=3e-15 N=1.2 RS=4 BV=5.1 IBV=5m NBV=1.8 IKF=20m " +
+  "CJO=200p M=0 TT=0)\n.ENDS\n";
+// Breakdown, forward conduction past the knee current, and plain leakage.
+const zener = volts => ({name: "Z", ports: ["A", "K"], nets: ["0", "k"], spice: ZENER,
+  parts: [["V1", "V", "vin", "0", volts, 1], ["R1", "R", "vin", "k", 220]]});
+circuits.zener = zener(8);
+circuits.zenerForward = zener(-3);
+circuits.zenerLeak = zener(3);
+
+const GUMMEL = "(IS=7e-15 BF=220 BR=4 NF=1.01 NR=1.03 VAF=75 VAR=18 IKF=40m IKR=10m ISE=8e-15 NE=1.7 " +
+  "ISC=3e-14 NC=1.8 RB=25 RC=1.2 RE=0.4 CJE=18p CJC=7p MJE=0 MJC=0 XTB=1.5 EG=1.11)";
+const gummel = (type, sign, volts) => ({name: "AMP", ports: ["IN", "OUT", "VCC", "COM"],
+  nets: ["in", "out", "vcc", "0"],
+  spice: `.SUBCKT AMP IN OUT VCC COM\nRB IN b 4.7k\nRC VCC OUT 470\nQ1 OUT b COM QM\n.MODEL QM ${type}${GUMMEL}\n.ENDS\n`,
+  parts: [["V1", "V", "in", "0", sign * volts, 1], ["V2", "V", "vcc", "0", sign * 9],
+    ["R1", "R", "out", "0", 47000]]});
+circuits.npnActive = gummel("NPN", 1, 0.75);
+circuits.npnSaturated = gummel("NPN", 1, 4);
+circuits.pnpActive = gummel("PNP", -1, 0.75);
+circuits.pnpSaturated = gummel("PNP", -1, 4);
+
+const level1 = (type, sign) => `.SUBCKT SW D G S B\nM1 D G S B NM W=200u L=2u\n.MODEL NM ${type}(LEVEL=1 ` +
+  `KP=120u VTO=${sign * 1.2} LAMBDA=0.02 GAMMA=0.5 PHI=0.7 RD=1.5 RS=0.8 IS=2e-14 CGSO=4n CGDO=3n CGBO=2n ` +
+  "CBD=20p CBS=25p MJ=0)\n.ENDS\n";
+// A stage with the source above the bulk.
+const stage = (type, sign) => ({name: "SW", ports: ["D", "G", "S", "B"], nets: ["d", "g", "s", "0"],
+  spice: level1(type, sign),
+  parts: [["V1", "V", "g", "0", sign * 3, 1], ["V2", "V", "vdd", "0", sign * 5],
+    ["R1", "R", "vdd", "d", 100], ["R2", "R", "s", "0", 47]]});
+// The drain driven to both sides of the source: the channel reversed and the body diode.
+const drain = (type, sign, volts) => ({name: "SW", ports: ["D", "G", "S", "B"], nets: ["d", "g", "0", "0"],
+  spice: level1(type, sign),
+  parts: [["V1", "V", "vin", "0", sign * volts, 1], ["V2", "V", "g", "0", sign * 3],
+    ["R1", "R", "vin", "d", 100]]});
+circuits.nmos = stage("NMOS", 1);
+circuits.pmos = stage("PMOS", -1);
+circuits.nmosReverse = drain("NMOS", 1, -2);
+circuits.pmosReverse = drain("PMOS", -1, -2);
+
 // A DC sweep through cut-off, the active region and saturation of the stages.
 const sweeps = {divider: [0, 5, 0.5], regulator: [1, 6, 0.5], sources: [-2, 2, 0.5], diode: [-2, 5, 0.25],
-  npn: [0, 5, 0.25], pnp: [-5, 0, 0.25]};
+  npn: [0, 5, 0.25], pnp: [-5, 0, 0.25], zener: [-4, 12, 0.25], zenerForward: [4, 6.5, 0.05],
+  zenerLeak: [-1, 5, 0.25], npnActive: [0, 5, 0.25], npnSaturated: [0.6, 1, 0.01], pnpActive: [-5, 0, 0.25],
+  pnpSaturated: [-1, -0.6, 0.01], nmos: [0, 5, 0.25], pmos: [-5, 0, 0.25], nmosReverse: [-3, 5, 0.25],
+  pmosReverse: [-5, 3, 0.25]};
 
 try {
   const report = {};
@@ -194,6 +239,16 @@ try {
   const rise = Math.abs(mine.at(-1).voltages.out - mine[0].voltages.out);
   assert.ok(rise > 0.05 && worst < 1e-3, `transient: rise ${rise} V, difference ${worst} V`);
   report.transient = {rise, worstVolts: worst};
+
+  // The sweeps reach what they are for.
+  const points = (spec, start, stop, step) =>
+    electrical({action: "solve", project: project(spec), sweep: {type: "dc", source: "V1", start, stop, step}})
+      .samples;
+  assert.ok(points(circuits.zener, 12, 12, 1)[0].currents["u1.2"] > 0.02, "no breakdown");
+  const on = points(circuits.npnActive, 0.75, 0.75, 1)[0].voltages.out;
+  const full = points(circuits.npnActive, 5, 5, 1)[0].voltages.out;
+  assert.ok(on > 2 && on < 8.5 && full < 0.5, `transistor not active (${on} V) or not saturated (${full} V)`);
+  assert.ok(points(circuits.nmosReverse, -3, -3, 1)[0].voltages.d < -0.3, "no reverse conduction");
 
   // The comparison must notice a 1 % wrong parameter.
   const wrong = {...circuits.divider, params: {RBOT: 2222}};

@@ -36,6 +36,10 @@ struct Modelled {
   // eda::mna components. Ports are replaced by the nets of the design, internal names are
   // "<part>.<name>" in lower case, which no name of a design can be.
   Json elements = Json::array();
+  Json exported = Json::array();  // the same for the netlist: devices with their .MODEL, no parasitics
+  // {"part","model","parameters"?,"fixedCapacitance"?}: .MODEL parameters that the solver does not use,
+  // and capacitances that it takes at zero bias. The netlist keeps both for ngspice.
+  Json ignored = Json::array();
   Json erc = Json::array();     // the "modelled" input of erc()
   Json others = Json::array();  // items of report.custom without a simulated model
   // Element terminals behind every mapped pin, by "<part>.<pin number>".

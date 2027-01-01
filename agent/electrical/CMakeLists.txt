@@ -36,7 +36,7 @@ agent_library(openscad-agent-spiceexpr "${AGENT_DIR}/spiceexpr/spiceexpr.cc")
 agent_library(openscad-agent-flatten "${AGENT_DIR}/subckt/flatten.cc")
 target_link_libraries(openscad-agent-flatten PUBLIC openscad-agent-spiceexpr)
 
-agent_library(openscad-agent-electrical electrical.cc project.cc library.cc model.cc
+agent_library(openscad-agent-electrical electrical.cc project.cc library.cc model.cc devices.cc
               "${AGENT_DIR}/rules/erc.cc" "${AGENT_DIR}/eda/connectivity.cc" "${AGENT_DIR}/eda/mna.cc"
               "${AGENT_DIR}/eda/samples.cc")
 add_library(OpenSCAD::Electrical ALIAS openscad-agent-electrical)

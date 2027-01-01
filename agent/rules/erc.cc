@@ -137,6 +137,24 @@ Json erc(const Json& circuit)
     const auto ref = part.at("name").get<std::string>();
     if (!refs.insert(key(ref)).second) errors.push_back({{"type", "duplicate_reference"}, {"ref", ref}});
     for (const auto& net : part.at("idle")) idle.insert(net.get<std::string>());
+    for (const auto& item : part.value("ignored", Json::array())) {
+      std::string message = ref + ": .MODEL " + item.at("model").get<std::string>();
+      for (const auto& [field, label] : {std::pair{"parameters", ". Not used: "},
+                                         std::pair{"fixedCapacitance", ". Taken at zero bias: "}}) {
+        if (!item.contains(field)) continue;
+        std::string separator = label;
+        for (const auto& name : item.at(field)) {
+          message += separator + name.get<std::string>();
+          separator = ", ";
+        }
+      }
+      Json warning = item;
+      warning.erase("part");
+      warning["type"] = "ignored_model_parameters";
+      warning["ref"] = ref;
+      warning["message"] = message;
+      warnings.push_back(std::move(warning));
+    }
     for (const auto& pin : part.at("pins")) {
       if (pin.at("used") != true) continue;  // the model draws no current through it
       const auto net = pin.at("net").get<std::string>();

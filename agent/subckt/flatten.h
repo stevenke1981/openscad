@@ -2,6 +2,7 @@
 
 #include "../agent.h"
 
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -35,6 +36,17 @@ struct SpiceDeck {
 // Throws std::invalid_argument. .INCLUDE, .LIB and top-level elements are refused.
 SpiceDeck parseSubcircuits(const std::string& source);
 
+// A D, Q or M line with its nodes, for a caller that models the devices itself.
+struct SpiceDevice {
+  char kind;
+  std::string name;                // scoped element name
+  std::vector<std::string> nodes;  // D: anode, cathode. Q: c, b, e. M: d, g, s, bulk
+  const SpiceModel& model;
+  std::map<std::string, double> instance;  // NAME=value of an M line
+};
+// Appends the components of one device to output.
+using SpiceDeviceExpander = std::function<void(const SpiceDevice&, Json& output)>;
+
 // {"subcircuits": [...], "models": [...]}
 Json inspectSubcircuits(const SpiceDeck& deck);
 
@@ -45,6 +57,7 @@ Json inspectSubcircuits(const SpiceDeck& deck);
 // ngspice, and local names may not contain the separator.
 void flattenSubcircuit(const SpiceDeck& deck, const std::string& name, const std::string& instance,
                        const std::vector<std::string>& pins, const std::map<std::string, double>& params,
-                       Json& output, Json& assumptions, const std::string& separator = "__");
+                       Json& output, Json& assumptions, const std::string& separator = "__",
+                       const SpiceDeviceExpander& device = {});
 
 }  // namespace scadagent::eda

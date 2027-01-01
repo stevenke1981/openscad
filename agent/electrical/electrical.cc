@@ -67,14 +67,7 @@ Json withoutModel(const Json& report, const Modelled& models)
 Json solve(Json circuit, const Modelled& models)
 {
   if (models.empty()) return eda::mna(circuit);
-  for (const auto& element : models.elements) {
-    if (element.at("type") == "M")
-      throw std::invalid_argument(
-        "MOSFET " + element.at("name").get<std::string>() +
-        " of a model: solve, csv and waveform handle no MOSFETs. Export the netlist for ngspice, or "
-        "set excludeFromSim on the part");
-    circuit.at("components").push_back(element);
-  }
+  for (const auto& element : models.elements) circuit.at("components").push_back(element);
   circuit["flattened"] = true;
   try {
     auto result = eda::mna(circuit);
@@ -115,12 +108,17 @@ Json analyze(const Json& args, const Json& design, const Json& report)
   };
   if (action == "netlist") return noted(netlist(circuit, spiceLines(models)));
   auto result = solve(std::move(circuit), models);
-  if (action == "solve") return noted(std::move(result));
+  // Only for the solved results: the netlist keeps every parameter.
+  const auto solved = [&](Json output) {
+    if (!models.ignored.empty()) output["ignored"] = models.ignored;
+    return noted(std::move(output));
+  };
+  if (action == "solve") return solved(std::move(result));
   Json options{{"result", std::move(result)}};
   if (args.contains("cursor")) options["cursor"] = args.at("cursor");
   auto data = eda::samples(options);
-  if (action == "waveform") return noted(waveform(data.at("plot")));
-  return noted(std::move(data));
+  if (action == "waveform") return solved(waveform(data.at("plot")));
+  return solved(std::move(data));
 }
 
 Json execute(const Json& args)
