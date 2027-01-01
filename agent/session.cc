@@ -3,6 +3,7 @@
 #include "batch/batch.h"
 #include "command_schema.h"
 #include "bsim/bsim.h"
+#include "component/component.h"
 #include "agent.h"
 #include "studio/studio.h"
 #include "eda/project.h"
@@ -437,6 +438,47 @@ Json Session::call(const std::string& name, const Json& args)
     return channel;
   }
   if (name == "live") return live::execute(root, args);
+  if (name == "component") {
+    auto request = args;
+    request.erase("output");
+    const auto inlineFile = [&](const char *from, const char *to, const char *extension) {
+      if (!request.contains(from)) return;
+      if (request.contains(to))
+        throw std::invalid_argument(std::string("Choose ").append(from).append(" or ").append(to));
+      request[to] = readSource(root / filename(request.at(from), extension));
+      request.erase(from);
+    };
+    inlineFile("libraryPath", "symbolLibrary", ".kicad_sym");
+    inlineFile("footprintPath", "footprint", ".kicad_mod");
+    if (request.contains("path")) {
+      if (request.contains("component")) throw std::invalid_argument("Choose path or component");
+      request["component"] = parseProject(readSource(root / filename(request.at("path"), ".json")));
+      request.erase("path");
+    }
+    auto result = component::execute(request);
+    if (!args.contains("output")) return result;
+    if (request.at("action") != "export") {
+      if (!result.contains("component")) throw std::invalid_argument("check has no file to publish");
+      result["output"] = save(".json", result.at("component").dump(2) + "\n");
+      return result;
+    }
+    if (result.at("valid") != true)
+      throw std::invalid_argument("Fix the component before export: " + result.at("violations").dump());
+    const auto base = filename(args.at("output"), "");
+    std::vector<std::string> names;
+    const Staging stage(root);
+    for (const auto& [field, extension] :
+         {std::pair{"symbolLibrary", ".kicad_sym"}, std::pair{"footprint", ".kicad_mod"}}) {
+      if (!result.contains(field)) continue;
+      names.push_back(base + extension);
+      stage.write(names.back(), result.at(field).get_ref<const std::string&>());
+      result.erase(field);
+    }
+    stage.publish(names);
+    changed(names.front());
+    result["files"] = names;
+    return result;
+  }
   if (name == "bsim") {
     auto request = args;
     request.erase("output");

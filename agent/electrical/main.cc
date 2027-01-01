@@ -15,9 +15,10 @@ int main(int argc, char **argv)
 {
   try {
     if (argc == 2 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "help")) {
-      std::cout << "openscad-electrical < request.json\n"
-                   "Actions: create inspect preview apply undo redo schematic netlist solve csv waveform\n"
-                   "Requests and results are those of the EDA tool in EDA.md, with an inline project.\n";
+      std::cout
+        << "openscad-electrical < request.json\n"
+           "Actions: create inspect preview apply undo redo schematic netlist solve csv waveform\n"
+           "Requests and results are those of the EDA tool in EDA.md, with an inline project.\n";
       return 0;
     }
     if (argc != 1) throw std::invalid_argument("Send one JSON request on stdin. See --help");

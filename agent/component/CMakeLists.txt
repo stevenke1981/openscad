@@ -7,7 +7,8 @@ if(PROJECT_IS_TOP_LEVEL)
 endif()
 include("${CMAKE_CURRENT_SOURCE_DIR}/../base.cmake")
 
-agent_library(openscad-agent-component component.cc symbol.cc footprint.cc sexpr.cc)
+agent_library(openscad-agent-component component.cc check.cc sexpr.cc detail.cc symbol_read.cc symbol_write.cc
+              footprint.cc)
 add_library(OpenSCAD::Component ALIAS openscad-agent-component)
 
 if(BUILD_TESTING)
