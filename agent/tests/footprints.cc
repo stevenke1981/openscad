@@ -115,7 +115,7 @@ int main()
                                                          {"footprint", "AXIAL_10"},
                                                          {"x", 10},
                                                          {"y", 10},
-                                                         {"rotation", 45},
+                                                         {"rotation", 360},
                                                          {"nets", {"A", "B"}}}})}});
   });
   mustThrow([] {

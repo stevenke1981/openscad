@@ -1,3 +1,4 @@
+#include <map>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -22,10 +23,17 @@ Json placeComponent(const Json& args)
   // Only the nets of the new part. Everything else on the board stays as it is.
   const auto name = args.at("part").at("name").get<std::string>();
   const auto& report = placed.at("report");
-  std::set<std::string> nets;
+  std::set<std::string> electrical, nets;
+  for (const auto& net : report.at("nets")) electrical.insert(net.at("name").get<std::string>());
   for (const auto& part : report.at("assembly").at("placements"))
-    if (part.at("name") == name)
-      for (const auto& net : part.at("nets")) nets.insert(net.get<std::string>());
+    if (part.at("name") == name) {
+      std::map<std::string, int> pads;
+      for (const auto& net : part.at("nets")) ++pads[net.get<std::string>()];
+      // Pads without a pin that share a net are the copper rings of one hole. Nothing is routed there.
+      for (const auto& [net, count] : pads)
+        if (count == 1 || electrical.contains(net)) nets.insert(net);
+    }
+  if (nets.empty()) return placed;
   auto route = args.at("route");
   route["action"] = "preview";
   // The router reads a project. An unrouted part is not allowed in the journal, so give it a scratch

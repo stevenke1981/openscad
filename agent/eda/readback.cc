@@ -671,22 +671,35 @@ std::vector<std::string> bomErrors(std::string_view actual, const Json& expected
   return errors;
 }
 
+// PnP files gain a Side column only when a part sits on the bottom.
+bool hasBottomSide(const Json& placements)
+{
+  return std::ranges::any_of(placements, [](const Json& placement) {
+    return placement.is_object() && placement.value("side", Json()) == "bottom";
+  });
+}
+
 std::vector<std::string> pnpErrors(std::string_view actual, const Json& placements)
 {
   if (!placements.is_array()) throw std::invalid_argument("expected.pnp must be an array");
   const auto rows = parseCsv(actual);
-  auto errors =
-    csvHeader(rows, {"Reference", "Footprint", "Value", "X_mm", "Y_mm", "Rotation_deg"}, "PnP");
+  const bool sides = hasBottomSide(placements);
+  std::vector<std::string> header{"Reference", "Footprint", "Value", "X_mm", "Y_mm", "Rotation_deg"};
+  if (sides) header.emplace_back("Side");
+  auto errors = csvHeader(rows, header, "PnP");
   if (rows.size() != placements.size() + 1)
     errors.emplace_back("PnP row count differs from placement list");
   const auto count = std::min(rows.size() > 0 ? rows.size() - 1 : 0, placements.size());
   for (std::size_t i = 0; i < count; ++i) {
     const auto& placement = placements[i];
-    if (rows[i + 1].size() != 6) {
+    if (rows[i + 1].size() != header.size()) {
       errors.emplace_back("PnP row has unsupported column count");
       continue;
     }
-    const auto rotation = fieldNumber(placement, "rotation", 0.0);
+    // Angles may have more decimals than the file, so compare with the number as it is written.
+    const auto rotation = decimalValue(csvNumber(fieldNumber(placement, "rotation", 0.0)), "rotation");
+    if (sides && rows[i + 1][6] != placement.value("side", std::string("top")))
+      errors.push_back("PnP row " + std::to_string(i + 1) + " is on the wrong side");
     if (rows[i + 1][0] != guarded(stringValue(placement, "name")) ||
         rows[i + 1][1] != guarded(stringValue(placement, "footprint")) ||
         rows[i + 1][2] != guarded(placement.value("value", std::string{}))) {
@@ -722,14 +735,18 @@ std::vector<std::string> compareEvents(std::vector<std::string> actual,
 std::string pnpCsv(const Json& placements)
 {
   if (!placements.is_array()) throw std::invalid_argument("placements must be an array");
-  std::string csv = "Reference,Footprint,Value,X_mm,Y_mm,Rotation_deg\r\n";
+  const bool sides = hasBottomSide(placements);
+  std::string csv = "Reference,Footprint,Value,X_mm,Y_mm,Rotation_deg";
+  csv += sides ? ",Side\r\n" : "\r\n";
   for (const auto& placement : placements) {
     if (!placement.is_object()) throw std::invalid_argument("each placement must be an object");
     csv += csvField(stringValue(placement, "name"), true) + "," +
            csvField(stringValue(placement, "footprint"), true) + "," +
            csvField(placement.value("value", std::string{}), true) + "," +
            csvNumber(numeric(placement, "x")) + "," + csvNumber(numeric(placement, "y")) + "," +
-           csvNumber(fieldNumber(placement, "rotation", 0.0)) + "\r\n";
+           csvNumber(fieldNumber(placement, "rotation", 0.0));
+    if (sides) csv += placement.value("side", std::string("top")) == "bottom" ? ",bottom" : ",top";
+    csv += "\r\n";
   }
   return csv;
 }

@@ -283,6 +283,11 @@ Json stackup(const Json& args)
   if (!design.contains("board") || !design.at("board").is_object())
     throw std::invalid_argument("stackup project requires a board");
   const Json board = inspect(design).at("assembly");
+  for (const auto& placement : board.value("placements", Json::array()))
+    if (placement.value("side", Json()) == "bottom")
+      throw std::invalid_argument("stackup places packages on the top side only and " +
+                                  requiredText(placement, "name") +
+                                  " is on the bottom side. Use eda pcb, case or manufacture");
   const int copperLayerCount = board.value("layers", 2);
   if (copperLayerCount < 2 || copperLayerCount > 32)
     throw std::invalid_argument("board.layers must be an integer from 2 to 32");

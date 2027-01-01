@@ -199,21 +199,25 @@ Json netClassViolations(const Json& design, const Json& board)
 
 }  // namespace
 
-namespace {
-// Net of every pad of a custom land, in pad order.
 std::vector<std::string> landNets(const std::string& name,
                                   const std::map<std::string, std::string>& pins, const Json& land,
                                   Json& violations)
 {
+  std::set<std::string> ringed;
+  for (const auto& hole : land.at("holes"))
+    if (hole.contains("number")) ringed.insert(hole.at("number").get<std::string>());
   std::vector<std::string> nets;
   std::set<std::string> covered;
+  std::map<std::string, std::string> rings;
   for (const auto& pad : land.at("pads")) {
     const auto number = pad.at("number").get<std::string>();
     const auto pin = pins.find(number);
     covered.insert(number);
-    // Pads without a pin are mechanical. Give each its own net, so nothing may touch it.
-    nets.push_back(pin == pins.end() ? "NC_" + name + "_" + std::to_string(nets.size() + 1)
-                                     : pin->second);
+    // Pads without a pin are mechanical. Give each its own net, so nothing may touch it. The copper of
+    // one ring and its hole belong together, so they share one.
+    auto net = pin == pins.end() ? "NC_" + name + "_" + std::to_string(nets.size() + 1) : pin->second;
+    if (pin == pins.end() && ringed.contains(number)) net = rings.emplace(number, net).first->second;
+    nets.push_back(std::move(net));
   }
   for (const auto& [number, net] : pins)
     if (!net.empty() && !covered.contains(number))
@@ -221,7 +225,6 @@ std::vector<std::string> landNets(const std::string& name,
         {{"type", "pin_without_pad"}, {"pin", std::format("{}.{}", name, number)}, {"net", net}});
   return nets;
 }
-}  // namespace
 
 Json layout(const Json& design, const Json& components, const Json& custom)
 {
@@ -281,7 +284,7 @@ Json layout(const Json& design, const Json& components, const Json& custom)
     for (const auto& [key, value] : placement.items()) {
       (void)value;
       if (key != "id" && key != "part" && key != "footprint" && key != "x" && key != "y" &&
-          key != "rotation")
+          key != "rotation" && key != "side" && key != "overhang")
         throw std::invalid_argument("placement has unexpected field: " + key);
     }
     const auto id = requiredText(placement, "id", "placement");
@@ -297,16 +300,20 @@ Json layout(const Json& design, const Json& components, const Json& custom)
     (void)requiredNumber(placement, "x", "placement '" + id + "'");
     (void)requiredNumber(placement, "y", "placement '" + id + "'");
     if (placement.contains("rotation")) {
-      if (!placement.at("rotation").is_number_integer())
-        throw std::invalid_argument("placement '" + id + "' rotation must be an integer");
-      const auto angle = placement.at("rotation").get<int>();
-      if (angle != 0 && angle != 90 && angle != 180 && angle != 270)
-        throw std::invalid_argument("placement '" + id + "' rotation must be 0, 90, 180, or 270");
+      const auto angle = requiredNumber(placement, "rotation", "placement '" + id + "'");
+      if (angle < 0 || angle >= 360)
+        throw std::invalid_argument("placement '" + id + "' rotation must be in [0,360) degrees");
     }
+    if (placement.contains("side") && placement.at("side") != "top" && placement.at("side") != "bottom")
+      throw std::invalid_argument("placement '" + id + "' side must be top or bottom");
+    if (placement.contains("overhang") && !placement.at("overhang").is_boolean())
+      throw std::invalid_argument("placement '" + id + "' overhang must be true or false");
     Json converted{{"name", name},
                    {"x", placement.at("x")},
                    {"y", placement.at("y")},
                    {"rotation", placement.value("rotation", Json(0))}};
+    for (const auto *key : {"side", "overhang"})
+      if (placement.contains(key)) converted[key] = placement.at(key);
     if (part.contains("component")) {
       const auto library = part.at("component").get<std::string>();
       const auto shape = land(electrical::libraryEntry(design, library));
