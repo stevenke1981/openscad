@@ -169,6 +169,7 @@ endif()
 target_link_libraries(openscad-agent PRIVATE openscad-agent-core)
 install(TARGETS openscad-agent openscad-eda-studio RUNTIME DESTINATION bin)
 install(FILES README.md P0.md P1.md EDA.md STUDIO.md LIVE.md NATIVE.md ENGINEERING.md FRONTIER.md ADVANCED.md PHYSICS.md FABRICATION.md VALIDATION.md FILTER.md POWERBOARD.md DESTINATION share/openscad-agent)
+install(FILES COMPONENT.md DESTINATION share/openscad-agent)
 install(FILES vendor/SOURCES.md DESTINATION share/openscad-agent/vendor)
 install(DIRECTORY skills examples
         DESTINATION share/openscad-agent)

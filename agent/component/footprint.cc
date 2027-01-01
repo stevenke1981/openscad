@@ -229,7 +229,8 @@ std::string padText(const Json& pad)
   for (const auto& layer : detail::arrayField(pad, "layers"))
     text += " " + quote(layer.get<std::string>());
   text += ")";
-  if (shape == "roundrect") text += " (roundrect_rratio " + number(numberField(pad, "roundness")) + ")";
+  if (shape == "roundrect")
+    text += " (roundrect_rratio " + number(numberField(pad, "roundness"), -1) + ")";
   return text + children(extra, {"drill"}) + ")";
 }
 }  // namespace

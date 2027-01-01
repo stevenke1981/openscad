@@ -160,6 +160,7 @@ Json Session::call(const std::string& name, const Json& args)
               "openscad-eda-studio",
               "openscad-eda-qt --root DIR",
               R"(openscad-agent --root DIR live '{"action":"read"}')",
+              R"(openscad-agent component '{"action":"template","kind":"resistor"}' --output part.json)",
               "openscad-agent shove --input push.json",
               "openscad-agent layerchange --input via.json",
               "openscad-agent boardroute --input board.json",

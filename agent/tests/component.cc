@@ -3,6 +3,7 @@
 
 #include "agent.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <exception>
@@ -90,7 +91,7 @@ constexpr std::string_view library = R"KI((kicad_symbol_lib
 		(property "Description" "Two units" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
 		(property "ki_keywords" "amp dual" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
 		(property "ki_fp_filters" "SOT*" (at 0 0 0) (hide yes) (effects (font (size 1.27 1.27))))
-		(property "MPN" "X-1" (at 3 4 0) (effects (font (size 1 1))))
+		(property "MPN" "X-1" (at 3 4 0) (effects (font (size 1 1) (thickness 0.3))))
 		(symbol "Amp:1_0_1"
 			(rectangle (start -1.016 -2.54) (end 1.016 2.54) (stroke (width 0.254) (type default)) (fill (type background)))
 			(bezier (pts (xy 0 0) (xy 1 1) (xy 2 1) (xy 3 0)) (stroke (width 0) (type default)) (fill (type none)))
@@ -128,7 +129,7 @@ constexpr std::string_view module = R"KI((footprint "TO-92_Test"
 	(fp_text user "${REFERENCE}" (at 1.27 0 90) (layer "F.Fab") (effects (font (size 1 1) (thickness 0.15))))
 	(pad "1" thru_hole rect (at 0 0) (size 1.05 1.5) (drill 0.75) (layers "*.Cu" "*.Mask") (remove_unused_layers no) (uuid "c1"))
 	(pad "2" thru_hole oval (at 1.27 0 90) (size 1.05 1.5) (drill oval 0.6 0.8) (layers "*.Cu" "*.Mask"))
-	(pad "3" smd roundrect (at 2.54 0) (size 1 1.4) (layers "F.Cu" "F.Mask" "F.Paste") (roundrect_rratio 0.243902))
+	(pad "3" smd roundrect (at 2.54 0) (size 1 1.4) (layers "F.Cu" "F.Mask" "F.Paste") (roundrect_rratio 0.08333333333))
 	(pad "" np_thru_hole circle (at 5 0) (size 2 2) (drill 2 (offset 0.1 0)) (layers "*.Cu" "*.Mask"))
 	(embedded_fonts no)
 	(model "${KICAD10_3DMODEL_DIR}/a.step" (offset (xyz 0 0 0)) (scale (xyz 1 1 1)) (rotate (xyz 0 0 0)))
@@ -216,8 +217,9 @@ void symbolRoundTrip()
   expect(symbolNames(text) == Json({"Amp:1"}), "single symbol library");
   expect(parseSymbol(text, "Amp:1") == doc, "symbol document survives write and read");
   expect(writeSymbol(parseSymbol(text, "Amp:1")) == text, "stable text");
-  for (const auto *kept : {"(bezier", "(alternate \"ALT\" input line)", "(in_pos_files yes)",
-                           "ki_fp_filters", "(embedded_fonts no)", "(justify left)", "(show_name no)"})
+  for (const auto *kept :
+       {"(bezier", "(alternate \"ALT\" input line)", "(in_pos_files yes)", "ki_fp_filters",
+        "(embedded_fonts no)", "(thickness 0.3)", "(justify left)", "(show_name no)"})
     expect(has(text, kept), std::string("lost ") + kept);
   expect(has(text, "(version 20251024)") && has(text, "\"Amp:1_0_1\"") && has(text, "\"Amp:1_2_1\""),
          "version and unit names");
@@ -254,7 +256,7 @@ void footprintImport()
   expect(near(pads[1].at("rotation"), 90) && near(pads[1].at("drill"), 0.6) &&
            near(pads[1].at("drillHeight"), 0.8),
          "oval drill pad");
-  expect(near(pads[2].at("roundness"), 0.243902) && near(pads[2].at("drill"), 0), "rounded pad");
+  expect(near(pads[2].at("roundness"), 0.08333333333) && near(pads[2].at("drill"), 0), "rounded pad");
   expect(pads[3].at("number") == "" && pads[3].at("type") == "np_thru_hole", "mechanical hole");
   const auto& graphics = land.at("graphics");
   expect(graphics.size() == 6, "graphic count");
@@ -296,6 +298,24 @@ void templatesAndChecks()
     if (std::string_view(kind) == "blank") {
       expect(doc.at("symbol").at("pins").empty() && doc.at("land").at("pads").empty(), "blank is empty");
       continue;
+    }
+    // Silkscreen ink must stay off the copper that gets soldered.
+    for (const auto& ink : doc.at("land").at("graphics")) {
+      if (ink.at("layer") != "F.SilkS") continue;
+      const auto half = ink.at("strokeWidth").get<double>() / 2;
+      const auto clear = [&](const Json& pad, double x1, double y1, double x2, double y2) {
+        const auto reach = [&](const char *size) { return pad.at(size).get<double>() / 2 + half; };
+        const auto x = pad.at("x").get<double>(), y = pad.at("y").get<double>();
+        return std::max(x1, x2) < x - reach("width") || std::min(x1, x2) > x + reach("width") ||
+               std::max(y1, y2) < y - reach("height") || std::min(y1, y2) > y + reach("height");
+      };
+      const auto at = [&](const char *key) { return ink.at(key).get<double>(); };
+      const double x1 = at("x1"), y1 = at("y1"), x2 = at("x2"), y2 = at("y2");
+      for (const auto& pad : doc.at("land").at("pads"))
+        expect(ink.at("kind") == "line" ? clear(pad, x1, y1, x2, y2)
+                                        : clear(pad, x1, y1, x2, y1) && clear(pad, x1, y2, x2, y2) &&
+                                            clear(pad, x1, y1, x1, y2) && clear(pad, x2, y1, x2, y2),
+               std::string(kind) + " silkscreen crosses a pad");
     }
     const auto result = execute({{"action", "export"}, {"component", doc}});
     expect(result.at("valid") == true && result.at("violations").empty(),
@@ -354,6 +374,12 @@ void templatesAndChecks()
   shared["symbol"]["pins"].push_back(second);
   shared["land"]["pads"].push_back(shared.at("land").at("pads")[0]);
   expect(check(shared).at("valid") == true, "shared pins and pads are allowed");
+
+  // KiCad's own libraries use a negative width for no outline and size 0 for invisible pin text.
+  auto odd = good;
+  odd["symbol"]["graphics"][0]["strokeWidth"] = -0.0001;
+  odd["symbol"]["pins"][0]["nameSize"] = 0;
+  expect(check(odd).at("valid") == true, "KiCad conventions are allowed");
 
   // A component without a footprint drawing exports the symbol only.
   auto bare = good;

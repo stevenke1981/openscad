@@ -30,6 +30,10 @@ For the local GUI, manual schematic and trace editing, component library, nonlin
 
 For the versioned electrical project, in-memory C++23 API, undo/redo, MNA and readback, start with [EDA Core](EDA.md) and the [EDA skill](skills/openscad-eda/SKILL.md).
 
+To draw a schematic symbol and a footprint and save KiCad files, see [Component editor](COMPONENT.md).
+
+For circuits without a board, build only the [electrical target](EDA.md#electrical-target) with `cmake -S agent/electrical`.
+
 See [P1 electronics](P1.md) for SVG schematics, AC/DC sweeps, transient sources, the vendor catalog, ERC/DRC, multilayer fabrication and the offline waveform viewer.
 
 Start with the [assembly and SPICE walkthrough](P0.md), [model catalog](skills/openscad-models/SKILL.md), [footprint guide](skills/openscad-footprints/SKILL.md) and [SPICE skill](skills/openscad-spice/SKILL.md). See the [control skill](skills/openscad-control/SKILL.md), [PCB skill](skills/openscad-pcb/SKILL.md) and [5 V divider](examples/divider.json).

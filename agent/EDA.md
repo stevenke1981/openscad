@@ -4,6 +4,20 @@ The headless C++23 source target `OpenSCAD::EDA` is usable with `add_subdirector
 
 The CLI and MCP use the same Session dispatch. For `eda`, Session resolves a flat workspace `path` to the SDK's inline `project` and `casePath` to `caseSource`. It strips `output` and publishes to a new flat file after successful processing. Paths must use ASCII letters, digits, underscore, hyphen or dots. Inputs are limited to 1 MiB, with at most 64 nested JSON levels. Use a trusted single-writer workspace. Check the latest selected revision yourself when branching from an older immutable file. No server-wide lock or automatic latest pointer exists.
 
+## Electrical target
+
+`OpenSCAD::Electrical` holds the part of this interface that needs no board: create, inspect, preview, apply, undo, redo, schematic, netlist, solve, csv and waveform. `OpenSCAD::EDA` links it and adds the board. Both use `openscad.eda/1` and the same request fields. Call `scadagent::electrical::execute(const Json& request)` from `electrical/electrical.h`.
+
+The target builds alone. `openscad-electrical` reads one request from stdin and writes the result.
+
+```powershell
+cmake -S agent/electrical -B build/electrical -G Ninja -DNGSPICE_TEST_EXECUTABLE=/path/to/ngspice_con.exe -DFORMA_TEST_EXECUTABLE=/path/to/forma-cli.exe
+cmake --build build/electrical
+ctest --test-dir build/electrical --output-on-failure
+```
+
+A project with a board can be read and analysed. The report then has `boardChecked: false`, and edits are refused. The two cross-check tests are registered only when their executables are found.
+
 ## Walkthrough in PowerShell 7
 
 Run from the checkout. The fresh directory prevents accidental overwrites.

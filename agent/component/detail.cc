@@ -185,7 +185,8 @@ bool hasWord(const Node& node, std::string_view word)
   return false;
 }
 
-Effects readEffects(const Node& owner, std::string_view text, Json& extra, std::string_view wrap)
+Effects readEffects(const Node& owner, std::string_view text, Json& extra, std::string_view wrap,
+                    bool keepThickness)
 {
   Effects result;
   ensureExtra(extra);
@@ -211,6 +212,7 @@ Effects readEffects(const Node& owner, std::string_view text, Json& extra, std::
     }
     const Node *thickness = font->find("thickness");
     if (thickness) result.thickness = thickness->number(1);
+    if (thickness && keepThickness) extra.push_back(wrapText(fontPath, source(text, *thickness)));
     keepUnknown(extra, text, *font, {"size", "thickness"}, fontPath);
     // KiCad 7 writes the bare words bold and italic.
     for (std::size_t i = 1; i < font->children.size(); ++i)
@@ -233,14 +235,7 @@ std::string effects(double size, double thickness, bool hide, const Json& extra,
 
   std::string exactSize;
   for (const auto& [child, raw] : fontChildren) {
-    if (child.isList("size") && child.children.size() >= 2) {
-      try {
-        if (child.number(1) == size) exactSize = rawFrom(raw, child);
-      } catch (const std::invalid_argument&) {
-        // Invalid stored extras are rejected by the caller's extra validation or parse.
-        throw;
-      }
-    }
+    if (child.isList("size") && child.number(1) == size) exactSize = rawFrom(raw, child);
   }
 
   std::string result = "(effects (font ";
@@ -248,7 +243,7 @@ std::string effects(double size, double thickness, bool hide, const Json& extra,
   if (thickness > 0) result += " (thickness " + numberText(thickness) + ")";
   for (const auto& [child, raw] : fontChildren) {
     const auto head = headOf(child);
-    if (head == "size" || head == "thickness") continue;
+    if (head == "size" || (head == "thickness" && thickness > 0)) continue;
     result += " " + rawFrom(raw, child);
   }
   result += ")";

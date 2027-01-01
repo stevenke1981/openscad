@@ -48,11 +48,13 @@ struct Effects {
 // `owner` is the list that contains (effects ...). Unknown children go to `extra` with `wrap`
 // ("" for a direct effects list, "name" for the name of a pin). A font whose width differs from its
 // height keeps its exact size as "(effects (font (size h w)))" in extra.
-Effects readEffects(const Node& owner, std::string_view text, Json& extra, std::string_view wrap = {});
+// Symbols do not model the stroke thickness of text. With keepThickness it goes to `extra` as well.
+Effects readEffects(const Node& owner, std::string_view text, Json& extra, std::string_view wrap = {},
+                    bool keepThickness = false);
 
 // One-line "(effects (font (size 1 1) (thickness 0.15)) (justify left) (hide yes))". Merges the
-// entries stored under `wrap`. thickness 0 is omitted. `hide` adds (hide yes). A stored exact font
-// size wins if its height still equals `size`, otherwise the square `size` is written.
+// entries stored under `wrap`. thickness 0 writes a stored thickness, if any. `hide` adds (hide yes). A
+// stored exact font size wins if its height still equals `size`, otherwise the square `size` is written.
 std::string effects(double size, double thickness, bool hide, const Json& extra,
                     std::string_view wrap = {});
 

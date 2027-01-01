@@ -14,31 +14,31 @@ Json extra()
   return Json::array();
 }
 
-Json symbolProperty(std::string key, double x, double y, double size = 1.27)
+Json symbolProperty(std::string key, double x, double y, bool hidden = false)
 {
-  return Json{{"key", std::move(key)}, {"x", x},          {"y", y},          {"rotation", 0.0},
-              {"size", size},          {"hidden", false}, {"extra", extra()}};
+  return {{"key", std::move(key)}, {"x", x},           {"y", y},          {"rotation", 0.0},
+          {"size", 1.27},          {"hidden", hidden}, {"extra", extra()}};
 }
 
-Json landProperty(std::string key, std::string value, double x, double y, std::string layer,
-                  double size = 1.0)
+Json landProperty(std::string key, std::string value, double x, double y, std::string layer)
 {
-  return Json{{"key", std::move(key)}, {"value", std::move(value)}, {"x", x},       {"y", y},
-              {"rotation", 0.0},       {"layer", std::move(layer)}, {"size", size}, {"thickness", 0.15},
-              {"hidden", false},       {"extra", extra()}};
+  return {{"key", std::move(key)}, {"value", std::move(value)}, {"x", x},      {"y", y},
+          {"rotation", 0.0},       {"layer", std::move(layer)}, {"size", 1.0}, {"thickness", 0.15},
+          {"hidden", false},       {"extra", extra()}};
 }
 
-Json standardSymbolProperties(double extent)
+// Reference above and value below the body. The other fields are data, not drawing.
+Json symbolProperties(double top, double bottom)
 {
-  return Json::array({symbolProperty("Reference", 0, extent + 0.635),
-                      symbolProperty("Value", 0, -extent - 0.635), symbolProperty("Footprint", 0, 0),
-                      symbolProperty("Datasheet", 0, 0), symbolProperty("Description", 0, 0)});
+  return Json::array({symbolProperty("Reference", 0, top), symbolProperty("Value", 0, bottom),
+                      symbolProperty("Footprint", 0, 0, true), symbolProperty("Datasheet", 0, 0, true),
+                      symbolProperty("Description", 0, 0, true)});
 }
 
-Json standardLandProperties(const std::string& name)
+Json landProperties(const std::string& name, double top, double bottom)
 {
-  return Json::array({landProperty("Reference", "REF**", 0, -1.65, "F.SilkS"),
-                      landProperty("Value", name, 0, 1.65, "F.Fab")});
+  return Json::array({landProperty("Reference", "REF**", 0, top, "F.SilkS"),
+                      landProperty("Value", name, 0, bottom, "F.Fab")});
 }
 
 Json blankDocument(std::string name)
@@ -60,7 +60,7 @@ Json blankDocument(std::string name)
                               {"excludeFromSim", false},
                               {"pins", Json::array()},
                               {"graphics", Json::array()},
-                              {"properties", standardSymbolProperties(0)},
+                              {"properties", symbolProperties(2.54, -2.54)},
                               {"extra", extra()}}},
               {"land", Json{{"version", 20240108},
                             {"name", name},
@@ -70,12 +70,12 @@ Json blankDocument(std::string name)
                             {"attribute", "none"},
                             {"pads", Json::array()},
                             {"graphics", Json::array()},
-                            {"properties", standardLandProperties(name)},
+                            {"properties", landProperties(name, -1.65, 1.65)},
                             {"extra", extra()}}}};
   return doc;
 }
 
-Json pin(std::string number, std::string name, double x, double y, double rotation)
+Json pin(std::string number, std::string name, double x, double y, double rotation, double length)
 {
   return Json{{"number", std::move(number)},
               {"name", std::move(name)},
@@ -84,7 +84,7 @@ Json pin(std::string number, std::string name, double x, double y, double rotati
               {"x", x},
               {"y", y},
               {"rotation", rotation},
-              {"length", 1.27},
+              {"length", length},
               {"hidden", false},
               {"unit", 1},
               {"style", 1},
@@ -93,7 +93,7 @@ Json pin(std::string number, std::string name, double x, double y, double rotati
               {"extra", extra()}};
 }
 
-Json symbolGraphic(std::string kind, double x1, double y1, double x2, double y2)
+Json symbolGraphic(std::string kind, double x1, double y1, double x2, double y2, const char *fill)
 {
   return Json{{"kind", std::move(kind)},
               {"x1", x1},
@@ -102,7 +102,7 @@ Json symbolGraphic(std::string kind, double x1, double y1, double x2, double y2)
               {"y2", y2},
               {"strokeWidth", 0.254},
               {"strokeType", "default"},
-              {"fill", "background"},
+              {"fill", fill},
               {"unit", 0},
               {"style", 0},
               {"extra", extra()}};
@@ -146,39 +146,39 @@ Json templateDocument(const std::string& kind, const std::string& name)
   Json doc = blankDocument(name);
   if (kind == "blank") return doc;
 
-  if (kind == "resistor") {
+  auto& symbol = doc["symbol"];
+  auto& land = doc["land"];
+  if (kind == "resistor") {  // dimensions of a 0805 chip (2012 metric)
     doc["reference"] = "R";
-    doc["symbol"]["properties"] = standardSymbolProperties(2.54);
-    doc["symbol"]["pins"] = Json::array({pin("1", "~", 0, 3.81, 270), pin("2", "~", 0, -3.81, 90)});
-    doc["symbol"]["graphics"] = Json::array({symbolGraphic("rectangle", -1.016, -2.54, 1.016, 2.54)});
-
-    doc["land"]["attribute"] = "smd";
-    doc["land"]["pads"] = Json::array(
-      {pad("1", "smd", "rect", -0.9125, 0, 1.025, 1.4, 0, Json::array({"F.Cu", "F.Mask", "F.Paste"})),
-       pad("2", "smd", "rect", 0.9125, 0, 1.025, 1.4, 0, Json::array({"F.Cu", "F.Mask", "F.Paste"}))});
-    doc["land"]["graphics"] =
-      Json::array({landGraphic("line", -1.016, -0.635, -1.016, 0.635, "F.SilkS", 0.12),
-                   landGraphic("line", 1.016, -0.635, 1.016, 0.635, "F.SilkS", 0.12),
-                   landGraphic("line", -1.016, -0.635, 1.016, -0.635, "F.SilkS", 0.12),
-                   landGraphic("line", -1.016, 0.635, 1.016, 0.635, "F.SilkS", 0.12),
-                   landGraphic("rect", -1.65, -1.65, 1.65, 1.65, "F.CrtYd", 0.05)});
-    doc["land"]["properties"] = standardLandProperties(name);
+    symbol["hidePinNumbers"] = true;
+    symbol["properties"] = symbolProperties(5.08, -5.08);
+    symbol["pins"] = Json::array({pin("1", "~", 0, 3.81, 270, 1.27), pin("2", "~", 0, -3.81, 90, 1.27)});
+    symbol["graphics"] = Json::array({symbolGraphic("rectangle", -1.016, -2.54, 1.016, 2.54, "none")});
+    const Json layers{"F.Cu", "F.Mask", "F.Paste"};
+    land["attribute"] = "smd";
+    land["pads"] = Json::array({pad("1", "smd", "roundrect", -0.9125, 0, 1.025, 1.4, 0, layers),
+                                pad("2", "smd", "roundrect", 0.9125, 0, 1.025, 1.4, 0, layers)});
+    land["graphics"] = Json::array({landGraphic("line", -0.227, -0.735, 0.227, -0.735, "F.SilkS", 0.12),
+                                    landGraphic("line", -0.227, 0.735, 0.227, 0.735, "F.SilkS", 0.12),
+                                    landGraphic("rect", -1.0, -0.625, 1.0, 0.625, "F.Fab", 0.1),
+                                    landGraphic("rect", -1.68, -0.95, 1.68, 0.95, "F.CrtYd", 0.05)});
     return doc;
   }
-
-  // Two-pin, 2.54 mm pitch through-hole header.
+  // Two-pin header, 2.54 mm pitch. Pad 1 is square.
   doc["reference"] = "J";
-  doc["symbol"]["properties"] = standardSymbolProperties(2.54);
-  doc["symbol"]["pins"] = Json::array({pin("1", "~", -1.27, 3.81, 270), pin("2", "~", 1.27, 3.81, 270)});
-  doc["symbol"]["graphics"] = Json::array({symbolGraphic("rectangle", -2.54, -1.27, 2.54, 2.54)});
-  doc["land"]["attribute"] = "through_hole";
-  const Json layers = Json::array({"*.Cu", "*.Mask"});
-  doc["land"]["pads"] = Json::array({pad("1", "thru_hole", "rect", 0, 0, 1.7, 1.7, 1.0, layers),
-                                     pad("2", "thru_hole", "circle", 2.54, 0, 1.7, 1.7, 1.0, layers)});
-  doc["land"]["graphics"] =
-    Json::array({landGraphic("rect", -1.27, -1.27, 3.81, 1.27, "F.SilkS", 0.12),
-                 landGraphic("rect", -1.77, -1.77, 4.31, 1.77, "F.CrtYd", 0.05)});
-  doc["land"]["properties"] = standardLandProperties(name);
+  symbol["properties"] = symbolProperties(3.81, -6.35);
+  symbol["pins"] =
+    Json::array({pin("1", "Pin_1", -5.08, 0, 0, 3.81), pin("2", "Pin_2", -5.08, -2.54, 0, 3.81)});
+  symbol["hidePinNames"] = true;
+  symbol["graphics"] = Json::array({symbolGraphic("rectangle", -1.27, 1.27, 1.27, -3.81, "background")});
+  const Json layers{"*.Cu", "*.Mask"};
+  land["attribute"] = "through_hole";
+  land["pads"] = Json::array({pad("1", "thru_hole", "rect", 0, 0, 1.7, 1.7, 1.0, layers),
+                              pad("2", "thru_hole", "circle", 0, 2.54, 1.7, 1.7, 1.0, layers)});
+  land["graphics"] = Json::array({landGraphic("rect", -1.33, -1.33, 1.33, 3.87, "F.SilkS", 0.12),
+                                  landGraphic("rect", -1.27, -1.27, 1.27, 3.81, "F.Fab", 0.1),
+                                  landGraphic("rect", -1.77, -1.77, 1.77, 4.31, "F.CrtYd", 0.05)});
+  land["properties"] = landProperties(name, -2.38, 4.92);
   return doc;
 }
 
