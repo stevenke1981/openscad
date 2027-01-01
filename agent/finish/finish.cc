@@ -1,5 +1,7 @@
 #include "agent.h"
 #include "pads/pads.h"
+#include "copper/artwork.h"
+#include "copper/solid.h"
 #include "finish.h"
 
 #include "../precision/detail.h"
@@ -19,7 +21,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #ifdef SCADAGENT_OCCT_AVAILABLE
@@ -62,6 +63,12 @@ double positive(const Json& object, const char *key, double fallback, bool allow
 }
 
 #ifdef SCADAGENT_OCCT_AVAILABLE
+// Solder mask opening: a disc, or the outline in `shapes` widened by the mask clearance.
+struct Opening {
+  double x, y, diameter;
+  std::vector<pads::Shape> shapes{};
+};
+
 void add(TopoDS_Compound& compound, const TopoDS_Shape& shape)
 {
   BRep_Builder().Add(compound, shape);
@@ -168,6 +175,11 @@ TopoDS_Shape stroke(const Json& points, double width, double low, double high)
 
 Json finish(const Json& args)
 {
+  return copper_detail::buildFinish(args, nullptr);
+}
+
+Json copper_detail::buildFinish(const Json& args, const Json *assembly)
+{
   if (!args.is_object()) throw std::invalid_argument("finish args must be an object");
   const std::string action = args.value("action", "inspect");
   if (action != "inspect" && action != "step")
@@ -178,7 +190,7 @@ Json finish(const Json& args)
         key != "housingTransform" && key != "pours" && key != "zones" && key != "mask" && key != "silk")
       throw std::invalid_argument("unsupported finish argument: " + key);
   }
-  if (!args.contains("project") || !args.contains("layers"))
+  if ((!assembly && !args.contains("project")) || !args.contains("layers"))
     throw std::invalid_argument("finish requires project and layers");
   const Json mask = args.value("mask", Json::object());
   const Json silk = args.value("silk", Json::object());
@@ -204,10 +216,14 @@ Json finish(const Json& args)
   Json zonesResult = Json{{"fills", Json::array()}};
   if (args.contains("zones")) {
     if (!args.at("zones").is_array()) throw std::invalid_argument("zones must be an array");
-    zonesResult = planes(Json{{"project", args.at("project")}, {"zones", args.at("zones")}});
+    Json request{{"zones", args.at("zones")}};
+    if (assembly) request["board"] = scadagent::pcb(*assembly).at("expanded");
+    else request["project"] = args.at("project");
+    zonesResult = planes(request);
     if (!zonesResult.value("valid", false)) throw std::invalid_argument("plane fill generation failed");
   }
-  Json stackArgs{{"action", "step"}, {"project", args.at("project")}, {"layers", args.at("layers")}};
+  Json stackArgs{{"action", "step"}, {"layers", args.at("layers")}};
+  if (!assembly) stackArgs["project"] = args.at("project");
   for (const auto *key : {"housingStep", "housingTransform", "pours"})
     if (args.contains(key)) stackArgs[key] = args.at(key);
   Json generatedPours = stackArgs.value("pours", Json::array());
@@ -224,7 +240,7 @@ Json finish(const Json& args)
                                 {"points", region}});
   }
   if (!generatedPours.empty()) stackArgs["pours"] = generatedPours;
-  const Json base = stackup(stackArgs);
+  const Json base = buildStackup(stackArgs, assembly);
   if (!base.value("backendAvailable", false)) {
     Json unavailable = base;
     unavailable["valid"] = false;
@@ -245,11 +261,12 @@ Json finish(const Json& args)
 #ifndef SCADAGENT_OCCT_AVAILABLE
   return base;
 #else
-  const Json& projectFile = args.at("project");
-  const Json design = project({{"action", "inspect"}, {"project", projectFile}}).at("design");
-  const Json assembly = inspect(design).at("assembly");
-  const double boardWidth = assembly.at("width").get<double>();
-  const double boardHeight = assembly.at("height").get<double>();
+  const Json board =
+    assembly ? *assembly
+             : inspect(project({{"action", "inspect"}, {"project", args.at("project")}}).at("design"))
+                 .at("assembly");
+  const double boardWidth = board.at("width").get<double>();
+  const double boardHeight = board.at("height").get<double>();
   const TopoDS_Shape source = readStep(base.at("step").get<std::string>());
   const double tolerance = Precision::Confusion() * 16;
   const Json& layerInfo = base.at("layers");
@@ -280,13 +297,14 @@ Json finish(const Json& args)
   Json openings = Json::array();
   Json finalStrokes = Json::array();
   std::vector<TopoDS_Shape> silkShapes;
-  std::vector<std::tuple<double, double, double> > topOpenings, bottomOpenings;
+  std::vector<Opening> topOpenings, bottomOpenings;
   std::map<std::string, std::size_t> matchedFinishLayers;
   std::map<std::string, std::size_t> layerResultIndex;
   for (std::size_t i = 0; i < finalLayers.size(); ++i)
     layerResultIndex[finalLayers.at(i).at("name").get<std::string>()] = i;
-  const auto placed = place(assembly).at("board");
-  pads::requireRound(placed, "finish");
+  const auto placed = place(board).at("board");
+  const auto unplated = pads::unplated(placed);
+  bool outlined = false;
   for (TopExp_Explorer it(source, TopAbs_SOLID); it.More(); it.Next()) {
     const TopoDS_Shape& solid = it.Current();
     Bnd_Box bounds;
@@ -332,25 +350,57 @@ Json finish(const Json& args)
       cut.Build();
       if (!cut.IsDone()) throw std::runtime_error("OCCT solder mask opening cut failed");
       finishedMask = cut.Shape();
-      (isTop ? topOpenings : bottomOpenings).emplace_back(x, y, openingDiameter);
+      (isTop ? topOpenings : bottomOpenings).push_back({.x = x, .y = y, .diameter = openingDiameter});
       openings.push_back({{"layer", match->name},
                           {"source", label},
                           {"x", x},
                           {"y", y},
                           {"diameterMm", openingDiameter}});
     };
+    // Any other outline, widened by the clearance. diameterMm is the enclosing circle of the opening.
+    const auto cutOutline = [&](double x, double y, double diameter,
+                                const std::vector<pads::Shape>& shapes, const std::string& label) {
+      for (const auto& shape : shapes) {
+        BRepAlgoAPI_Cut cut(finishedMask,
+                            copper_detail::prism(shape, maskClearance, match->low - tolerance,
+                                                 match->high - match->low + 2 * tolerance));
+        cut.SetRunParallel(false);
+        cut.Build();
+        if (!cut.IsDone()) throw std::runtime_error("OCCT solder mask opening cut failed");
+        finishedMask = cut.Shape();
+      }
+      outlined = true;
+      (isTop ? topOpenings : bottomOpenings)
+        .push_back({.x = x, .y = y, .diameter = 0, .shapes = shapes});
+      openings.push_back({{"layer", match->name},
+                          {"source", label},
+                          {"x", x},
+                          {"y", y},
+                          {"diameterMm", diameter + 2 * maskClearance},
+                          {"marginMm", maskClearance}});
+    };
     for (const auto& pad : placed.at("pads")) {
       const bool through = pad.contains("drill") && pad.at("drill").is_number();
       const int padLayer = pad.value("layer", 1);
-      if (!through && padLayer != (isTop ? 1 : assembly.value("layers", 2))) continue;
-      cutOpening(pad.at("x").get<double>(), pad.at("y").get<double>(), pad.at("diameter").get<double>(),
-                 pad.value("name", "pad"));
+      if (!through && padLayer != (isTop ? 1 : board.value("layers", 2))) continue;
+      const auto outline = pads::outline(pad);
+      if (outline.round())
+        cutOpening(pad.at("x").get<double>(), pad.at("y").get<double>(),
+                   pad.at("diameter").get<double>(), pad.value("name", "pad"));
+      else
+        cutOutline(outline.center[0], outline.center[1], outline.enclosing(), pads::shapes(outline),
+                   pad.value("name", "pad"));
     }
-    for (const auto& via : assembly.value("vias", Json::array())) {
-      const int from = via.value("fromLayer", 1), to = via.value("toLayer", assembly.value("layers", 2));
-      if ((isTop && from != 1) || (!isTop && to != assembly.value("layers", 2))) continue;
+    for (const auto& via : board.value("vias", Json::array())) {
+      const int from = via.value("fromLayer", 1), to = via.value("toLayer", board.value("layers", 2));
+      if ((isTop && from != 1) || (!isTop && to != board.value("layers", 2))) continue;
       cutOpening(via.at("x").get<double>(), via.at("y").get<double>(), via.at("diameter").get<double>(),
                  via.value("id", "via"));
+    }
+    for (const auto& hole : unplated) {
+      if (hole.slot())
+        cutOutline(hole.center[0], hole.center[1], hole.length, {pads::bore(hole)}, hole.name);
+      else cutOpening(hole.center[0], hole.center[1], hole.diameter, hole.name);
     }
     add(resultShape, finishedMask);
     row["solidVolumeMm3"] = volume(finishedMask);
@@ -379,15 +429,19 @@ Json finish(const Json& args)
       const double width = positive(line, "widthMm", 0);
       auto shape = stroke(line.at("points"), width, row.at("bottomMm").get<double>(),
                           row.at("bottomMm").get<double>() + thickness);
-      for (const auto& [x, y, diameter] : isTop ? topOpenings : bottomOpenings) {
-        const auto opening =
-          cylinder(x, y, row.at("bottomMm").get<double>() - tolerance,
-                   row.at("bottomMm").get<double>() + thickness + tolerance, diameter);
+      const double low = row.at("bottomMm").get<double>() - tolerance;
+      const double high = row.at("bottomMm").get<double>() + thickness + tolerance;
+      const auto clip = [&](const TopoDS_Shape& opening) {
         BRepAlgoAPI_Cut cut(shape, opening);
         cut.SetRunParallel(false);
         cut.Build();
         if (!cut.IsDone()) throw std::runtime_error("OCCT silk-to-mask opening cut failed");
         shape = cut.Shape();
+      };
+      for (const auto& opening : isTop ? topOpenings : bottomOpenings) {
+        if (opening.shapes.empty()) clip(cylinder(opening.x, opening.y, low, high, opening.diameter));
+        for (const auto& part : opening.shapes)
+          clip(copper_detail::prism(part, maskClearance, low, high - low));
       }
       silkShapes.push_back(shape);
       add(resultShape, shape);
@@ -414,6 +468,9 @@ Json finish(const Json& args)
   result["modelLimits"].push_back(
     "Soldermask openings are cylindrical nominal clearances; silk strokes are explicit round-ended "
     "extrusions. Plane fills use zones output polygons and thermal counts.");
+  if (outlined)
+    result["modelLimits"].push_back(
+      "Openings of other pads and of slots follow their outline widened by the mask clearance.");
   if (result.value("valid", false) && action == "step") {
     const Json roundtrip = precision_detail::exportStep(resultShape);
     result["stepRoundtrip"] = roundtrip;

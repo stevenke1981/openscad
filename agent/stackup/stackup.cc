@@ -1,6 +1,7 @@
 #include "agent.h"
 #include "pads/pads.h"
 #include "copper/artwork.h"
+#include "copper/solid.h"
 #include <cstddef>
 #include <set>
 #include "stackup.h"
@@ -13,8 +14,10 @@
 #include <cmath>
 #include "../streams.h"
 #include <iostream>
+#include <limits>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <numbers>
 #include <sstream>
 #include <stdexcept>
@@ -109,9 +112,11 @@ struct ZLayer {
   int copperIndex = 0;
 };
 struct Drill {
-  double x, y, low, high, diameter, padDiameter;
+  double x, y, low, high, diameter, padDiameter;  // padDiameter limits the plating
   int fromLayer, toLayer;
   std::string net;
+  bool plated = true;
+  std::optional<pads::Shape> slot{};  // set for a slot, diameter is then its width
 };
 struct Body {
   std::string name;
@@ -265,6 +270,11 @@ int span(const Json& via, int copperLayers)
 
 Json stackup(const Json& args)
 {
+  return copper_detail::buildStackup(args, nullptr);
+}
+
+Json copper_detail::buildStackup(const Json& args, const Json *assembly)
+{
   if (!args.is_object()) throw std::invalid_argument("stackup args must be an object");
   const std::string action = args.value("action", "inspect");
   if (action != "inspect" && action != "step")
@@ -275,14 +285,18 @@ Json stackup(const Json& args)
         key != "pours" && key != "housingTransform")
       throw std::invalid_argument("unsupported stackup argument: " + key);
   }
-  if (!args.contains("project") || !args.contains("layers"))
+  if ((!assembly && !args.contains("project")) || !args.contains("layers"))
     throw std::invalid_argument("stackup requires project and layers");
   if (args.contains("housingTransform") && !args.contains("housingStep"))
     throw std::invalid_argument("housingTransform requires a housing STEP model");
-  const Json design = resolveDesign(args.at("project"));
-  if (!design.contains("board") || !design.at("board").is_object())
-    throw std::invalid_argument("stackup project requires a board");
-  const Json board = inspect(design).at("assembly");
+  Json board;
+  if (assembly) board = *assembly;
+  else {
+    const Json design = resolveDesign(args.at("project"));
+    if (!design.contains("board") || !design.at("board").is_object())
+      throw std::invalid_argument("stackup project requires a board");
+    board = inspect(design).at("assembly");
+  }
   const int copperLayerCount = board.value("layers", 2);
   if (copperLayerCount < 2 || copperLayerCount > 32)
     throw std::invalid_argument("board.layers must be an integer from 2 to 32");
@@ -363,13 +377,21 @@ Json stackup(const Json& args)
     return layer.bottom + layer.spec.thickness / 2;
   };
   const auto placed = scadagent::place(board).at("board");
-  pads::requireRound(placed, "stackup");
   std::vector<Drill> drills;
   for (const auto& pad : placed.at("pads")) {
     if (!pad.contains("drill") || !pad.at("drill").is_number()) continue;
-    const double diameter = numeric(pad.at("diameter"), "pad diameter");
+    double diameter = numeric(pad.at("diameter"), "pad diameter");
     const double bore = numeric(pad.at("drill"), "pad drill");
-    if (diameter <= bore) throw std::invalid_argument("through-hole pad diameter must exceed drill");
+    const auto outline = pads::outline(pad);
+    std::optional<pads::Shape> slot;
+    const auto hole = pads::hole(pad);
+    if (hole && hole->slot()) slot = pads::bore(*hole);
+    if (!outline.round() || slot) {
+      // Plating stays inside the ring. The copper artwork refuses a hole that breaks out.
+      const double depth = pads::depth(pads::shapes(outline), hole ? hole->axis() : pads::Segment{});
+      diameter = depth > bore / 2 ? 2 * depth : std::numeric_limits<double>::infinity();
+    } else if (diameter <= bore)
+      throw std::invalid_argument("through-hole pad diameter must exceed drill");
     drills.push_back({.x = coordinate(pad.at("x"), "pad.x"),
                       .y = coordinate(pad.at("y"), "pad.y"),
                       .low = 0,
@@ -378,7 +400,8 @@ Json stackup(const Json& args)
                       .padDiameter = diameter,
                       .fromLayer = 1,
                       .toLayer = copperLayerCount,
-                      .net = pad.value("net", "")});
+                      .net = pad.value("net", ""),
+                      .slot = slot});
   }
   for (const auto& via : board.value("vias", Json::array())) {
     const int first = via.value("fromLayer", 1), last = via.value("toLayer", copperLayerCount);
@@ -400,6 +423,19 @@ Json stackup(const Json& args)
                       .toLayer = last,
                       .net = via.value("net", "")});
   }
+  for (const auto& hole : pads::unplated(placed)) {
+    drills.push_back({.x = hole.center[0],
+                      .y = hole.center[1],
+                      .low = 0,
+                      .high = boardThickness,
+                      .diameter = hole.diameter,
+                      .padDiameter = hole.diameter,
+                      .fromLayer = 1,
+                      .toLayer = copperLayerCount,
+                      .net = hole.net,
+                      .plated = false});
+    if (hole.slot()) drills.back().slot = pads::bore(hole);
+  }
 
   TopoDS_Compound boardModel;
   BRep_Builder().MakeCompound(boardModel);
@@ -414,9 +450,10 @@ Json stackup(const Json& args)
       // and plane geometry and translate the foil onto its physical layer.
       auto [it, fresh] = byGauge.try_emplace(layer.spec.thickness);
       if (fresh) {
-        Json request{{"project", args.at("project")}, {"copperThicknessMm", layer.spec.thickness}};
+        Json request{{"copperThicknessMm", layer.spec.thickness}};
+        if (!assembly) request["project"] = args.at("project");
         if (args.contains("pours")) request["pours"] = args.at("pours");
-        const auto checked = copper_detail::build(request, &it->second);
+        const auto checked = copper_detail::build(request, &it->second, assembly);
         if (!checked.at("valid").get<bool>())
           throw std::invalid_argument("Invalid copper artwork; run copper inspect before stackup");
       }
@@ -441,15 +478,21 @@ Json stackup(const Json& args)
         // Pads and via annuli are already present in each etched foil.
         // Plate only the gap between foils, removing plating volume from the substrate.
         double bore = drill.diameter;
-        if (layer.spec.kind == "dielectric" || layer.spec.kind == "adhesive") {
+        if (drill.plated && (layer.spec.kind == "dielectric" || layer.spec.kind == "adhesive")) {
           bore = std::min(drill.padDiameter,
                           drill.diameter + 2 * copperByIndex.at(drill.fromLayer).spec.thickness);
-          add(boardModel, annulus(drill.x, drill.y, boreLow, boreHigh, bore, drill.diameter));
+          add(boardModel, drill.slot
+                            ? copper_detail::barrel(*drill.slot, (bore - drill.diameter) / 2, boreLow,
+                                                    boreHigh - boreLow)
+                            : annulus(drill.x, drill.y, boreLow, boreHigh, bore, drill.diameter));
         }
-        add(cutters, BRepPrimAPI_MakeCylinder(
-                       gp_Ax2(gp_Pnt(drill.x, drill.y, boreLow - epsilon), gp_Dir(0, 0, 1)), bore / 2,
-                       boreHigh - boreLow + 2 * epsilon)
-                       .Shape());
+        add(cutters, drill.slot
+                       ? copper_detail::prism(*drill.slot, (bore - drill.diameter) / 2,
+                                              boreLow - epsilon, boreHigh - boreLow + 2 * epsilon)
+                       : BRepPrimAPI_MakeCylinder(
+                           gp_Ax2(gp_Pnt(drill.x, drill.y, boreLow - epsilon), gp_Dir(0, 0, 1)),
+                           bore / 2, boreHigh - boreLow + 2 * epsilon)
+                           .Shape());
       }
       if (TopExp_Explorer(cutters, TopAbs_SOLID).More()) {
         BRepAlgoAPI_Cut cut(solid, cutters);
@@ -475,11 +518,23 @@ Json stackup(const Json& args)
   std::vector<Body> components;
   Json packageCoverage = Json::array();
   const auto placements = board.value("placements", Json::array());
+  bool withoutSolid = false;
   for (const auto& placement : placements) {
     const std::string footprint = requiredText(placement, "footprint");
     const std::string packageId{packageFor(footprint)};
-    if (packageId.empty())
-      throw std::invalid_argument("unsupported precision package footprint: " + footprint);
+    if (packageId.empty()) {
+      if (!placement.contains("land"))
+        throw std::invalid_argument("unsupported precision package footprint: " + footprint);
+      // A custom footprint brings its copper but no package solid. Only a housing check needs one.
+      const std::string name = requiredText(placement, "name");
+      if (args.contains("housingStep"))
+        throw std::invalid_argument("Placement " + name +
+                                    ": a custom footprint has no package solid, so the housing fit "
+                                    "cannot be checked. Omit housingStep");
+      withoutSolid = true;
+      packageCoverage.push_back({{"placement", name}, {"footprint", footprint}, {"precision", "none"}});
+      continue;
+    }
     const std::string name = requiredText(placement, "name");
     const auto package = precision_detail::buildPackage(packageId, "nominal");
     const auto shape =
@@ -558,6 +613,8 @@ Json stackup(const Json& args)
     Json::array({"Copper artwork follows routing and pours. Dielectric, adhesive, mask and legend use "
                  "full-board nominal layers. Package solids are precision-catalog nominal primitives, "
                  "not vendor exact solids."});
+  if (withoutSolid)
+    result["modelLimits"].push_back("Custom footprints have no package solid in this model.");
   if (valid && action == "step") {
     const Json roundtrip = precision_detail::exportStep(assemblyShape);
     result["stepRoundtrip"] = roundtrip;
