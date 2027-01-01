@@ -87,13 +87,16 @@ std::vector<Capsule> capsules(const Json& pad);
 std::string scad(const Outline& shape, double grow = 0);
 
 // Gerber aperture. Circles keep the C aperture. Key order equals the order of the circle diameters.
+// A pad with shapes sets only `shapes`: relative to the flash, on the nanometre grid, without doubles
+// and in one order, so that equal copper gives equal apertures.
 struct Aperture {
   double width = 0, height = 0, corner = 0, rotation = 0;
+  std::vector<Shape> shapes{};
   auto operator<=>(const Aperture&) const = default;
 };
 Aperture aperture(const Outline& shape, double grow = 0);
 Aperture roundAperture(double diameter);
-// Complete %..*% blocks, one per line: C, R, O or a macro with its use.
+// Complete %..*% blocks: C, R, O or a macro with its use.
 std::string apertureText(int code, const Aperture& shape);
 
 struct Hole {

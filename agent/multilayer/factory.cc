@@ -9,6 +9,7 @@
 #include <ios>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -25,6 +26,7 @@ struct Pad {
   pads::Outline outline;
   double x, y, drill;
   int layer;
+  std::optional<pads::Hole> hole{};
 };
 using Apertures = std::map<pads::Aperture, int>;
 struct Trace {
@@ -77,7 +79,9 @@ int layerNumber(const Json& object, int layerCount)
   return static_cast<int>(layer);
 }
 
-std::int64_t gridValue(double value, int places, const std::string& field)
+// Nearest step of a file grid with this many decimals. Positions go there: parts at any angle have
+// them between two steps.
+std::int64_t nearest(double value, int places, const std::string& field)
 {
   std::int64_t scale = 1;
   for (int i = 0; i < places; ++i) scale *= 10;
@@ -85,15 +89,22 @@ std::int64_t gridValue(double value, int places, const std::string& field)
   if (!std::isfinite(scaled) ||
       std::abs(scaled) > static_cast<double>(std::numeric_limits<std::int64_t>::max()))
     throw std::invalid_argument(field + " exceeds fabrication coordinate range");
-  const auto rounded = static_cast<std::int64_t>(std::llround(scaled));
-  if (std::abs(scaled - static_cast<double>(rounded)) > 1e-6)
+  return static_cast<std::int64_t>(std::llround(scaled));
+}
+
+// For sizes and other values that must already lie on the grid.
+std::int64_t gridValue(double value, int places, const std::string& field)
+{
+  std::int64_t scale = 1;
+  for (int i = 0; i < places; ++i) scale *= 10;
+  const auto rounded = nearest(value, places, field);
+  if (std::abs(value * static_cast<double>(scale) - static_cast<double>(rounded)) > 1e-6)
     throw std::invalid_argument(field + " is not representable at fabrication precision");
   return rounded;
 }
 
-std::string fixedGrid(double value, int places, const std::string& field)
+std::string decimal(std::int64_t integer, int places)
 {
-  const auto integer = gridValue(value, places, field);
   std::int64_t scale = 1;
   for (int i = 0; i < places; ++i) scale *= 10;
   std::ostringstream out;
@@ -104,13 +115,13 @@ std::string fixedGrid(double value, int places, const std::string& field)
 
 std::string xy(double x, double y, const std::string& field)
 {
-  return "X" + std::to_string(gridValue(x, 6, field + ".x")) + "Y" +
-         std::to_string(gridValue(y, 6, field + ".y"));
+  return "X" + std::to_string(nearest(x, 6, field + ".x")) + "Y" +
+         std::to_string(nearest(y, 6, field + ".y"));
 }
 
-std::string drillXY(double x, double y, const std::string& field)
+std::string drillXY(const Point& p)
 {
-  return "X" + fixedGrid(x, 4, field + ".x") + "Y" + fixedGrid(y, 4, field + ".y");
+  return "X" + decimal(nearest(p[0], 4, "drill x"), 4) + "Y" + decimal(nearest(p[1], 4, "drill y"), 4);
 }
 
 void addAperture(Apertures& apertures, const pads::Aperture& shape)
@@ -153,6 +164,40 @@ void stroke(std::ostringstream& out, const Apertures& apertures, double width,
 }
 }  // namespace
 
+std::string excellon(const std::vector<pads::Hole>& holes)
+{
+  std::map<double, int> tools;
+  for (const auto& hole : holes) tools.emplace(hole.diameter, 0);
+  std::ostringstream out;
+  out << "M48\nMETRIC,TZ\n";
+  int next = 1;
+  for (auto& [diameter, tool] : tools) {
+    tool = next++;
+    out << 'T' << std::setw(2) << std::setfill('0') << tool << "C"
+        << decimal(gridValue(diameter, 4, "drill diameter"), 4) << "\n";
+  }
+  out << "%\nG90\nG05\n";
+  for (const auto& hole : holes) {
+    const auto axis = hole.axis();
+    const auto from = drillXY(axis.first), to = drillXY(axis.second);
+    out << 'T' << std::setw(2) << std::setfill('0') << tools.at(hole.diameter) << "\n" << from;
+    // A round hole, and a slot too short for the grid, has one position.
+    if (to != from) out << "G85" << to;
+    out << "\n";
+  }
+  out << "M30\n";
+  return out.str();
+}
+
+void requireRing(const pads::Outline& outline, const pads::Hole& hole, const std::string& name)
+{
+  // The size of the copper says nothing if it is offset from the hole.
+  if (pads::depth(pads::shapes(outline), hole.axis()) < hole.diameter / 2 + 1e-9)
+    throw std::invalid_argument("pad " + name +
+                                ": the drill breaks out of its copper. Make the copper around the hole "
+                                "larger or the drill smaller");
+}
+
 Json multilayerFiles(const Json& board)
 {
   if (!board.is_object()) throw std::invalid_argument("multilayer board must be an object");
@@ -185,16 +230,16 @@ Json multilayerFiles(const Json& board)
             .y = number(item.at("y"), "pad.y"),
             .drill = fieldNumber(item, "drill", 0.0),
             .layer = layerNumber(item, layerCount)};
-    if (pad.drill < 0.0 || pad.drill >= pad.outline.narrow())
-      throw std::invalid_argument("pad drill must be non-negative and smaller than pad diameter");
-    (void)gridValue(pad.x, 6, pad.name + ".x");
-    (void)gridValue(pad.y, 6, pad.name + ".y");
-    (void)gridValue(pad.outline.width, 6, pad.name + ".width");
-    (void)gridValue(pad.outline.height, 6, pad.name + ".height");
+    if (pad.drill < 0.0) throw std::invalid_argument("pad drill must be non-negative");
+    // Shapes are rounded as a whole when the aperture is made.
+    if (pad.outline.shapes.empty()) {
+      (void)gridValue(pad.outline.width, 6, pad.name + ".width");
+      (void)gridValue(pad.outline.height, 6, pad.name + ".height");
+    }
     if (pad.drill > 0.0) {
-      (void)gridValue(pad.x, 4, pad.name + ".drill.x");
-      (void)gridValue(pad.y, 4, pad.name + ".drill.y");
       (void)gridValue(pad.drill, 4, pad.name + ".drill");
+      pad.hole = pads::hole(item);
+      requireRing(pad.outline, pad.hole.value(), pad.name);
     }
     pads.push_back(std::move(pad));
   }
@@ -213,11 +258,7 @@ Json multilayerFiles(const Json& board)
     for (const auto& point : item.at("points")) {
       if (!point.is_array() || point.size() != 2)
         throw std::invalid_argument("trace point must be [x,y]");
-      const double x = number(point[0], "trace point.x");
-      const double y = number(point[1], "trace point.y");
-      (void)gridValue(x, 6, "trace point.x");
-      (void)gridValue(y, 6, "trace point.y");
-      trace.points.emplace_back(x, y);
+      trace.points.emplace_back(number(point[0], "trace point.x"), number(point[1], "trace point.y"));
     }
     traces.push_back(std::move(trace));
   }
@@ -301,8 +342,10 @@ Json multilayerFiles(const Json& board)
           addAperture(apertures, pads::aperture(pad.outline, plane->clearance));
       }
     }
+    // A plane reaches the holes of its own net.
     if (plane != planes.end())
-      for (const auto& hole : unplated) addAperture(apertures, hole.diameter + 2.0 * plane->clearance);
+      for (const auto& hole : unplated)
+        if (hole.net != plane->net) addAperture(apertures, hole.diameter + 2.0 * plane->clearance);
     for (const auto& via : vias) {
       if (layer < via.fromLayer || layer > via.toLayer) continue;
       addAperture(apertures, via.diameter);
@@ -335,9 +378,15 @@ Json multilayerFiles(const Json& board)
           flash(gerber, apertures, pads::aperture(pad.outline, plane->clearance), pad.x, pad.y,
                 pad.name + " plane clearance");
       }
-      for (const auto& hole : unplated)
-        flash(gerber, apertures, hole.diameter + 2.0 * plane->clearance, hole.center[0], hole.center[1],
-              hole.name + " plane clearance");
+      for (const auto& hole : unplated) {
+        if (hole.net == plane->net) continue;
+        const double size = hole.diameter + 2.0 * plane->clearance;
+        const auto field = hole.name + " plane clearance";
+        if (hole.slot()) {
+          const auto [from, to] = hole.axis();
+          stroke(gerber, apertures, size, {{from[0], from[1]}, {to[0], to[1]}}, field);
+        } else flash(gerber, apertures, size, hole.center[0], hole.center[1], field);
+      }
       for (const auto& via : vias) {
         if (layer >= via.fromLayer && layer <= via.toLayer && via.net != plane->net)
           flash(gerber, apertures, via.diameter + 2.0 * plane->clearance, via.x, via.y,
@@ -372,49 +421,24 @@ Json multilayerFiles(const Json& board)
           << xy(0.0, height, "outline") << "D01*\n"
           << xy(0.0, 0.0, "outline") << "D01*\nM02*\n";
 
-  const auto makeDrill = [](const std::vector<std::array<double, 4>>& hits) {
-    std::map<double, int> drillTools;
-    for (const auto& hit : hits) drillTools.emplace(hit[2], 0);
-    int tool = 1;
-    for (auto& [diameter, id] : drillTools) {
-      (void)diameter;
-      id = tool++;
-    }
-    std::ostringstream out;
-    out << "M48\nMETRIC,TZ\n";
-    for (const auto& [diameter, id] : drillTools)
-      out << 'T' << std::setw(2) << std::setfill('0') << id << "C"
-          << fixedGrid(diameter, 4, "drill diameter") << "\n";
-    out << "%\nG90\nG05\n";
-    for (const auto& hit : hits)
-      out << 'T' << std::setw(2) << std::setfill('0') << drillTools.at(hit[2]) << "\n"
-          << drillXY(hit[0], hit[1], "drill hit") << "\n";
-    out << "M30\n";
-    return out.str();
-  };
-  std::vector<std::array<double, 4>> throughHits;
+  std::vector<pads::Hole> throughHits;
   for (const auto& pad : pads)
-    if (pad.drill > 0.0) throughHits.push_back({pad.x, pad.y, pad.drill, 0.0});
-  std::map<std::pair<int, int>, std::vector<std::array<double, 4>>> spanHits;
+    if (pad.hole) throughHits.push_back(*pad.hole);
+  std::map<std::pair<int, int>, std::vector<pads::Hole>> spanHits;
   for (const auto& via : vias) {
     auto& target = via.kind == "through" ? throughHits : spanHits[{via.fromLayer, via.toLayer}];
-    target.push_back({via.x, via.y, via.drill, 0.0});
+    target.push_back(
+      {.name = "via", .center = {via.x, via.y}, .diameter = via.drill, .length = via.drill});
   }
   Json drillLayers = Json::array();
   for (const auto& [span, hits] : spanHits)
     drillLayers.push_back(
-      {{"fromLayer", span.first}, {"toLayer", span.second}, {"data", makeDrill(hits)}});
+      {{"fromLayer", span.first}, {"toLayer", span.second}, {"data", excellon(hits)}});
   Json files{{"copperLayers", copperLayers},
              {"outline", outline.str()},
-             {"drill", makeDrill(throughHits)},
+             {"drill", excellon(throughHits)},
              {"drillLayers", drillLayers}};
-  if (!unplated.empty()) {
-    std::vector<std::array<double, 4>> hits;
-    hits.reserve(unplated.size());
-    for (const auto& hole : unplated)
-      hits.push_back({hole.center[0], hole.center[1], hole.diameter, 0.0});
-    files["drillUnplated"] = makeDrill(hits);
-  }
+  if (!unplated.empty()) files["drillUnplated"] = excellon(unplated);
   return files;
 }
 

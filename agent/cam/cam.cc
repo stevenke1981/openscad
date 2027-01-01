@@ -394,6 +394,10 @@ struct Reader {
   void read(Text input)
   {
     check(input.size() <= 1024uz * 1024, "CAM input exceeds 1 MiB");
+    check(
+      !input.starts_with("M48"),
+      "this is an Excellon drill file. The CAM audit reads Gerber artwork only, check holes and slots "
+      "with eda verify");
     while (!input.empty()) {
       const auto pos = input.find_first_not_of(" \r\n\t");
       if (pos == Text::npos) break;
@@ -407,6 +411,10 @@ struct Reader {
       const auto token = input.substr(0, end);
       input.remove_prefix(end + 1);
       if (extended) {
+        // A macro has several blocks and would otherwise look like a broken attribute.
+        check(!token.starts_with("AM"),
+              "the CAM audit does not read aperture macros, which pads with shapes and turned pads use. "
+              "Check these files with eda verify");
         check(input.starts_with('%'), "missing attribute terminator");
         input.remove_prefix(1);
         parameter(token);

@@ -1,6 +1,7 @@
 #include "readback.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cctype>
 #include <cmath>
@@ -11,6 +12,7 @@
 #include <ios>
 #include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <stdexcept>
@@ -26,15 +28,26 @@ namespace scadagent::eda {
 namespace {
 using Point = std::pair<std::int64_t, std::int64_t>;
 
-std::int64_t scaled(double value, int places, const std::string& field)
+double gridSteps(double value, int places, const std::string& field)
 {
   std::int64_t scale = 1;
   for (int i = 0; i < places; ++i) scale *= 10;
   const double raw = value * static_cast<double>(scale);
   if (!std::isfinite(raw) || std::abs(raw) > 9.0e18)
     throw std::invalid_argument(field + " is outside the supported range");
-  const auto integral = static_cast<std::int64_t>(std::llround(raw));
-  if (std::abs(raw - static_cast<double>(integral)) > 1e-6)
+  return raw;
+}
+
+// Nearest grid step. Only positions may lie between two steps, as those of parts at any angle do.
+std::int64_t nearest(double value, int places, const std::string& field)
+{
+  return static_cast<std::int64_t>(std::llround(gridSteps(value, places, field)));
+}
+
+std::int64_t scaled(double value, int places, const std::string& field)
+{
+  const auto integral = nearest(value, places, field);
+  if (std::abs(gridSteps(value, places, field) - static_cast<double>(integral)) > 1e-6)
     throw std::invalid_argument(field + " is off the supported coordinate grid");
   return integral;
 }
@@ -68,16 +81,61 @@ std::string joinPoint(Point p)
   return std::to_string(p.first) + "," + std::to_string(p.second);
 }
 
-// Aperture in nanometres and microdegrees: rectangle with a corner radius, turned counterclockwise.
+// Convex shape of a general pad in nanometres: its corners and twice the radius that widens it.
+struct PadShape {
+  std::vector<Point> points;
+  std::int64_t width = 0;
+  auto operator<=>(const PadShape&) const = default;
+};
+
+// Aperture in nanometres and microdegrees: rectangle with a corner radius, turned counterclockwise,
+// or the shapes of a general pad.
 struct ApertureSize {
   std::int64_t width = 0, height = 0, bend = 0, rotation = 0;  // bend is twice the corner radius
-  bool round() const { return width == height && bend == width; }
+  std::vector<PadShape> shapes{};
+  bool round() const { return shapes.empty() && width == height && bend == width; }
 };
+
+// One form for equal copper: a polygon starts at its smallest corner and turns one way, a line has its
+// smaller end first, and the shapes are sorted and listed once.
+void canonical(std::vector<PadShape>& shapes)
+{
+  for (auto& shape : shapes) {
+    auto& points = shape.points;
+    std::ranges::rotate(points, std::ranges::min_element(points));
+    if (points.size() > 2 && points.back() < points[1]) std::reverse(points.begin() + 1, points.end());
+  }
+  std::ranges::sort(shapes);
+  const auto doubled = std::ranges::unique(shapes);
+  shapes.erase(doubled.begin(), doubled.end());
+}
+
+// What the Gerber aperture of a general pad has to show, from the design.
+std::vector<PadShape> padShapes(const pads::Outline& outline, double grow)
+{
+  std::vector<PadShape> result;
+  for (const auto& shape : outline.shapes) {
+    PadShape item{.points = {}, .width = nearest(2 * (shape.radius + grow), 6, "pad shape radius")};
+    for (const auto& p : shape.points) {
+      const Point at{nearest(p[0], 6, "pad shape x"), nearest(p[1], 6, "pad shape y")};
+      if (item.points.empty() || item.points.back() != at) item.points.push_back(at);
+    }
+    if (item.points.size() > 1 && item.points.front() == item.points.back()) item.points.pop_back();
+    if (item.points.size() > 2 || item.width > 0) result.push_back(std::move(item));
+  }
+  canonical(result);
+  return result;
+}
 
 std::string flashKey(char polarity, const ApertureSize& size, Point p)
 {
   std::string key = std::string(1, polarity) + ":F:" + std::to_string(size.width);
-  if (!size.round())
+  if (!size.shapes.empty()) {
+    for (const auto& shape : size.shapes) {
+      key += ";" + std::to_string(shape.width);
+      for (const auto& point : shape.points) key += " " + joinPoint(point);
+    }
+  } else if (!size.round())
     key += "x" + std::to_string(size.height) + "r" + std::to_string(size.bend) + "a" +
            std::to_string(size.rotation);
   return key + ":" + joinPoint(p);
@@ -191,9 +249,11 @@ std::vector<std::int64_t> gerberNumbers(std::string_view text, char separator)
   }
 }
 
-// Reads the pad macros back from their primitives and accepts only a complete rounded rectangle:
-// one or two centred bars (21) and the circles (1) of every distinct corner, all with one rotation.
-ApertureSize padMacro(std::string_view body)
+using Primitives = std::vector<std::vector<std::int64_t>>;
+
+// Reads a rounded rectangle back from its primitives and accepts only a complete one: one or two
+// centred bars (21) and the circles (1) of every distinct corner, all with one rotation.
+ApertureSize roundedMacro(const Primitives& primitives)
 {
   constexpr std::int64_t unit = 1'000'000;
   std::vector<std::pair<std::int64_t, std::int64_t>> bars;
@@ -203,10 +263,7 @@ ApertureSize padMacro(std::string_view body)
   const auto require = [](bool ok) {
     if (!ok) throw std::invalid_argument("unsupported Gerber aperture macro");
   };
-  while (!body.empty()) {
-    const auto end = body.find('*');
-    const auto values = gerberNumbers(body.substr(0, end), ',');
-    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+  for (const auto& values : primitives) {
     require(values.size() >= 2 && values[1] == unit);  // exposure on
     if (first) rotation = values.back();
     require(values.back() == rotation);
@@ -244,6 +301,88 @@ ApertureSize padMacro(std::string_view body)
   for (const auto& [cx, cy] : corners)
     require(std::abs(std::abs(2 * cx) - x) <= 1 && std::abs(std::abs(2 * cy) - y) <= 1);
   return size;
+}
+
+// Reads a general pad back. A polygon is an outline (4). A widened shape also has a vector line (20) of
+// twice the radius along every edge and a circle (1) on every corner. A line shape has no outline and a
+// point is one circle.
+std::vector<PadShape> shapeMacro(const Primitives& primitives)
+{
+  constexpr std::int64_t unit = 1'000'000;
+  const auto require = [](bool ok) {
+    if (!ok) throw std::invalid_argument("unsupported Gerber aperture macro");
+  };
+  // Code, exposure on, values, rotation 0.
+  for (const auto& item : primitives) require(item.size() >= 3 && item[1] == unit && item.back() == 0);
+  const auto isEdge = [&](std::size_t at, Point from, Point to, std::int64_t width) {
+    if (at >= primitives.size()) return false;
+    const auto& item = primitives[at];
+    return item[0] == 20 * unit && item.size() == 8 && item[2] == width &&
+           Point{item[3], item[4]} == from && Point{item[5], item[6]} == to;
+  };
+  const auto isCorner = [&](std::size_t at, Point centre, std::int64_t width) {
+    if (at >= primitives.size()) return false;
+    const auto& item = primitives[at];
+    return item[0] == unit && item.size() == 6 && item[2] == width && Point{item[3], item[4]} == centre;
+  };
+  std::vector<PadShape> result;
+  for (std::size_t i = 0; i < primitives.size();) {
+    const auto& item = primitives[i];
+    PadShape shape;
+    if (item[0] == 4 * unit) {
+      require(item[2] % unit == 0 && item[2] >= 3 * unit && item[2] <= 5000 * unit);
+      const auto count = static_cast<std::size_t>(item[2] / unit);
+      require(item.size() == 2 * count + 6);
+      for (std::size_t k = 0; k < count; ++k)
+        shape.points.emplace_back(item[3 + 2 * k], item[4 + 2 * k]);
+      require(Point{item[3 + 2 * count], item[4 + 2 * count]} == shape.points.front());
+      ++i;
+      if (i < primitives.size() && primitives[i][0] == 20 * unit && primitives[i].size() == 8) {
+        const auto width = primitives[i][2];
+        bool widened = width > 0;
+        for (std::size_t k = 0; widened && k < count; ++k)
+          widened = isEdge(i + k, shape.points[k], shape.points[(k + 1) % count], width) &&
+                    isCorner(i + count + k, shape.points[k], width);
+        if (widened) {
+          shape.width = width;
+          i += 2 * count;
+        }
+      }
+    } else if (item[0] == 20 * unit) {
+      require(item.size() == 8 && item[2] > 0);
+      shape = {.points = {{item[3], item[4]}, {item[5], item[6]}}, .width = item[2]};
+      require(shape.points[0] != shape.points[1] && isCorner(i + 1, shape.points[0], shape.width) &&
+              isCorner(i + 2, shape.points[1], shape.width));
+      i += 3;
+    } else {
+      require(item[0] == unit && item.size() == 6 && item[2] > 0);
+      shape = {.points = {{item[3], item[4]}}, .width = item[2]};
+      ++i;
+    }
+    result.push_back(std::move(shape));
+  }
+  require(!result.empty());
+  canonical(result);
+  return result;
+}
+
+ApertureSize padMacro(std::string_view body)
+{
+  Primitives primitives;
+  while (!body.empty()) {
+    const auto end = body.find('*');
+    auto item = body.substr(0, end);
+    body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
+    // Line breaks may separate the primitives.
+    const auto first = item.find_first_not_of(" \r\n");
+    if (first == std::string_view::npos) continue;
+    item = item.substr(first, item.find_last_not_of(" \r\n") - first + 1);
+    primitives.push_back(gerberNumbers(item, ','));
+  }
+  // Only rounded rectangles have centred bars.
+  if (std::ranges::any_of(primitives, [](const auto& item) { return item.front() == 21'000'000; }))
+    return roundedMacro(primitives);
+  return {.shapes = shapeMacro(primitives)};
 }
 
 using ApertureTable = std::map<int, ApertureSize>;
@@ -424,16 +563,20 @@ std::vector<std::string> boardLayerEvents(const Json& board, int layer)
     return Point{scaled(numeric(item, xKey), 6, name + ".x"),
                  scaled(numeric(item, yKey), 6, name + ".y")};
   };
+  const auto position = [](const scadagent::Point& p, const std::string& name) {
+    return Point{nearest(p[0], 6, name + ".x"), nearest(p[1], 6, name + ".y")};
+  };
   const auto addFlash = [&](char polarity, double diameter, Point pos) {
     expected.push_back(flashKey(polarity, scaled(diameter, scalePlaces, "pad diameter"), pos));
   };
   const auto addTrace = [&](char polarity, double lineWidth, const Json& points) {
     const auto width = scaled(lineWidth, scalePlaces, "trace width");
-    Point from{scaled(points[0][0].get<double>(), 6, "trace x"),
-               scaled(points[0][1].get<double>(), 6, "trace y")};
+    const auto corner = [&](std::size_t i) {
+      return position({points[i][0].get<double>(), points[i][1].get<double>()}, "trace");
+    };
+    Point from = corner(0);
     for (std::size_t i = 1; i < points.size(); ++i) {
-      Point to{scaled(points[i][0].get<double>(), 6, "trace x"),
-               scaled(points[i][1].get<double>(), 6, "trace y")};
+      const Point to = corner(i);
       expected.push_back(strokeKey(polarity, width, from, to));
       from = to;
     }
@@ -442,7 +585,12 @@ std::vector<std::string> boardLayerEvents(const Json& board, int layer)
   const Json *plane = nullptr;
   for (const auto& item : planes)
     if (item.at("layer").get<int>() == layer) plane = &item;
-  const auto addPad = [&](char polarity, const pads::Aperture& shape, Point pos) {
+  const auto addPad = [&](char polarity, const pads::Outline& outline, double grow, Point pos) {
+    if (!outline.shapes.empty()) {
+      expected.push_back(flashKey(polarity, {.shapes = padShapes(outline, grow)}, pos));
+      return;
+    }
+    const auto shape = pads::aperture(outline, grow);
     expected.push_back(flashKey(polarity,
                                 {.width = scaled(shape.width, 6, "pad width"),
                                  .height = scaled(shape.height, 6, "pad height"),
@@ -453,18 +601,24 @@ std::vector<std::string> boardLayerEvents(const Json& board, int layer)
   const double inset =
     plane ? fieldNumber(*plane, "clearance", fieldNumber(board, "clearance", 0.2)) : 0.0;
   if (plane)
-    for (const auto& hole : pads::unplated(board))
-      addFlash('N', hole.diameter + 2.0 * inset,
-               {scaled(hole.center[0], 6, "hole.x"), scaled(hole.center[1], 6, "hole.y")});
+    for (const auto& hole : pads::unplated(board)) {
+      // A plane reaches the holes of its own net.
+      if (hole.net == fieldString(*plane, "net")) continue;
+      const double size = hole.diameter + 2.0 * inset;
+      if (hole.slot()) {
+        const auto [from, to] = hole.axis();
+        expected.push_back(strokeKey('N', scaled(size, scalePlaces, "hole clearance"),
+                                     position(from, hole.name), position(to, hole.name)));
+      } else addFlash('N', size, position(hole.center, hole.name));
+    }
   for (const auto& pad : pads) {
     const int padLayer = pad.value("layer", 1);
     const bool through = fieldString(pad, "net").size() > 0 && fieldNumber(pad, "drill", 0.0) > 0.0;
     if (through || padLayer == layer) {
-      const Point pos = point(pad, "x", "y", "pad");
+      const Point pos = position({numeric(pad, "x"), numeric(pad, "y")}, "pad");
       const auto shape = pads::outline(pad);
-      addPad('P', pads::aperture(shape), pos);
-      if (plane && fieldString(pad, "net") != fieldString(*plane, "net"))
-        addPad('N', pads::aperture(shape, inset), pos);
+      addPad('P', shape, 0, pos);
+      if (plane && fieldString(pad, "net") != fieldString(*plane, "net")) addPad('N', shape, inset, pos);
     }
   }
   for (const auto& via : vias) {
@@ -534,12 +688,18 @@ double decimalValue(std::string_view text, const std::string& field)
   return value;
 }
 
-std::vector<std::string> parseExcellon(std::string_view text)
+// One drilled position in 0.0001 mm. A round hole has both ends at one place.
+struct Hit {
+  std::int64_t size = 0;
+  Point a, b;
+};
+
+std::vector<Hit> parseExcellon(std::string_view text)
 {
   std::map<int, std::int64_t> tools;
   int activeTool = 0;
   bool header = false, metric = false, tableEnded = false, ended = false;
-  std::vector<std::string> hits;
+  std::vector<Hit> hits;
   std::size_t begin = 0;
   while (begin < text.size()) {
     const auto end = text.find('\n', begin);
@@ -584,46 +744,93 @@ std::vector<std::string> parseExcellon(std::string_view text)
       continue;
     }
     if (line[0] == 'X') {
-      const auto yAt = line.find('Y');
-      if (yAt == std::string_view::npos || activeTool == 0)
-        throw std::invalid_argument("unsupported Excellon drill coordinate");
-      const auto x = scaled(decimalValue(line.substr(1, yAt - 1), "X coordinate"), 4, "Excellon X");
-      const auto y = scaled(decimalValue(line.substr(yAt + 1), "Y coordinate"), 4, "Excellon Y");
-      hits.push_back(std::to_string(tools.at(activeTool)) + ":" + std::to_string(x) + "," +
-                     std::to_string(y));
+      if (activeTool == 0) throw std::invalid_argument("unsupported Excellon drill coordinate");
+      const auto place = [](std::string_view item) {
+        const auto yAt = item.find('Y');
+        if (!item.starts_with('X') || yAt == std::string_view::npos)
+          throw std::invalid_argument("unsupported Excellon drill coordinate");
+        return Point{scaled(decimalValue(item.substr(1, yAt - 1), "X coordinate"), 4, "Excellon X"),
+                     scaled(decimalValue(item.substr(yAt + 1), "Y coordinate"), 4, "Excellon Y")};
+      };
+      // G85 drills a slot from the first position to the second.
+      const auto slot = line.find("G85");
+      const auto from = place(line.substr(0, slot));
+      hits.push_back({.size = tools.at(activeTool),
+                      .a = from,
+                      .b = slot == std::string_view::npos ? from : place(line.substr(slot + 3))});
       continue;
     }
     throw std::invalid_argument("unsupported Excellon command: " + std::string(line));
   }
   if (!header || !metric || !tableEnded || !ended)
     throw std::invalid_argument("incomplete metric Excellon file");
-  std::ranges::sort(hits);
   return hits;
 }
 
-std::vector<std::string> expectedDrills(const Json& board, int fromLayer, int toLayer)
+// A hole of the design: size in 0.0001 mm and the exact ends in the same unit.
+struct Wanted {
+  std::int64_t size = 0;
+  std::array<double, 2> a{}, b{};
+};
+
+Wanted wantedHole(const pads::Hole& hole)
+{
+  const auto [from, to] = hole.axis();
+  const auto steps = [&](const scadagent::Point& p) {
+    return std::array{gridSteps(p[0], 4, hole.name + ".x"), gridSteps(p[1], 4, hole.name + ".y")};
+  };
+  return {.size = scaled(hole.diameter, 4, hole.name + ".diameter"), .a = steps(from), .b = steps(to)};
+}
+
+std::vector<Wanted> expectedDrills(const Json& board, int fromLayer, int toLayer)
 {
   const Json empty = Json::array();
-  std::vector<std::string> hits;
+  std::vector<Wanted> hits;
   const int layerCount = board.value("layers", 1);
   const bool through = fromLayer == 1 && toLayer == layerCount;
-  const auto add = [&](double diameter, double x, double y, const std::string& label) {
-    const auto size = scaled(diameter, 4, label + ".diameter");
-    const auto px = scaled(x, 4, label + ".x"), py = scaled(y, 4, label + ".y");
-    hits.push_back(std::to_string(size) + ":" + std::to_string(px) + "," + std::to_string(py));
-  };
   if (through)
-    for (const auto& pad : board.value("pads", empty)) {
-      const double drill = fieldNumber(pad, "drill", 0.0);
-      if (drill > 0.0) add(drill, numeric(pad, "x"), numeric(pad, "y"), "pad drill");
-    }
+    for (const auto& pad : board.value("pads", empty))
+      if (const auto hole = pads::hole(pad)) hits.push_back(wantedHole(*hole));
   for (const auto& via : board.value("vias", empty)) {
     const int first = via.value("fromLayer", 1), last = via.value("toLayer", layerCount);
-    if (first == fromLayer && last == toLayer)
-      add(numeric(via, "drill"), numeric(via, "x"), numeric(via, "y"), "via drill");
+    if (first != fromLayer || last != toLayer) continue;
+    const double x = numeric(via, "x"), y = numeric(via, "y"), drill = numeric(via, "drill");
+    // Vias stay on the drill grid.
+    (void)scaled(x, 4, "via drill.x");
+    (void)scaled(y, 4, "via drill.y");
+    hits.push_back(
+      wantedHole({.name = "via drill", .center = {x, y}, .diameter = drill, .length = drill}));
   }
-  std::ranges::sort(hits);
   return hits;
+}
+
+// Every hole has one hit of its size within half a grid step of both ends, which may be drilled in
+// either order, and no hit is left over.
+std::vector<std::string> compareHits(std::vector<Hit> actual, const std::vector<Wanted>& expected,
+                                     const std::string& label)
+{
+  const auto near = [](const Point& file, const std::array<double, 2>& design) {
+    return std::abs(static_cast<double>(file.first) - design[0]) <= 0.5 + 1e-6 &&
+           std::abs(static_cast<double>(file.second) - design[1]) <= 0.5 + 1e-6;
+  };
+  const auto read = actual.size();
+  bool same = read == expected.size();
+  for (const auto& hole : expected) {
+    const auto found = std::ranges::find_if(actual, [&](const Hit& hit) {
+      // A round hole is one position, never a short slot.
+      return hit.size == hole.size && (hole.a != hole.b || hit.a == hit.b) &&
+             ((near(hit.a, hole.a) && near(hit.b, hole.b)) ||
+              (near(hit.a, hole.b) && near(hit.b, hole.a)));
+    });
+    if (found == actual.end()) {
+      same = false;
+      break;
+    }
+    actual.erase(found);
+  }
+  if (same) return {};
+  return {label + " geometry does not match board input (expected " + std::to_string(expected.size()) +
+          " operations, read " + std::to_string(read) + ")"};
 }
 
 std::string guarded(std::string value)
@@ -671,18 +878,39 @@ std::vector<std::string> bomErrors(std::string_view actual, const Json& expected
   return errors;
 }
 
+// "top" or "bottom". A placement without a side is on top.
+std::string placementSide(const Json& placement)
+{
+  if (!placement.contains("side")) return "top";
+  const auto& side = placement.at("side");
+  if (side != "top" && side != "bottom")
+    throw std::invalid_argument("placement " + placement.value("name", std::string("?")) +
+                                ": side must be \"top\" or \"bottom\"");
+  return side.get<std::string>();
+}
+
+// The PnP file has a Side column once a part is on the bottom, so that files of boards with all parts
+// on top keep their six columns.
+bool sidedPlacements(const Json& placements)
+{
+  return std::ranges::any_of(placements,
+                             [](const Json& item) { return placementSide(item) == "bottom"; });
+}
+
 std::vector<std::string> pnpErrors(std::string_view actual, const Json& placements)
 {
   if (!placements.is_array()) throw std::invalid_argument("expected.pnp must be an array");
   const auto rows = parseCsv(actual);
-  auto errors =
-    csvHeader(rows, {"Reference", "Footprint", "Value", "X_mm", "Y_mm", "Rotation_deg"}, "PnP");
+  const bool sided = sidedPlacements(placements);
+  std::vector<std::string> header{"Reference", "Footprint", "Value", "X_mm", "Y_mm", "Rotation_deg"};
+  if (sided) header.emplace_back("Side");
+  auto errors = csvHeader(rows, header, "PnP");
   if (rows.size() != placements.size() + 1)
     errors.emplace_back("PnP row count differs from placement list");
   const auto count = std::min(rows.size() > 0 ? rows.size() - 1 : 0, placements.size());
   for (std::size_t i = 0; i < count; ++i) {
     const auto& placement = placements[i];
-    if (rows[i + 1].size() != 6) {
+    if (rows[i + 1].size() != header.size()) {
       errors.emplace_back("PnP row has unsupported column count");
       continue;
     }
@@ -694,13 +922,16 @@ std::vector<std::string> pnpErrors(std::string_view actual, const Json& placemen
       continue;
     }
     try {
-      if (scaled(decimalValue(rows[i + 1][3], "PnP X"), 6, "PnP X") !=
-            scaled(numeric(placement, "x"), 6, "placement X") ||
-          scaled(decimalValue(rows[i + 1][4], "PnP Y"), 6, "PnP Y") !=
-            scaled(numeric(placement, "y"), 6, "placement Y") ||
-          scaled(decimalValue(rows[i + 1][5], "PnP rotation"), 6, "PnP rotation") !=
-            scaled(rotation, 6, "placement rotation"))
+      // The file has six decimals, the design may have more.
+      const auto differs = [&](std::size_t column, double design, const std::string& what) {
+        const auto file = scaled(decimalValue(rows[i + 1][column], what), 6, what);
+        return std::abs(static_cast<double>(file) - gridSteps(design, 6, what)) > 0.5 + 1e-3;
+      };
+      if (differs(3, numeric(placement, "x"), "PnP X") || differs(4, numeric(placement, "y"), "PnP Y") ||
+          differs(5, rotation, "PnP rotation"))
         errors.push_back("PnP row " + std::to_string(i + 1) + " has mismatched placement coordinates");
+      if (sided && rows[i + 1][6] != placementSide(placement))
+        errors.push_back("PnP row " + std::to_string(i + 1) + " has the wrong side");
     } catch (const std::exception& e) {
       errors.emplace_back(e.what());
     }
@@ -722,14 +953,21 @@ std::vector<std::string> compareEvents(std::vector<std::string> actual,
 std::string pnpCsv(const Json& placements)
 {
   if (!placements.is_array()) throw std::invalid_argument("placements must be an array");
-  std::string csv = "Reference,Footprint,Value,X_mm,Y_mm,Rotation_deg\r\n";
+  // X_mm, Y_mm and Rotation_deg are those of the placement: board coordinates in the top view and
+  // degrees counterclockwise seen from the top. A bottom part is mirrored (x to -x) and then turned.
+  // For a bottom part KiCad's position file has this rotation plus 180.
+  const bool sided = sidedPlacements(placements);
+  std::string csv = "Reference,Footprint,Value,X_mm,Y_mm,Rotation_deg";
+  csv += sided ? ",Side\r\n" : "\r\n";
   for (const auto& placement : placements) {
     if (!placement.is_object()) throw std::invalid_argument("each placement must be an object");
     csv += csvField(stringValue(placement, "name"), true) + "," +
            csvField(stringValue(placement, "footprint"), true) + "," +
            csvField(placement.value("value", std::string{}), true) + "," +
            csvNumber(numeric(placement, "x")) + "," + csvNumber(numeric(placement, "y")) + "," +
-           csvNumber(fieldNumber(placement, "rotation", 0.0)) + "\r\n";
+           csvNumber(fieldNumber(placement, "rotation", 0.0));
+    if (sided) csv += "," + placementSide(placement);
+    csv += "\r\n";
   }
   return csv;
 }
@@ -817,8 +1055,8 @@ Json readback(const Json& args)
     try {
       const int layerCount = board.value("layers", 1);
       const auto expected = expectedDrills(board, 1, layerCount);
-      auto errors = compareEvents(parseExcellon(artifacts.at("drill").get_ref<const std::string&>()),
-                                  expected, "drill");
+      auto errors = compareHits(parseExcellon(artifacts.at("drill").get_ref<const std::string&>()),
+                                expected, "drill");
       checks.push_back(check("drill", std::move(errors), {{"holes", expected.size()}}));
     } catch (const std::exception& e) {
       checks.push_back(check("drill", {e.what()}));
@@ -829,15 +1067,12 @@ Json readback(const Json& args)
     try {
       if (!artifacts.contains("drillUnplated") || !artifacts.at("drillUnplated").is_string())
         throw std::invalid_argument("missing Excellon string for unplated holes");
-      std::vector<std::string> wanted;
+      std::vector<Wanted> wanted;
       wanted.reserve(unplated.size());
-      for (const auto& hole : unplated)
-        wanted.push_back(std::to_string(scaled(hole.diameter, 4, "hole.diameter")) + ":" +
-                         std::to_string(scaled(hole.center[0], 4, "hole.x")) + "," +
-                         std::to_string(scaled(hole.center[1], 4, "hole.y")));
+      for (const auto& hole : unplated) wanted.push_back(wantedHole(hole));
       auto errors =
-        compareEvents(parseExcellon(artifacts.at("drillUnplated").get_ref<const std::string&>()), wanted,
-                      "unplated drill");
+        compareHits(parseExcellon(artifacts.at("drillUnplated").get_ref<const std::string&>()), wanted,
+                    "unplated drill");
       checks.push_back(check("drillUnplated", std::move(errors), {{"holes", wanted.size()}}));
     } catch (const std::exception& e) {
       checks.push_back(check("drillUnplated", {e.what()}));
@@ -866,8 +1101,8 @@ Json readback(const Json& args)
         if (!spans.contains(span)) throw std::invalid_argument("unexpected drill layer span");
         if (!seen.insert(span).second) throw std::invalid_argument("duplicate drill layer span");
         const auto expected = expectedDrills(board, from, to);
-        auto errors = compareEvents(parseExcellon(entry.at("data").get_ref<const std::string&>()),
-                                    expected, "drill layer span");
+        auto errors = compareHits(parseExcellon(entry.at("data").get_ref<const std::string&>()),
+                                  expected, "drill layer span");
         checks.push_back(check("drillLayers", std::move(errors),
                                {{"fromLayer", from}, {"toLayer", to}, {"holes", expected.size()}}));
       } catch (const std::exception& e) {

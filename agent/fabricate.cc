@@ -2,11 +2,9 @@
 #include "multilayer/factory.h"
 #include "pads/pads.h"
 #include <cstddef>
-#include <ios>
 
 #include <cmath>
 #include <cstdint>
-#include <iomanip>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -17,13 +15,6 @@ namespace scadagent {
 namespace {
 
 constexpr std::int64_t gerber_scale = 1'000'000;
-
-std::string fixed(double value, int precision)
-{
-  std::ostringstream out;
-  out << std::fixed << std::setprecision(precision) << value;
-  return out.str();
-}
 
 std::int64_t gerber_coordinate(double value)
 {
@@ -44,42 +35,6 @@ double number(const Json& object, const char *key)
   const double value = object.at(key).get<double>();
   if (!std::isfinite(value)) throw std::invalid_argument(std::string("non-finite field: ") + key);
   return value;
-}
-
-struct Drill {
-  double x;
-  double y;
-  double diameter;
-};
-
-Drill drillHole(double x, double y, double diameter)
-{
-  if (std::llround(diameter * 10'000.0) == 0)
-    throw std::invalid_argument("drill diameter is below Excellon precision");
-  for (const auto measure : {x, y, diameter}) {
-    if (std::abs(measure - std::round(measure * 10000.0) / 10000.0) > 1e-10)
-      throw std::invalid_argument("Drilled pad coordinates and drill diameter require a 0.0001 mm grid");
-  }
-  return {.x = x, .y = y, .diameter = diameter};
-}
-
-std::string excellon(const std::vector<Drill>& drills)
-{
-  std::map<double, int> tools;
-  for (const auto& hole : drills) tools.emplace(hole.diameter, 0);
-  std::ostringstream drill;
-  drill << "M48\nMETRIC,TZ\n";
-  int tool_number = 1;
-  for (auto& [size, tool] : tools) {
-    tool = tool_number++;
-    drill << 'T' << std::setw(2) << std::setfill('0') << tool << "C" << fixed(size, 4) << "\n";
-  }
-  drill << "%\nG90\nG05\n";
-  for (const auto& hole : drills)
-    drill << 'T' << std::setw(2) << std::setfill('0') << tools.at(hole.diameter) << "\nX"
-          << fixed(hole.x, 4) << "Y" << fixed(hole.y, 4) << "\n";
-  drill << "M30\n";
-  return drill.str();
 }
 
 }  // namespace
@@ -147,18 +102,17 @@ Json fabricate(const Json& input)
           << xy(0, height) << "D01*\n"
           << xy(0, 0) << "D01*\nM02*\n";
 
-  std::vector<Drill> drills;
+  std::vector<pads::Hole> drills;
   for (const auto& pad : pads) {
     if (!pad.contains("drill") || pad.at("drill").is_null()) continue;
     if (!pad.at("drill").is_number()) throw std::invalid_argument("drill must be numeric");
     const double drill = pad.at("drill").get<double>();
-    if (!std::isfinite(drill) || drill <= 0.0 || drill >= pads::outline(pad).narrow())
-      throw std::invalid_argument("drill must be positive and no larger than its pad");
-    drills.push_back(drillHole(number(pad, "x"), number(pad, "y"), drill));
+    if (!std::isfinite(drill) || drill <= 0.0) throw std::invalid_argument("drill must be positive");
+    const auto hole = pads::hole(pad).value();
+    requireRing(pads::outline(pad), hole, hole.name);
+    drills.push_back(hole);
   }
-  std::vector<Drill> unplated;
-  for (const auto& hole : pads::unplated(args))
-    unplated.push_back(drillHole(hole.center[0], hole.center[1], hole.diameter));
+  const auto unplated = pads::unplated(args);
 
   Json files{{"copper", copper.str()}, {"outline", outline.str()}, {"drill", excellon(drills)}};
   if (!unplated.empty()) files["drillUnplated"] = excellon(unplated);
