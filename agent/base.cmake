@@ -1,0 +1,32 @@
+# Shared compile settings of the agent libraries. Included by agent/ and by the modules that can be
+# configured on their own (electrical/, component/).
+include_guard(GLOBAL)
+set(CMAKE_CXX_EXTENSIONS OFF)
+find_package(nlohmann_json 3.11 CONFIG QUIET)
+add_library(openscad-agent-api INTERFACE)
+target_compile_features(openscad-agent-api INTERFACE cxx_std_23)
+if(MSVC)
+  target_compile_options(openscad-agent-api INTERFACE /utf-8)
+endif()
+if(MINGW)
+  # Use a static runtime for CLI hosts. Qt peers share their SDK's MinGW runtime.
+  target_link_options(openscad-agent-api INTERFACE
+    $<$<NOT:$<BOOL:$<TARGET_PROPERTY:AGENT_QT_RUNTIME>>>:-static>
+    $<$<AND:$<CONFIG:Release>,$<NOT:$<BOOL:$<TARGET_PROPERTY:AGENT_QT_RUNTIME>>>>:-s>)
+endif()
+target_include_directories(openscad-agent-api INTERFACE "${CMAKE_CURRENT_LIST_DIR}")
+if(TARGET nlohmann_json::nlohmann_json)
+  target_link_libraries(openscad-agent-api INTERFACE nlohmann_json::nlohmann_json)
+else()
+  find_path(JSON_INCLUDE_DIR NAMES nlohmann/json.hpp json.hpp HINTS "${CMAKE_CURRENT_LIST_DIR}/../src/ext/json" REQUIRED)
+  target_include_directories(openscad-agent-api SYSTEM INTERFACE "${JSON_INCLUDE_DIR}")
+endif()
+function(agent_library target)
+  add_library(${target} STATIC ${ARGN})
+  target_link_libraries(${target} PUBLIC openscad-agent-api)
+  if(MSVC)
+    target_compile_options(${target} PRIVATE /W4 /permissive-)
+  else()
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endfunction()

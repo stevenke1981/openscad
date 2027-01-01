@@ -1,12 +1,8 @@
 #include "agent.h"
 #include "eda/project.h"
 #include "eda/enclosure.h"
-#include "eda/mna.h"
-#include "eda/samples.h"
 #include "eda/readback.h"
-#include "spice/spice.h"
-#include "schematic/schematic.h"
-#include "waveform/waveform.h"
+#include "electrical/electrical.h"
 #include <set>
 #include <charconv>
 #include <cmath>
@@ -97,19 +93,15 @@ Json manufacturing(const Json& assembly, const Json& args)
 
 void validate(const Json& args, const std::string& action)
 {
-  std::set<std::string> allowed{"action", "project"};
-  if (action == "create") allowed = {"action", "id", "design"};
-  else if (action == "preview" || action == "apply") allowed.insert({"changes", "expectedRevision"});
-  else if (action == "undo" || action == "redo") allowed.insert("expectedRevision");
-  else if (action == "verify") allowed.insert("artifacts");
-  else if (action == "case") allowed.insert("housing");
-  else if (action == "fit") allowed.insert("caseSource");
-  else if (action == "solve" || action == "csv" || action == "waveform" || action == "netlist") {
-    allowed.insert({"step", "steps", "sweep", "uic"});
-    if (action == "csv") allowed.insert("cursor");
-  } else if (action != "inspect" && action != "schematic" && action != "pcb" && action != "pnp" &&
-             action != "bom" && action != "manufacture")
-    throw std::invalid_argument("Unknown EDA action. See help");
+  auto allowed = electrical::requestFields(action);
+  if (allowed.empty()) {
+    allowed = {"action", "project"};
+    if (action == "verify") allowed.insert("artifacts");
+    else if (action == "case") allowed.insert("housing");
+    else if (action == "fit") allowed.insert("caseSource");
+    else if (action != "pcb" && action != "pnp" && action != "bom" && action != "manufacture")
+      throw std::invalid_argument("Unknown EDA action. See help");
+  }
   for (const auto& [key, value] : args.items())
     if (!allowed.contains(key))
       throw std::invalid_argument(
@@ -133,22 +125,9 @@ Json execute(const Json& args)
     state["revision"] = state.at("project").at("revision");
     return state;
   }
-  Json circuit{{"components", report.at("components")}};
-  if (action == "schematic") return schematic(circuit);
+  if (electrical::isAnalysis(action)) return electrical::analyze(args, report);
   if (report.at("erc").at("valid") != true || !report.at("violations").empty())
     throw std::invalid_argument("Resolve connectivity and ERC findings before analysis or export");
-  for (const auto *key : {"step", "steps", "sweep", "uic"})
-    if (args.contains(key)) circuit[key] = args.at(key);
-  if (action == "netlist") return netlist(circuit);
-  if (action == "solve" || action == "csv" || action == "waveform") {
-    auto result = mna(circuit);
-    if (action == "solve") return result;
-    Json options{{"result", std::move(result)}};
-    if (args.contains("cursor")) options["cursor"] = args.at("cursor");
-    auto data = samples(options);
-    if (action == "waveform") return waveform(data.at("plot"));
-    return data;
-  }
   if (!valid || !report.contains("assembly"))
     throw std::invalid_argument("Require PCB and clean DRC. Run inspect");
   const auto& assembly = report.at("assembly");

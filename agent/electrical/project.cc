@@ -1,7 +1,6 @@
-#include "eda/project.h"
+#include "electrical/electrical.h"
 #include "agent.h"
 #include "eda/connectivity.h"
-#include "eda/layout.h"
 #include "rules/rules.h"
 
 #include <algorithm>
@@ -14,7 +13,7 @@
 #include <utility>
 #include <vector>
 
-namespace scadagent::eda {
+namespace scadagent::electrical {
 namespace {
 constexpr auto format = "openscad.eda/1";
 Json units()
@@ -215,7 +214,7 @@ Json replay(const Json& file)
 }
 }  // namespace
 
-Json project(const Json& request)
+Json project(const Json& request, const Inspector& inspector)
 {
   const auto action = request.at("action").get<std::string>();
   if (action == "create") {
@@ -244,7 +243,7 @@ Json project(const Json& request)
     next["revision"] = events.size();
     auto proposed = replay(next);
     if (!result.contains("delta")) result["delta"] = Json::diff(design, proposed);
-    result["previous"] = inspect(design);
+    result["previous"] = inspector(design);
     design = std::move(proposed);
     if (action != "preview") file = std::move(next);
   }
@@ -256,41 +255,12 @@ Json project(const Json& request)
 Json inspect(const Json& design)
 {
   checkIds(design);
-  auto report = connectivity(design);
+  auto report = eda::connectivity(design);
   // An empty sheet is a valid editing base but cannot pass electrical checks.
   if (report.at("components").empty())
     report["erc"] = {{"valid", false}, {"violations", Json::array({Json{{"type", "empty_circuit"}}})}};
   else report["erc"] = erc({{"components", report.at("components")}});
-  bool valid = report.at("valid").get<bool>() && report.at("erc").at("valid").get<bool>();
-  if (design.contains("board")) {
-    std::set<std::string> nets;
-    for (const auto& component : report.at("components"))
-      for (const auto *pin : {"a", "b"}) nets.insert(component.at(pin).get<std::string>());
-    const auto checkNet = [&](const Json& name) {
-      require(name.is_string() && nets.contains(name.get<std::string>()),
-              "Unknown electrical net: " + name.dump());
-    };
-    if (design.contains("netClasses"))
-      for (const auto& group : design.at("netClasses"))
-        for (const auto& net : group.at("nets")) checkNet(net);
-    for (const auto *group : {"traces", "planes", "vias"})
-      if (design.at("board").contains(group))
-        for (const auto& item : design.at("board").at(group)) checkNet(item.at("net"));
-    auto placed = layout(design, report.at("components"));
-    auto& assembly = placed.at("assembly");
-    if (!assembly.contains("rules")) assembly["rules"] = Json::object();
-    auto checks = pcb(assembly);
-    checks.erase("scad");
-    checks.erase("expanded");
-    for (const auto& issue : placed.at("violations"))
-      if (std::ranges::find(checks.at("violations"), issue) == checks.at("violations").end())
-        checks.at("violations").push_back(issue);
-    checks["valid"] = checks.at("violations").empty();
-    valid = valid && checks.at("valid").get<bool>();
-    report["drc"] = std::move(checks);
-    report["assembly"] = std::move(assembly);
-  }
-  report["valid"] = valid;
+  report["valid"] = report.at("valid").get<bool>() && report.at("erc").at("valid").get<bool>();
   return report;
 }
-}  // namespace scadagent::eda
+}  // namespace scadagent::electrical
