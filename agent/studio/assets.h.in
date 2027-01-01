@@ -2,7 +2,9 @@
 namespace scadagent::studio {
 inline constexpr auto html = R"studio(@STUDIO_HTML@)studio";
 inline constexpr auto css = R"studio(@STUDIO_CSS@)studio";
+inline constexpr auto partsScript = R"studio(@STUDIO_PARTS_JS@)studio";
 inline constexpr auto script = R"studio(@STUDIO_JS@)studio";
+inline constexpr auto placeScript = R"studio(@STUDIO_PLACE_JS@)studio";
 inline constexpr auto pairExample = R"studio(@PAIR_EXAMPLE@)studio";
 inline constexpr auto camSample = R"sample(@EXAMPLE_cam@)sample";
 inline constexpr auto bgaSample = R"sample(@EXAMPLE_bga@)sample";

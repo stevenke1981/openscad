@@ -19,6 +19,9 @@ class QTimer;
 
 namespace scadagent::qt {
 
+// Draws the "board" of eda::routing's view: bodies, traces, pads, holes and vias.
+void paintBoard(QGraphicsScene& scene, const Json& board);
+
 class Panel final : public QWidget
 {
 public:

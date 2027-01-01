@@ -28,6 +28,8 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QGraphicsItem>
+#include <QGraphicsPathItem>
+#include <QGraphicsScene>
 #include <QGraphicsView>
 #include <QGroupBox>
 #include <QPushButton>
@@ -37,6 +39,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMainWindow>
+#include <QPlainTextEdit>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QTest>
@@ -822,6 +825,215 @@ void placeInProject()
   expect(read().at("design") == before.at("design"), "undo removes the part");
 }
 
+// Side, free angle, overhang and simulation model of the dialog. Only the request is checked here: the
+// core side of these fields has its own tests.
+void placeOptions()
+{
+  QTemporaryDir const folder;
+  const std::filesystem::path root = folder.path().toStdU16String();
+  auto part =
+    component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
+  PlaceDialog dialog(root, part);
+  const auto combo = [&](const char *name) { return dialog.findChild<QComboBox *>(name); };
+  const auto box = [&](const char *name) { return dialog.findChild<QCheckBox *>(name); };
+  auto *rotation = dialog.findChild<QDoubleSpinBox *>("placeRotation");
+  auto *model = dialog.findChild<QGroupBox *>("placeModel");
+  auto *spice = dialog.findChild<QPlainTextEdit *>("placeSpice");
+  const auto *subcircuit = dialog.findChild<QLineEdit *>("placeSpiceName");
+  const auto *message = dialog.findChild<QLabel *>("placeMessage");
+  for (int row = 0; row < 2; ++row)
+    combo(("placeNet" + std::to_string(row)).c_str())->setCurrentText("(no connect)");
+
+  auto request = dialog.request();
+  expect(!request.contains("model") && !request.contains("mesh") && !request.contains("height"),
+         "nothing is sent that was not chosen");
+  expect(!request.at("placement").contains("side") && !request.at("placement").contains("overhang"),
+         "a top placement inside the board needs no new field");
+  expect(request.at("placement").at("rotation").is_number_integer(), "whole angles stay integers");
+
+  rotation->setValue(270);
+  rotation->stepUp();
+  expect(rotation->value() == 0, "the arrows turn by quarters and go round");
+  rotation->stepDown();
+  expect(rotation->value() == 270, "also downwards");
+  rotation->setValue(45.5);
+  combo("placeSide")->setCurrentIndex(1);
+  box("placeOverhang")->setChecked(true);
+  request = dialog.request();
+  expect(near(request.at("placement").at("rotation"), 45.5), "any angle");
+  expect(
+    request.at("placement").at("side") == "bottom" && request.at("placement").at("overhang") == true,
+    "side and overhang are sent");
+
+  combo("placeNet0")->setCurrentText("+5V");
+  expect(!dialog.preview() && message->text().contains("letters, digits"),
+         "a name the project cannot hold says what it may hold");
+  combo("placeNet0")->setCurrentText("(no connect)");
+
+  model->setChecked(true);
+  expect(!box("placeExclude")->isEnabled() && !box("placeExclude")->isChecked(),
+         "a part with a model is simulated");
+  expect(!dialog.preview() && message->text().contains("SPICE model"), "an empty model is refused");
+  const QString text = "* divider\n.SUBCKT DIV a\n+ b PARAMS: r=1\n.ENDS\n";
+  spice->setPlainText(text);
+  expect(subcircuit->text() == "DIV" && combo("placePort0")->currentText() == "a" &&
+           combo("placePort1")->currentText() == "b",
+         "name and ports are filled in from the subcircuit");
+  request = dialog.request();
+  expect(request.at("model") ==
+           Json{{"spice", text.toStdString()}, {"name", "DIV"}, {"pins", {{"1", "a"}, {"2", "b"}}}},
+         "the model is sent with the shown mapping");
+  expect(request.at("part").at("excludeFromSim") == false, "and the part is not excluded");
+  combo("placePort0")->setCurrentText("b");
+  spice->setPlainText(".SUBCKT OTHER x y\n.ENDS\n");
+  expect(combo("placePort0")->currentText() == "b" && combo("placePort1")->currentText() == "y" &&
+           subcircuit->text() == "OTHER",
+         "a typed port stays, the others follow the text");
+  model->setChecked(false);
+  request = dialog.request();
+  expect(!request.contains("model") && request.at("part").at("excludeFromSim") == true,
+         "without a model the part is left out again");
+
+  auto reversed = part;
+  std::ranges::reverse(reversed["symbol"]["pins"].get_ref<Json::array_t&>());
+  const PlaceDialog ordered(root, reversed);
+  ordered.findChild<QGroupBox *>("placeModel")->setChecked(true);
+  ordered.findChild<QPlainTextEdit *>("placeSpice")->setPlainText(".SUBCKT DIV x y\n.ENDS\n");
+  expect(ordered.findChild<QComboBox *>("placePort0")->currentText() == "y" &&
+           ordered.request().at("model").at("pins") == Json{{"1", "x"}, {"2", "y"}},
+         "ports go to the pins by number, whatever order the symbol lists them in");
+
+  // KiCad's Sim.* fields are the core's business as long as the user leaves them alone.
+  part["symbol"]["properties"].push_back({{"key", "Sim.Pins"},
+                                          {"value", "1=y 2=x"},
+                                          {"x", 0},
+                                          {"y", 0},
+                                          {"rotation", 0},
+                                          {"size", 1.27},
+                                          {"hidden", true},
+                                          {"extra", Json::array()}});
+  const PlaceDialog fields(root, part);
+  fields.findChild<QGroupBox *>("placeModel")->setChecked(true);
+  fields.findChild<QPlainTextEdit *>("placeSpice")->setPlainText(".SUBCKT DIV x y\n.ENDS\n");
+  expect(fields.findChild<QComboBox *>("placePort0")->currentText() == "y", "Sim.Pins is shown");
+  expect(fields.request().at("model").size() == 1, "and only the text is sent");
+  fields.findChild<QComboBox *>("placePort0")->setCurrentText("x");
+  expect(fields.request().at("model").at("pins").at("1") == "x", "a changed mapping is sent");
+
+  // The 3D body needs the component action "body". Builds without it say so.
+  auto const *body = dialog.findChild<QLineEdit *>("placeBody");
+  expect(body->isEnabled() == canImportBody(root), "the row follows the core");
+  expect(!dialog.setBody(root / "missing.stl") && !message->text().isEmpty(),
+         "a body that cannot be read is reported");
+  expect(!dialog.request().contains("mesh"), "and not sent");
+
+  // Small screens scroll the fields, the buttons stay.
+  expect(dialog.minimumSizeHint().height() <= 400 && dialog.height() <= 680,
+         "the dialog fits 720 lines");
+}
+
+// The board view with copper and placements that no older footprint produces.
+void boardPainting()
+{
+  const auto board = Json::parse(R"({"width":30,"height":20,
+    "placements":[{"name":"J1","footprint":"X","x":10,"y":10,"rotation":30,"side":"bottom",
+                   "land":{"body":{"x":2,"y":0,"width":4,"height":2}}}],
+    "pads":[
+      {"name":"J1.1","net":"a","x":5,"y":5,"diameter":5,
+       "outline":{"shapes":[{"points":[[0,0],[2,0]],"radius":0.5}]}},
+      {"name":"J1.2","net":"b","x":15,"y":5,"diameter":2,"drill":0.8,
+       "oblong":{"length":1.6,"rotation":90}},
+      {"name":"J1.3","net":"c","x":20,"y":5,"diameter":1,"layer":2}],
+    "drills":[{"name":"J1.hole1","x":25,"y":15,"diameter":1,"oblong":{"length":3,"rotation":0}}]})");
+  QGraphicsScene scene;
+  paintBoard(scene, board);
+  // Board millimetres to the scene, as the view maps them.
+  const auto at = [](double x, double y) { return QPointF(30 + x * 12, 78 + (20 - y) * 12); };
+  const auto find = [&](double z, double x, double y) -> const QGraphicsPathItem * {
+    for (const auto *item : scene.items()) {
+      const auto *path = dynamic_cast<const QGraphicsPathItem *>(item);
+      if (path && path->zValue() == z && path->path().contains(at(x, y))) return path;
+    }
+    return nullptr;
+  };
+  expect(find(6, 7.4, 5) && find(6, 6, 5.4), "the copper of a shape reaches beyond the position");
+  expect(!find(6, 4.4, 5) && !find(6, 4.6, 5.4), "with round ends");
+  expect(find(7, 15, 5.7) && !find(7, 15.7, 5), "a slot in a pad is upright");
+  expect(find(7, 26.4, 15) && !find(7, 25, 15.7), "an unplated slot lies flat");
+  const auto *under = find(5.5, 20, 5);
+  expect(under && under->pen().style() == Qt::DashLine && !find(6, 20, 5),
+         "a bottom pad is drawn apart from the top ones");
+  // Mirrored, then turned by 30 degrees: the centre moves left and down, the long side rises.
+  expect(find(2, 8.268, 9) && !find(2, 11.73, 11), "the body is mirrored on the bottom");
+  expect(find(2, 9.427, 10.593) && !find(2, 9.427, 7.407), "and turned counterclockwise");
+  const auto labelled = [&](const QString& text) {
+    return std::ranges::any_of(scene.items(), [&](const QGraphicsItem *item) {
+      const auto *label = dynamic_cast<const QGraphicsSimpleTextItem *>(item);
+      return label && label->text().contains(text);
+    });
+  };
+  expect(labelled("J1 (bottom)") && labelled("bottom side"), "the bottom part is marked");
+}
+
+// Not part of ctest yet: "--merged [model file]" places through the dialog what needs the core side of
+// the new fields (packages place, model and body). A refusal is a failure, nothing is skipped.
+void placeNewFields(const std::filesystem::path& givenModel)
+{
+  QTemporaryDir const folder;
+  const std::filesystem::path root = folder.path().toStdU16String();
+  const auto read = [&] { return scadagent::live::execute(root, {{"action", "read"}}); };
+  const Json layers{{"collection", "board"}, {"id", "outline"}, {"after", {{"layers", 2}}}};
+  scadagent::live::execute(
+    root, {{"action", "apply"}, {"expectedRevision", read().at("revision")}, {"changes", {layers}}});
+  const auto part =
+    component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
+  auto model = givenModel;
+  if (model.empty()) {
+    // One triangle is enough for the body to be read and stored.
+    model = root / "body.stl";
+    write(QString::fromStdU16String(model.u16string()),
+          "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
+          "endloop\nendfacet\nendsolid a\n");
+  }
+  PlaceDialog dialog(root, part);
+  const auto combo = [&](const char *name) { return dialog.findChild<QComboBox *>(name); };
+  const auto *message = dialog.findChild<QLabel *>("placeMessage");
+  combo("placeNet0")->setCurrentText("mid");
+  combo("placeNet1")->setCurrentText("0");
+  dialog.findChild<QDoubleSpinBox *>("placeX")->setValue(36);
+  dialog.findChild<QDoubleSpinBox *>("placeY")->setValue(28);
+  dialog.findChild<QDoubleSpinBox *>("placeRotation")->setValue(30);
+  combo("placeSide")->setCurrentIndex(1);
+  dialog.findChild<QCheckBox *>("placeOverhang")->setChecked(true);
+  dialog.findChild<QCheckBox *>("placeRoute")->setChecked(false);
+  dialog.findChild<QGroupBox *>("placeModel")->setChecked(true);
+  dialog.findChild<QPlainTextEdit *>("placeSpice")
+    ->setPlainText(".SUBCKT LOAD p n\nR1 p n 1000\n.ENDS\n");
+  expect(canImportBody(root), "the core offers the component action body");
+  // The message is read after the call, so the two stay in separate statements.
+  const bool read3d = dialog.setBody(model);
+  expect(read3d, "the body is read: " + message->text().toStdString());
+  const bool placed = dialog.place();
+  expect(placed, "the part is placed: " + message->text().toStdString());
+  const auto after = read();
+  const auto& placement = after.at("design").at("board").at("placements").back();
+  expect(placement.value("side", "") == "bottom" && placement.value("rotation", 0.0) == 30 &&
+           placement.value("overhang", false),
+         "side, angle and overhang are stored");
+  const auto& entry = after.at("design").at("library").back();
+  expect(entry.contains("model") && entry.contains("mesh"), "model and body are stored");
+  const Panel panel(root);
+  expect(std::ranges::any_of(
+           panel.findChildren<QGraphicsView *>(),
+           [](const QGraphicsView *view) {
+             return std::ranges::any_of(view->scene()->items(), [](const QGraphicsItem *item) {
+               const auto *label = dynamic_cast<const QGraphicsSimpleTextItem *>(item);
+               return label && label->text().endsWith("(bottom)");
+             });
+           }),
+         "the board view marks the bottom part");
+}
+
 void run(const char *name, const std::function<void()>& test)
 {
   try {
@@ -835,6 +1047,12 @@ void run(const char *name, const std::function<void()>& test)
 int main(int argc, char **argv)
 {
   QApplication const app(argc, argv);
+  if (argc > 1 && std::string_view(argv[1]) == "--merged") {
+    run("new fields",
+        [&] { placeNewFields(argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path()); });
+    if (failures) std::cerr << failures << " expectation(s) failed\n";
+    return failures ? 1 : 0;
+  }
   run("pin", placePinAndHistory);
   run("shapes", symbolShapes);
   run("pad", placePadAndSelection);
@@ -849,6 +1067,8 @@ int main(int argc, char **argv)
   run("destroy", destroyWhileTyping);
   run("small", smallWindow);
   run("place", placeInProject);
+  run("place options", placeOptions);
+  run("board painting", boardPainting);
   if (failures) std::cerr << failures << " expectation(s) failed\n";
   return failures ? 1 : 0;
 }

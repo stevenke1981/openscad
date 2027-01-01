@@ -51,6 +51,7 @@
 #include "agent.h"
 #include "studio_assets.h"
 #include "catalog/catalog.h"
+#include "component/component.h"
 #include "editor/editor.h"
 #include "routing/routing.h"
 #include "mechanical/mechanical.h"
@@ -64,7 +65,8 @@ std::string page()
 {
   std::string result(html);
   result.replace(result.find("/*CSS*/"), 7, css);
-  result.replace(result.find("/*JS*/"), 6, script);
+  // One script: drawing helpers, the page and the place dialog. Each literal stays separate.
+  result.replace(result.find("/*JS*/"), 6, std::string(partsScript) + script + placeScript);
   return result;
 }
 
@@ -193,7 +195,17 @@ Json dispatch(const Json& request)
   if (name == "catalog") return eda::catalog(args);
   if (name == "mechanical") return eda::mechanical(args);
   if (name == "nonlinear") return eda::nonlinear(args);
-  if (name == "eda") return eda::execute(args);
+  // The browser reads component files itself and sends their text. Nothing else of the tool is offered.
+  if (name == "component") {
+    const auto action = args.value("action", std::string{});
+    if (action != "import" && action != "check")
+      throw std::invalid_argument("Studio offers component import and check only");
+    return component::execute(args);
+  }
+  // "place" may come with "route", which the router adds on top of the eda action.
+  if (name == "eda")
+    return args.value("action", std::string{}) == "place" ? eda::placeComponent(args)
+                                                          : eda::execute(args);
   throw std::invalid_argument("Unknown Studio tool");
 }
 }  // namespace scadagent::studio
