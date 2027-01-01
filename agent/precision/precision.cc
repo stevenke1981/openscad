@@ -431,6 +431,9 @@ Json precision(const Json& args)
       std::ranges::find_if(placements, [&](const Json& p) { return p.at("id") == wanted; });
     if (placement == placements.end())
       throw std::invalid_argument("missing project placementId: " + wanted);
+    if (placement->value("side", Json()) == "bottom")
+      throw std::invalid_argument("precision mounts packages on the top side only and " + wanted +
+                                  " is on the bottom side. Use eda pcb, case or manufacture");
     if (placement->at("footprint") != item.footprint) {
       violations.push_back({{"type", "footprint_mismatch"},
                             {"expected", item.footprint},

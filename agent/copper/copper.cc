@@ -309,6 +309,11 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     throw std::invalid_argument("copper project requires a board");
   const auto report = inspect(design);
   const auto& board = report.at("assembly");
+  for (const auto& placement : board.at("placements"))
+    if (placement.value("side", Json()) == "bottom")
+      throw std::invalid_argument("copper places packages on the top side only and " +
+                                  text(placement, "name") +
+                                  " is on the bottom side. Use eda pcb, case or manufacture");
   std::set<std::string> nets, pourIds;
   for (const auto& component : report.at("components")) {
     for (const auto *pin : {"a", "b"}) nets.insert(text(component, pin));

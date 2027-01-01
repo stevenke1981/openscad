@@ -7,6 +7,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstddef>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -40,8 +41,10 @@ std::string format(double value)
 struct Placement {
   std::string name;
   std::string footprint;
-  double x, y, width, depth, body_z;
-  int rotation;
+  double x, y, width, depth, body_z;  // width and depth of the axis-aligned bounds
+  double rotation;
+  double local_width, local_depth;  // of the rectangle before it is turned
+  bool bottom, overhang;
 };
 struct Hole {
   double x, y, diameter;
@@ -50,12 +53,54 @@ struct Support {
   double x, y, hole_diameter;
 };
 
-int rotation(const Json& item)
+double rotation(const Json& item)
 {
   const double angle = field(item, "rotation", 0.0);
-  if (angle != 0 && angle != 90 && angle != 180 && angle != 270)
-    throw std::invalid_argument("placement rotation must be 0, 90, 180, or 270 degrees");
-  return static_cast<int>(angle);
+  if (angle < 0 || angle >= 360)
+    throw std::invalid_argument("placement rotation must be in [0,360) degrees");
+  return angle;
+}
+
+bool quarterTurn(double angle)
+{
+  return angle == 0 || angle == 90 || angle == 180 || angle == 270;
+}
+
+// Width and depth of the axis-aligned bounds of a turned rectangle.
+std::pair<double, double> turnedSize(double width, double depth, double angle)
+{
+  if (angle == 0 || angle == 180) return {width, depth};
+  if (angle == 90 || angle == 270) return {depth, width};
+  const double radians = angle * std::numbers::pi / 180;
+  const double c = std::abs(std::cos(radians)), s = std::abs(std::sin(radians));
+  return {width * c + depth * s, width * s + depth * c};
+}
+
+// Counterclockwise. Quarter turns stay exact.
+std::pair<double, double> turned(double x, double y, double angle)
+{
+  if (angle == 0) return {x, y};
+  if (angle == 90) return {-y, x};
+  if (angle == 180) return {-x, -y};
+  if (angle == 270) return {y, -x};
+  const double radians = angle * std::numbers::pi / 180;
+  const double c = std::cos(radians), s = std::sin(radians);
+  return {x * c - y * s, x * s + y * c};
+}
+
+// True if a post of this radius at (x, y) cuts into the rectangle of the part.
+bool postHits(const Placement& item, double x, double y, double radius)
+{
+  double dx, dy;
+  if (quarterTurn(item.rotation)) {
+    dx = std::max({item.x - item.width / 2 - x, 0.0, x - (item.x + item.width / 2)});
+    dy = std::max({item.y - item.depth / 2 - y, 0.0, y - (item.y + item.depth / 2)});
+  } else {
+    const auto [u, v] = turned(x - item.x, y - item.y, 360 - item.rotation);
+    dx = std::max(std::abs(u) - item.local_width / 2, 0.0);
+    dy = std::max(std::abs(v) - item.local_depth / 2, 0.0);
+  }
+  return dx * dx + dy * dy < radius * radius;
 }
 
 std::vector<Placement> parsePlacements(const Json& board)
@@ -75,7 +120,13 @@ std::vector<Placement> parsePlacements(const Json& board)
         !item.contains("y"))
       throw std::invalid_argument("each placement needs string name/footprint and numeric x/y");
     const std::string id = item.at("footprint").get<std::string>();
-    const int angle = rotation(item);
+    const double angle = rotation(item);
+    const Json side = item.value("side", Json("top"));
+    const Json overhang = item.value("overhang", Json(false));
+    if (side != "top" && side != "bottom")
+      throw std::invalid_argument("placement side must be top or bottom");
+    if (!overhang.is_boolean()) throw std::invalid_argument("placement overhang must be true or false");
+    const bool bottom = side == "bottom";
     if (item.contains("land")) {
       const auto& shape = item.at("land");
       const auto name = item.at("name").get<std::string>();
@@ -83,13 +134,11 @@ std::vector<Placement> parsePlacements(const Json& board)
         throw std::invalid_argument("Set height in mm on the library component of " + name +
                                     " before checking a case");
       const auto& area = shape.at("body");
-      double dx = numeric(area.at("x"), "body x"), dy = numeric(area.at("y"), "body y");
-      double width = numeric(area.at("width"), "body width"),
-             depth = numeric(area.at("height"), "body height");
-      for (int turn = 0; turn < angle; turn += 90) {
-        std::swap(width, depth);
-        dx = -std::exchange(dy, dx);
-      }
+      const double bodyWidth = numeric(area.at("width"), "body width"),
+                   bodyDepth = numeric(area.at("height"), "body height");
+      const double centreX = numeric(area.at("x"), "body x");
+      const auto [dx, dy] = turned(bottom ? -centreX : centreX, numeric(area.at("y"), "body y"), angle);
+      const auto [width, depth] = turnedSize(bodyWidth, bodyDepth, angle);
       result.push_back({.name = name,
                         .footprint = id,
                         .x = numeric(item.at("x"), "placement x") + dx,
@@ -97,15 +146,19 @@ std::vector<Placement> parsePlacements(const Json& board)
                         .width = width,
                         .depth = depth,
                         .body_z = numeric(shape.at("height"), "component height"),
-                        .rotation = angle});
+                        .rotation = angle,
+                        .local_width = bodyWidth,
+                        .local_depth = bodyDepth,
+                        .bottom = bottom,
+                        .overhang = overhang.get<bool>()});
       continue;
     }
     const auto found = std::ranges::find_if(all, [&](const Json& fp) { return fp.at("id") == id; });
     if (found == all.end()) throw std::invalid_argument("unknown footprint: " + id);
     const Json& body = found->at("body");
-    double width = numeric(body.at("width"), "footprint body width");
-    double depth = numeric(body.at("height"), "footprint body height");
-    if (angle == 90 || angle == 270) std::swap(width, depth);
+    const double bodyWidth = numeric(body.at("width"), "footprint body width");
+    const double bodyDepth = numeric(body.at("height"), "footprint body height");
+    const auto [width, depth] = turnedSize(bodyWidth, bodyDepth, angle);
     result.push_back({.name = item.at("name").get<std::string>(),
                       .footprint = id,
                       .x = numeric(item.at("x"), "placement x"),
@@ -113,7 +166,11 @@ std::vector<Placement> parsePlacements(const Json& board)
                       .width = width,
                       .depth = depth,
                       .body_z = numeric(body.at("mountedHeight"), "mounted component height"),
-                      .rotation = angle});
+                      .rotation = angle,
+                      .local_width = bodyWidth,
+                      .local_depth = bodyDepth,
+                      .bottom = bottom,
+                      .overhang = overhang.get<bool>()});
   }
   return result;
 }
@@ -189,10 +246,15 @@ Json enclosure(const Json& args)
 
   const auto placements = parsePlacements(board);
   const auto holes = parseHoles(board);
-  const double standoff = field(housing, "standoff_height", 3.0);
+  double max_body_z = 0.0, max_bottom_z = 0.0;
+  for (const auto& item : placements) {
+    auto& highest = item.bottom ? max_bottom_z : max_body_z;
+    highest = std::max(highest, item.body_z);
+  }
+  // Parts below the board need the space between it and the floor of the case.
+  const double standoff =
+    field(housing, "standoff_height", max_bottom_z > 0 ? std::max(3.0, max_bottom_z + clearance) : 3.0);
   if (standoff < 0) throw std::invalid_argument("standoff_height cannot be negative");
-  double max_body_z = 0.0;
-  for (const auto& item : placements) max_body_z = std::max(max_body_z, item.body_z);
 
   const double min_width = board_width + 2 * (wall + clearance);
   const double min_height = board_height + 2 * (wall + clearance);
@@ -244,23 +306,71 @@ Json enclosure(const Json& args)
     const double right = item.x + item.width / 2;
     const double bottom = item.y - item.depth / 2;
     const double top = item.y + item.depth / 2;
-    if (left < -1e-9 || bottom < -1e-9 || right > board_width + 1e-9 || top > board_height + 1e-9)
+    if (!item.overhang &&
+        (left < -1e-9 || bottom < -1e-9 || right > board_width + 1e-9 || top > board_height + 1e-9))
       conflict(violations, "component_outside_board",
                Json{{"item", item.name}, {"bounds", Json::array({left, bottom, right, top})}});
-    if (left < clearance - 1e-9 || bottom < clearance - 1e-9 || right > board_width - clearance + 1e-9 ||
-        top > board_height - clearance + 1e-9)
+    if (!item.overhang &&
+        (left < clearance - 1e-9 || bottom < clearance - 1e-9 ||
+         right > board_width - clearance + 1e-9 || top > board_height - clearance + 1e-9))
       conflict(violations, "component_board_edge_clearance",
                Json{{"item", item.name}, {"required", clearance}});
     const double required_depth = offset_z + board_thickness + item.body_z + headroom + lid;
-    if (outer_z + 1e-9 < required_depth)
+    if (item.bottom) {
+      if (standoff + 1e-9 < item.body_z + clearance)
+        conflict(violations, "component_standoff_clearance",
+                 Json{{"item", item.name}, {"required", item.body_z + clearance}, {"actual", standoff}});
+    } else if (outer_z + 1e-9 < required_depth)
       conflict(violations, "component_height_clearance",
                Json{{"item", item.name}, {"required", required_depth}, {"actual", outer_z}});
-    placement_preview.push_back({{"name", item.name},
-                                 {"footprint", item.footprint},
-                                 {"center", Json::array({item.x, item.y})},
-                                 {"bounds", Json::array({left, bottom, right, top})},
-                                 {"body_z", item.body_z},
-                                 {"housing_top", offset_z + board_thickness + item.body_z}});
+    Json preview{{"name", item.name},
+                 {"footprint", item.footprint},
+                 {"center", Json::array({item.x, item.y})},
+                 {"bounds", Json::array({left, bottom, right, top})},
+                 {"body_z", item.body_z}};
+    if (item.bottom) {
+      preview["side"] = "bottom";
+      preview["housing_bottom"] = offset_z - item.body_z;
+    } else preview["housing_top"] = offset_z + board_thickness + item.body_z;
+    if (item.overhang) preview["overhang"] = true;
+    placement_preview.push_back(std::move(preview));
+  }
+
+  // An overhanging part that reaches a wall of the tray gets an opening through it.
+  Json openings = Json::array();
+  std::string cuts;
+  for (const auto& item : placements) {
+    if (!item.overhang) continue;
+    const double left = item.x - item.width / 2, right = item.x + item.width / 2;
+    const double front = item.y - item.depth / 2, back = item.y + item.depth / 2;
+    Json walls = Json::array();
+    std::string lowX = "board_offset[0]+" + format(left - clearance);
+    std::string highX = "board_offset[0]+" + format(right + clearance);
+    std::string lowY = "board_offset[1]+" + format(front - clearance);
+    std::string highY = "board_offset[1]+" + format(back + clearance);
+    if (offset_x + left < wall - 1e-9) {
+      walls.push_back("left");
+      lowX = "-0.01";
+    }
+    if (offset_x + right > outer_width - wall + 1e-9) {
+      walls.push_back("right");
+      highX = "case_width+0.01";
+    }
+    if (offset_y + front < wall - 1e-9) {
+      walls.push_back("front");
+      lowY = "-0.01";
+    }
+    if (offset_y + back > outer_height - wall + 1e-9) {
+      walls.push_back("back");
+      highY = "case_height+0.01";
+    }
+    if (walls.empty()) continue;
+    const double surface = item.bottom ? offset_z - item.body_z : offset_z + board_thickness;
+    const double low = std::max(base, surface - clearance);
+    const double high = surface + item.body_z + clearance;
+    cuts += "translate([" + lowX + "," + lowY + "," + format(low) + "]) cube([(" + highX + ")-(" + lowX +
+            "),(" + highY + ")-(" + lowY + ")," + format(high - low) + "]);\n";
+    openings.push_back({{"name", item.name}, {"walls", walls}, {"z", Json::array({low, high})}});
   }
   std::vector<std::string> placement_names;
   placement_names.reserve(placements.size());
@@ -274,11 +384,7 @@ Json enclosure(const Json& args)
     for (std::size_t i = 0; i < supports.size(); ++i) {
       const Support& support = supports[i];
       for (const auto& item : placements) {
-        const double dx =
-          std::max({item.x - item.width / 2 - support.x, 0.0, support.x - (item.x + item.width / 2)});
-        const double dy =
-          std::max({item.y - item.depth / 2 - support.y, 0.0, support.y - (item.y + item.depth / 2)});
-        if (dx * dx + dy * dy < post_radius * post_radius)
+        if (postHits(item, support.x, support.y, post_radius))
           conflict(violations, "support_post_component_interference",
                    Json{{"support", i}, {"item", item.name}, {"post_diameter", post_diameter}});
       }
@@ -300,11 +406,7 @@ Json enclosure(const Json& args)
       conflict(violations, "mounting_post_edge_clearance",
                Json{{"hole", i}, {"required", post_radius + clearance}});
     for (const auto& item : placements) {
-      const double dx =
-        std::max({item.x - item.width / 2 - hole.x, 0.0, hole.x - (item.x + item.width / 2)});
-      const double dy =
-        std::max({item.y - item.depth / 2 - hole.y, 0.0, hole.y - (item.y + item.depth / 2)});
-      if (dx * dx + dy * dy < post_radius * post_radius)
+      if (postHits(item, hole.x, hole.y, post_radius))
         conflict(violations, "mounting_post_component_interference",
                  Json{{"hole", i}, {"item", item.name}, {"post_diameter", post_diameter}});
     }
@@ -322,6 +424,7 @@ Json enclosure(const Json& args)
   scad += "// Parametric enclosure preview; translate the separate PCB by board_offset.\n";
   scad += "board_width=" + format(board_width) + "; board_height=" + format(board_height) + ";\n";
   scad += "board_thickness=" + format(board_thickness) + "; max_body_z=" + format(max_body_z) + ";\n";
+  if (max_bottom_z > 0) scad += "max_bottom_body_z=" + format(max_bottom_z) + ";\n";
   scad += "case_width=" + format(outer_width) + "; case_height=" + format(outer_height) + ";\n";
   scad += "case_depth=" + format(outer_z) + ";\n";
   scad +=
@@ -351,6 +454,10 @@ Json enclosure(const Json& args)
     "assert(case_depth+1e-9>=case_base+standoff_height+board_thickness+max_body_z+case_headroom+case_"
     "lid, "
     "\"components exceed case depth\");\n";
+  if (max_bottom_z > 0)
+    scad +=
+      "assert(standoff_height+1e-9>=max_bottom_body_z+case_clearance, "
+      "\"components exceed the standoff height\");\n";
   scad += "$fn=48;\n";
   scad +=
     "module _agent_case_outline() { translate([case_radius,case_radius]) offset(r=case_radius) "
@@ -365,7 +472,7 @@ Json enclosure(const Json& args)
     scad += "translate([board_offset[0]+" + format(hole.x) + ",board_offset[1]+" + format(hole.y) +
             ",-0.01]) cylinder(h=case_base+standoff_height+0.02,d=" + format(hole.diameter) + ");\n";
   }
-  scad += "} }\n_agent_case_tray();\n";
+  scad += cuts + "} }\n_agent_case_tray();\n";
   if (standoff > 0) {
     for (const Support& support : supports) {
       scad += "translate([board_offset[0]+" + format(support.x) + ",board_offset[1]+" +
@@ -407,6 +514,8 @@ Json enclosure(const Json& args)
     {"actual_outer", {{"width", outer_width}, {"height", outer_height}, {"depth", outer_z}}},
     {"interior",
      {{"width", inner_width}, {"height", inner_height}, {"available_depth", tray_height - base}}}};
+  if (max_bottom_z > 0) preview["max_bottom_component_body_z"] = max_bottom_z;
+  if (!openings.empty()) preview["openings"] = std::move(openings);
   return Json{{"valid", violations.empty()},
               {"violations", violations},
               {"conflicts", violations},

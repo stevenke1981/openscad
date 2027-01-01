@@ -179,6 +179,9 @@ Json assembly(const Json& args)
     const std::string name = item.value("name", partNames.contains(part) ? partNames.at(part) : id);
     const std::string footprint = item.at("footprint").get<std::string>();
     const std::string key = id.empty() ? name : id;
+    if (item.value("side", Json()) == "bottom")
+      throw std::invalid_argument("assembly places packages on the top side only and " + name +
+                                  " is on the bottom side. Use eda pcb, case or manufacture");
     const std::string defaultPackage(compatiblePackage(footprint));
     const bool hasIdMapping = supplied.contains(key);
     const bool hasNameMapping = supplied.contains(name);
