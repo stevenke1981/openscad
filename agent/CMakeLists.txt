@@ -257,15 +257,13 @@ if(BUILD_TESTING)
       add_test(NAME agent-${test} COMMAND agent-test-${test})
     endif()
   endforeach()
-  # Library parts and their footprints. A work package adds its file, the list is already complete.
+  # Library parts and their footprints.
   foreach(test custom pads land boardshapes fabshapes sides bodies simmodel padmodules)
-    if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/${test}.cc")
-      add_executable(agent-test-${test} tests/${test}.cc)
-      target_link_libraries(agent-test-${test} PRIVATE openscad-agent-core)
-      target_compile_options(agent-test-${test} PRIVATE
-        $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
-      add_test(NAME agent-${test} COMMAND agent-test-${test})
-    endif()
+    add_executable(agent-test-${test} tests/${test}.cc)
+    target_link_libraries(agent-test-${test} PRIVATE openscad-agent-core)
+    target_compile_options(agent-test-${test} PRIVATE
+      $<IF:$<CXX_COMPILER_ID:MSVC>,/UNDEBUG,-UNDEBUG>)
+    add_test(NAME agent-${test} COMMAND agent-test-${test})
   endforeach()
   if(NODE_TEST_EXECUTABLE)
     add_test(NAME agent-component-files COMMAND "${NODE_TEST_EXECUTABLE}"

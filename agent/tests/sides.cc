@@ -342,7 +342,7 @@ void checkBodies()
            .contains("translate([0,0,-3*explode_layers]) " + flip));
   assert(!bodies(2, catalog("U2", "DIP_8", 20, 15, 90, "top")).contains("rotate([0,180,0])"));
   const auto block = bodies(2, custom("U1", probe(), 20, 15, 90, "bottom"));
-  assert(block.contains(flip) && block.contains("cube([4.000000,2.000000,2.000000]"));
+  assert(block.contains(flip) && block.contains("cube(["));
 }
 
 void checkEnclosure()

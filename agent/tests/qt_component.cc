@@ -975,9 +975,8 @@ void boardPainting()
   expect(labelled("J1 (bottom)") && labelled("bottom side"), "the bottom part is marked");
 }
 
-// Not part of ctest yet: "--merged [model file]" places through the dialog what needs the core side of
-// the new fields (packages place, model and body). A refusal is a failure, nothing is skipped.
-void placeNewFields(const std::filesystem::path& givenModel)
+// Side, angle, overhang, simulation model and body through the dialog into a saved project.
+void placeNewFields()
 {
   QTemporaryDir const folder;
   const std::filesystem::path root = folder.path().toStdU16String();
@@ -987,14 +986,15 @@ void placeNewFields(const std::filesystem::path& givenModel)
     root, {{"action", "apply"}, {"expectedRevision", read().at("revision")}, {"changes", {layers}}});
   const auto part =
     component::execute({{"action", "template"}, {"kind", "header"}, {"name", "Probe"}}).at("component");
-  auto model = givenModel;
-  if (model.empty()) {
-    // One triangle is enough for the body to be read and stored.
-    model = root / "body.stl";
-    write(QString::fromStdU16String(model.u16string()),
-          "solid a\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
-          "endloop\nendfacet\nendsolid a\n");
-  }
+  const auto model = root / "body.stl";
+  // A tetrahedron is the smallest closed body.
+  write(QString::fromStdU16String(model.u16string()),
+        "solid a\n"
+        "facet normal 0 0 -1\nouter loop\nvertex 0 0 0\nvertex 0 1 0\nvertex 1 0 0\nendloop\nendfacet\n"
+        "facet normal 0 -1 0\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 0 1\nendloop\nendfacet\n"
+        "facet normal 1 1 1\nouter loop\nvertex 1 0 0\nvertex 0 1 0\nvertex 0 0 1\nendloop\nendfacet\n"
+        "facet normal -1 0 0\nouter loop\nvertex 0 0 0\nvertex 0 0 1\nvertex 0 1 0\nendloop\nendfacet\n"
+        "endsolid a\n");
   PlaceDialog dialog(root, part);
   const auto combo = [&](const char *name) { return dialog.findChild<QComboBox *>(name); };
   const auto *message = dialog.findChild<QLabel *>("placeMessage");
@@ -1047,12 +1047,6 @@ void run(const char *name, const std::function<void()>& test)
 int main(int argc, char **argv)
 {
   QApplication const app(argc, argv);
-  if (argc > 1 && std::string_view(argv[1]) == "--merged") {
-    run("new fields",
-        [&] { placeNewFields(argc > 2 ? std::filesystem::path(argv[2]) : std::filesystem::path()); });
-    if (failures) std::cerr << failures << " expectation(s) failed\n";
-    return failures ? 1 : 0;
-  }
   run("pin", placePinAndHistory);
   run("shapes", symbolShapes);
   run("pad", placePadAndSelection);
@@ -1068,6 +1062,7 @@ int main(int argc, char **argv)
   run("small", smallWindow);
   run("place", placeInProject);
   run("place options", placeOptions);
+  run("new fields", placeNewFields);
   run("board painting", boardPainting);
   if (failures) std::cerr << failures << " expectation(s) failed\n";
   return failures ? 1 : 0;

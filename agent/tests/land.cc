@@ -232,7 +232,8 @@ void checkSimple()
   // The package body of the library entry goes on with the land.
   auto part = entry("(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\"))");
   assert(!eda::land(part).contains("mesh"));
-  part["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}}, {"faces", {{0, 1, 2}}}};
+  part["mesh"] = {{"points", {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}}},
+                  {"faces", {{0, 2, 1}, {0, 1, 3}, {1, 2, 3}, {0, 3, 2}}}};
   assert(eda::land(part).at("mesh") == part.at("mesh"));
 
   // A primitive without copper adds nothing.
