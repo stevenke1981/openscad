@@ -41,7 +41,8 @@ bool near(const Json& value, double expected, double tolerance = 1e-9)
 
 bool has(const Json& list, std::string_view type)
 {
-  return std::ranges::any_of(list, [&](const Json& item) { return item.at("type") == type; });
+  return std::ranges::any_of(
+    list, [&](const Json& item) { return item.at("type").get_ref<const std::string&>() == type; });
 }
 
 // A component with pins of the given numbers and symbol fields.

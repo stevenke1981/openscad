@@ -34,22 +34,23 @@ std::string failure(Call call)
 
 std::size_t count(const Json& result, std::string_view type)
 {
-  return static_cast<std::size_t>(std::ranges::count_if(
-    result.at("violations"), [&](const Json& item) { return item.at("type") == type; }));
+  return static_cast<std::size_t>(std::ranges::count_if(result.at("violations"), [&](const Json& item) {
+    return item.at("type").get_ref<const std::string&>() == type;
+  }));
 }
 
 Json first(const Json& result, std::string_view type)
 {
   const auto& list = result.at("violations");
-  const auto found =
-    std::ranges::find_if(list, [&](const Json& item) { return item.at("type") == type; });
+  const auto found = std::ranges::find_if(
+    list, [&](const Json& item) { return item.at("type").get_ref<const std::string&>() == type; });
   return found == list.end() ? Json() : *found;
 }
 
 bool reason(const Json& result, std::string_view text)
 {
   return std::ranges::any_of(result.at("violations"), [&](const Json& item) {
-    return item.contains("reason") && item.at("reason") == text;
+    return item.contains("reason") && item.at("reason").get_ref<const std::string&>() == text;
   });
 }
 
@@ -287,7 +288,7 @@ void checkRings()
 
     // A trace of the same net may reach the ring but not the hole.
     auto wired = board;
-    wired["traces"] = {trace("NC_H1_1", 0.6, {{15, 10}, {12.1, 10}})};
+    wired["traces"] = Json::array({trace("NC_H1_1", 0.6, {{15, 10}, {12.1, 10}})});
     assert(count(scadagent::pcb(wired), "drill_clearance") == 0);
     wired["traces"][0]["points"] = {{15, 10}, {11.9, 10}};
     assert(near(first(scadagent::pcb(wired), "drill_clearance").at("actual"), 0.1));
@@ -325,7 +326,7 @@ void checkRings()
     const auto board = mounted(layers, "0");
     auto used = board;
     used["pads"].push_back(circle("R1.2", "0", 20, 10, 1));
-    used["traces"] = {trace("0", 0.6, {{20, 10}, {12.5, 10}})};
+    used["traces"] = Json::array({trace("0", 0.6, {{20, 10}, {12.5, 10}})});
     assert(count(scadagent::pcb(used), "disconnected_net") == 1);
     used["vias"] = {{{"net", "0"}, {"x", 15}, {"y", 10}, {"diameter", 1}, {"drill", 0.5}}};
     used["traces"].push_back(
@@ -406,7 +407,7 @@ void checkPlanes()
   assert(!result.at("scad").get<std::string>().contains("circle(d=3.400000)"));
   // A plane of another net keeps its clearance.
   auto foreign = board;
-  foreign["planes"] = {plane("p", 2)};
+  foreign["planes"] = Json::array({plane("p", 2)});
   assert(scadagent::multilayer(foreign).at("scad").get<std::string>().contains(
     "translate([9.800000,9.800000]) circle(d=3.400000);"));
   // So a ring narrower than that clearance still meets the plane of its net on its layer.

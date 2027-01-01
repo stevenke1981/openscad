@@ -342,7 +342,7 @@ void checkSlots()
   // Copper as large as the slot is no ring.
   const Json open{
     {"x", 0.0}, {"y", -20.0}, {"diameter", 1.0}, {"oblong", {{"length", 2.0}, {"rotation", 45.0}}}};
-  assert(result.at("holes") == Json({open}) && pads.size() == 2);
+  assert(result.at("holes") == Json::array({open}) && pads.size() == 2);
 }
 
 void checkRings()

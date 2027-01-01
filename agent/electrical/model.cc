@@ -92,7 +92,7 @@ std::string field(const Json& component, std::string_view key)
   const auto& symbol = component.at("symbol");
   if (symbol.contains("properties"))
     for (const auto& property : symbol.at("properties"))
-      if (property.at("key") == key && property.contains("value"))
+      if (property.at("key").get_ref<const std::string&>() == key && property.contains("value"))
         return property.at("value").get<std::string>();
   return {};
 }
