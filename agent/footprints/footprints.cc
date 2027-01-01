@@ -298,7 +298,7 @@ void turnShapes(const Placement& p, Json& pad)
 }
 
 // Area that a placement occupies. The centre of a custom land may differ from its origin.
-Rect bodyRect(const Placement& p)
+Rect bodyRect(const Placement& p, double thickness)
 {
   if (p.definition)
     return {.x = p.x,
@@ -306,12 +306,12 @@ Rect bodyRect(const Placement& p)
             .hx = p.definition->body_width / 2,
             .hy = p.definition->body_height / 2,
             .rotation = p.rotation};
-  const auto& body = p.land.at("body");
-  const Pin offset = turned(p, {.x = body.at("x"), .y = body.at("y")});
+  const auto room = body::occupied(p.land, thickness);
+  const Pin offset = turned(p, {.x = room.x, .y = room.y});
   return {.x = p.x + offset.x,
           .y = p.y + offset.y,
-          .hx = body.at("width").get<double>() / 2,
-          .hy = body.at("height").get<double>() / 2,
+          .hx = room.width / 2,
+          .hy = room.height / 2,
           .rotation = p.rotation};
 }
 
@@ -667,7 +667,7 @@ Json place(const Json& board)
                         !std::ranges::all_of(placements, &Placement::bottom);
   std::vector<std::vector<Feature>> reaching;
   for (const auto& placement : placements) {
-    const Rect body = bodyRect(placement);
+    const Rect body = bodyRect(placement, thickness);
     if (!placement.overhang)
       for (const Pin corner : bodyCorners(body)) {
         if (corner.x < clearance - 1e-9 || corner.y < clearance - 1e-9 ||

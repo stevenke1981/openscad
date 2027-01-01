@@ -2,6 +2,7 @@
 // import and the OCCT check with its collisions.
 #include "agent.h"
 #include "component/component.h"
+#include "eda/enclosure.h"
 #include "eda/land.h"
 #include "eda/project.h"
 #include "footprints/body.h"
@@ -618,6 +619,191 @@ void checkProject()
   assert(scad.contains("translate([20,24,1.6]) rotate([0,0,0]) {"));
 }
 
+// A body with a nose that hangs under the board surface, past the board edge when placed at x = 4.
+Json midMount()
+{
+  return joined(box(-8, -2, 0, 3, 2, 1), box(-8, -2, -2.5, -4.5, 2, 0));
+}
+
+// A library part without a courtyard: two pads at +-2 mm and a mesh.
+Json meshPart(const Json& mesh, Json pads = {})
+{
+  if (pads.is_null()) pads = Json::array({pad("1", -2, 0, 1, 1), pad("2", 2, 0, 1, 1)});
+  auto own = entry("part", pads, Json::array(), 1);
+  own.erase("height");
+  own["mesh"] = mesh;
+  return eda::land(own);
+}
+
+Json overhanging(Json part)
+{
+  part["overhang"] = true;
+  return part;
+}
+
+// A 40 x 30 board with these parts, each pad on a net of its own.
+Json roomBoard(const std::vector<Json>& parts)
+{
+  Json list = Json::array();
+  for (auto part : parts) {
+    Json nets = Json::array();
+    for (std::size_t i = 0; i < part.at("land").at("pads").size(); ++i)
+      nets.push_back(part.at("name").get<std::string>() + std::to_string(i));
+    part["nets"] = std::move(nets);
+    list.push_back(std::move(part));
+  }
+  return {{"width", 40}, {"height", 30}, {"layers", 2}, {"placements", std::move(list)}};
+}
+
+Json drc(const std::vector<Json>& parts)
+{
+  return scadagent::place(roomBoard(parts));
+}
+
+Json caseCheck(const std::vector<Json>& parts, const Json& housing = Json::object())
+{
+  return eda::enclosure({{"board", roomBoard(parts)}, {"housing", housing}});
+}
+
+// The part is the courtyard together with its body, also where that is larger.
+void checkRoom()
+{
+  // Wider than the board.
+  const auto wide = meshPart(box(-25, -1, 0, 25, 1, 1));
+  assert(has(drc({placement("J1", wide, 20, 15)}).at("violations"), "body_out_of_bounds"));
+  assert(has(caseCheck({placement("J1", wide, 20, 15)}).at("violations"), "component_outside_board"));
+  const auto both = caseCheck({overhanging(placement("J1", wide, 20, 15))});
+  assert(both.at("valid") == true &&
+         both.at("constraint_preview").at("openings")[0].at("walls") == Json({"left", "right"}));
+
+  // One sided: past the left edge at x = 4.
+  const auto side = meshPart(box(-8, -2, 0, 3, 2, 2));
+  assert(has(drc({placement("J1", side, 4, 15)}).at("violations"), "body_out_of_bounds"));
+  assert(has(caseCheck({placement("J1", side, 4, 15)}).at("violations"), "component_outside_board"));
+  assert(drc({overhanging(placement("J1", side, 4, 15))}).at("valid") == true);
+  const auto opened = caseCheck({overhanging(placement("J1", side, 4, 15))});
+  assert(opened.at("valid") == true);
+  const auto& opening = opened.at("constraint_preview").at("openings")[0];
+  assert(opening.at("walls") == Json::array({"left"}));
+  // Housing coordinates: the board starts 3 mm inside and lies on 5 mm of floor and standoff.
+  assert(near(opening.at("x")[0], -0.01) && near(opening.at("x")[1], 3 + 7 + 1));
+  assert(near(opening.at("y")[0], 3 + 13 - 1) && near(opening.at("y")[1], 3 + 17 + 1));
+  assert(near(opening.at("z")[0], 5 + 1.6 - 1) && near(opening.at("z")[1], 5 + 1.6 + 2 + 1));
+  // Turned and on the bottom the same material is somewhere else.
+  assert(has(drc({placement("J1", side, 20, 4, 90)}).at("violations"), "body_out_of_bounds"));
+  assert(drc({placement("J1", side, 4, 15, 0, "bottom")}).at("valid") == true);
+
+  // Two parts 10 mm wide, 5 mm apart.
+  const auto broad = meshPart(box(-5, -1, 0, 5, 1, 1));
+  const std::vector<Json> pair{placement("A", broad, 15, 15), placement("B", broad, 20, 15)};
+  assert(has(drc(pair).at("violations"), "body_collision"));
+  assert(drc({pair[0], placement("B", broad, 26, 15)}).at("valid") == true);
+
+  // A 1 mm peg through an unplated hole of 2 mm reaches 4.4 mm below the board.
+  const auto peg = meshPart(
+    joined(box(-1, -1, 0, 1, 1, 1), box(-0.5, -0.5, -6, 0.5, 0.5, 0)),
+    Json::array({pad("1", -3, 0, 1, 1), pad("2", 3, 0, 1, 1), pad("", 0, 0, 2, 2, 2, "np_thru_hole")}));
+  assert(near(body::occupied(peg, 1.6).below, 4.4));
+  const auto low = caseCheck({placement("J1", peg, 20, 15)}, {{"standoff_height", 3}});
+  assert(low.at("violations").size() == 1 &&
+         low.at("violations")[0].at("type") == "component_standoff_clearance" &&
+         near(low.at("violations")[0].at("required"), 5.4));
+  const auto fits = caseCheck({placement("J1", peg, 20, 15)});
+  assert(fits.at("valid") == true && near(fits.at("board_offset").at("z"), 2 + 5.4));
+  // On the bottom the peg stands above the board, and the case grows there.
+  const auto above = caseCheck({placement("J1", peg, 20, 15, 0, "bottom")});
+  assert(above.at("valid") == true &&
+         near(above.at("constraint_preview").at("max_component_body_z"), 4.4));
+  const auto shallow =
+    caseCheck({placement("J1", peg, 20, 15, 0, "bottom")}, {{"depth", 13}, {"standoff_height", 3}});
+  assert(has(shallow.at("violations"), "component_height_clearance"));
+
+  // Past the edge the opening follows material that reaches under the board surface, not pins on it.
+  const auto mid = meshPart(midMount());
+  const auto sunk = caseCheck({overhanging(placement("J1", mid, 4, 15))});
+  const auto offset = sunk.at("board_offset").at("z").get<double>();
+  assert(near(sunk.at("constraint_preview").at("openings")[0].at("z")[0], offset + 1.6 - 2.5 - 1));
+  const auto flipped = caseCheck({overhanging(placement("J1", mid, 4, 15, 180, "bottom"))});
+  assert(near(flipped.at("constraint_preview").at("openings")[0].at("z")[1],
+              flipped.at("board_offset").at("z").get<double>() + 2.5 + 1));
+  const auto pinned = meshPart(joined(box(-8, -2, 0, 3, 2, 2), box(1, -0.2, -3, 1.4, 0.2, 0)));
+  const auto kept = caseCheck({overhanging(placement("J1", pinned, 4, 15))});
+  assert(near(kept.at("constraint_preview").at("openings")[0].at("z")[0],
+              kept.at("board_offset").at("z").get<double>() + 1.6 - 1));
+
+  // A generated body counts too: a package drawing or leads past the courtyard.
+  const auto small = graphic("rect", "F.CrtYd", -2, -2, 2, 2);
+  const Json ends = Json::array({pad("1", -1, 0, 1, 1), pad("2", 1, 0, 1, 1)});
+  const auto long_ =
+    eda::land(entry("long", ends, Json::array({small, graphic("rect", "F.Fab", -6, -1, 6, 1)}), 2));
+  assert(has(drc({placement("J1", long_, 4, 15)}).at("violations"), "body_out_of_bounds"));
+  const auto legs =
+    eda::land(entry("legs", Json::array({pad("1", -4, 0, 2, 1), pad("2", 4, 0, 2, 1)}),
+                    Json::array({small, graphic("rect", "F.Fab", -1.5, -1.5, 1.5, 1.5)}), 2));
+  assert(has(drc({placement("A", legs, 10, 15), placement("B", legs, 17, 15)}).at("violations"),
+             "body_collision"));
+  assert(drc({placement("A", legs, 10, 15), placement("B", legs, 21, 15)}).at("valid") == true);
+  // A courtyard around everything keeps its numbers.
+  const auto usual = eda::land(soic());
+  const auto room = body::occupied(usual, 1.6);
+  assert(room.x == usual.at("body").at("x") && room.width == usual.at("body").at("width") &&
+         room.height == usual.at("body").at("height") && room.below == 0);
+
+  // Generated pins reach 1 mm below the board.
+  const auto pins =
+    eda::land(entry("pins", Json::array({pad("1", -2, 0, 1.6, 1.6, 0.8), pad("2", 2, 0, 1.6, 1.6, 0.8)}),
+                    Json::array({graphic("rect", "F.CrtYd", -4, -2, 4, 2)}), 2));
+  const auto tight = caseCheck({placement("J1", pins, 20, 15)}, {{"standoff_height", 1.5}});
+  assert(tight.at("violations").size() == 1 && near(tight.at("violations")[0].at("required"), 2));
+  assert(caseCheck({placement("J1", pins, 20, 15)}, {{"standoff_height", 2}}).at("valid") == true);
+  assert(near(caseCheck({placement("J1", pins, 20, 15)}).at("board_offset").at("z"), 5));
+}
+
+// `mechanical` cuts the same wall openings as the case, so both agree.
+void checkOpenings()
+{
+  const auto check = [](const Json& part, const Json& housing = Json::object()) {
+    return eda::mechanicalBoard(roomBoard({part}), {{"housing", housing}});
+  };
+  const auto agree = [&](const Json& part) {
+    assert(caseCheck({part}).at("valid") == true);
+    const auto result = check(part);
+    assert(result.at("violations").empty() && result.at("valid") == true &&
+           result.at("solid_valid") == true);
+  };
+  const auto side = meshPart(box(-8, -2, 0, 3, 2, 2));
+  agree(overhanging(placement("J1", side, 4, 15)));
+  agree(overhanging(placement("J1", side, 4, 15, 180, "bottom")));
+  assert(caseCheck({overhanging(placement("J1", side, 4, 15, 180, "bottom"))})
+           .at("constraint_preview")
+           .at("openings")
+           .size() == 1);
+  agree(overhanging(placement("J1", side, 36, 15, 180)));
+  agree(overhanging(placement("J1", meshPart(box(-25, -1, 0, 25, 1, 1)), 20, 15)));
+  agree(overhanging(placement("J1", meshPart(midMount()), 4, 15)));
+  agree(overhanging(placement("J1", meshPart(midMount()), 4, 15, 180, "bottom")));
+  // A catalog part past the edge.
+  auto header = placement("H1", {{"pads", Json::array({1, 2})}}, 1, 15);
+  header["footprint"] = "HEADER_2";
+  header.erase("land");
+  header["overhang"] = true;
+  const Json headers{{"width", 40}, {"height", 30}, {"placements", Json::array({header})}};
+  const auto cut = eda::enclosure({{"board", headers}, {"housing", Json::object()}});
+  assert(cut.at("valid") == true && cut.at("constraint_preview").at("openings").size() == 1);
+  assert(eda::mechanicalBoard(headers, {{"housing", Json::object()}}).at("violations").empty());
+
+  // The openings end at the floor and at the lid.
+  const auto tall = overhanging(placement("J1", meshPart(box(-8, -2, 0, 3, 2, 8)), 4, 15));
+  assert(check(tall).at("violations").empty());
+  assert(has(caseCheck({tall}, {{"depth", 14}}).at("violations"), "component_height_clearance"));
+  assert(has(check(tall, {{"depth", 14}}).at("violations"), "component_housing_interference"));
+  const auto hanging =
+    overhanging(placement("J1", meshPart(box(-8, -2, 0, 3, 2, 4)), 4, 15, 180, "bottom"));
+  assert(check(hanging).at("violations").empty());
+  assert(
+    has(check(hanging, {{"standoff_height", 3}}).at("violations"), "component_housing_interference"));
+}
+
 std::string asciiStl(const Json& mesh)
 {
   std::ostringstream out;
@@ -770,12 +956,14 @@ int main()
   checkGenerated();
   checkThroughHole();
   checkSource();
+  checkRoom();
   checkImport();
   checkSession();
   if (eda::mechanical({{"action", "status"}}).at("available").get<bool>()) {
     checkCollisions();
     checkHoles();
     checkProject();
+    checkOpenings();
   }
   return 0;
 }

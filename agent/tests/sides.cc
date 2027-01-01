@@ -381,9 +381,10 @@ void checkEnclosure()
   assert(!has(turned(4.4), "mounting_post_component_interference"));
   assert(has(turned(4.2), "mounting_post_component_interference"));
 
-  // Custom lands mirror their body offset.
-  const Json connector{
-    {"name", "J2"}, {"footprint", "Probe"}, {"x", -0.5}, {"y", 15}, {"land", probe()}};
+  // Custom lands mirror their body offset. Without pads, whose leads would widen the part.
+  auto bare = probe();
+  bare["pads"] = Json::array();
+  const Json connector{{"name", "J2"}, {"footprint", "Probe"}, {"x", -0.5}, {"y", 15}, {"land", bare}};
   const auto outside = run(Json::array({connector}), Json::object()).at("violations");
   assert(has(outside, "component_outside_board"));
   auto mirrored = connector;
