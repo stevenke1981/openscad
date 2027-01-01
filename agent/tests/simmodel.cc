@@ -167,6 +167,11 @@ Json operatingPoint(const Json& d)
   return run(create(d), "solve").at("samples").at(0);
 }
 
+const Json& violations(const Json& created)
+{
+  return created.at("report").at("erc").at("violations");
+}
+
 // Divider with a load. GND is a port name here, not ground.
 const char *const kDivider = R"(* divider
 .SUBCKT DIV IN OUT GND PARAMS: RTOP=1k RBOT=1k
@@ -214,6 +219,22 @@ void divider()
   assert(contains(deck, "\nR.U1.R1 VIN OUT 1000\n") && contains(deck, "\nR.U1.R2 OUT 0 1000\n"));
   const auto csv = run(created, "csv").at("csv").get<std::string>();
   assert(contains(csv, "u1.1") && !contains(csv, "u1.r1"));
+
+  // A wired pin without a port is a pin on its net, so the net is not a single pin net.
+  auto tapped = d;
+  tapped["parts"][1].erase("noConnect");
+  tapped["parts"].push_back(
+    {{"id", "R8"}, {"sheet", "main"}, {"name", "R8"}, {"type", "R"}, {"value", 1}});
+  tapped["junctions"].push_back({{"id", "t"}, {"sheet", "main"}, {"name", "tap"}});
+  tapped["wires"].push_back(
+    {{"id", "x1"}, {"sheet", "main"}, {"from", "pin:U1.4"}, {"to", "junction:t"}});
+  tapped["wires"].push_back(
+    {{"id", "x2"}, {"sheet", "main"}, {"from", "pin:R8.1"}, {"to", "junction:t"}});
+  tapped["wires"].push_back(
+    {{"id", "x3"}, {"sheet", "main"}, {"from", "pin:R8.2"}, {"to", "junction:j2"}});
+  const auto wired = create(tapped);
+  assert(!has(violations(wired), "single_pin_net"));
+  assert(!run(wired, "solve").at("samples").at(0).at("currents").contains("u1.4"));
 
   // Numbers of the entry override the parameters of the text, whatever their case.
   auto other = model;
@@ -413,11 +434,6 @@ Json findings(const std::string& text, const std::vector<std::string>& ports, co
   const Json library = Json::array({entry("m", device(numbers(ports.size())), modelOf(text, ports))});
   parts.push_back(custom("U1", "m", nets));
   return create(design(library, parts));
-}
-
-const Json& violations(const Json& created)
-{
-  return created.at("report").at("erc").at("violations");
 }
 
 void rules()
