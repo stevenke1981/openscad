@@ -1,5 +1,6 @@
 #include "artwork.h"
 #include "copper.h"
+#include "solid.h"
 
 #include "../eda/project.h"
 #include "../footprints/footprints.h"
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -110,6 +112,7 @@ using LayerNet = std::pair<int, std::string>;
 using ShapeMap = std::map<LayerNet, TopoDS_Compound>;
 struct DrillSpan {
   double x, y, zLow, zHigh, diameter;
+  std::optional<pads::Shape> slot{};  // set for a slot, diameter is then its width
 };
 struct Barrel {
   std::string net;
@@ -253,9 +256,11 @@ TopoDS_Shape drilledBoard(double width, double height, double thickness,
   const double eps = Precision::Confusion() * 8;
   for (const auto& hole : holes)
     add(cutters,
-        BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(hole.x, hole.y, hole.zLow - eps), gp_Dir(0, 0, 1)),
-                                 hole.diameter / 2, hole.zHigh - hole.zLow + 2 * eps)
-          .Shape());
+        hole.slot
+          ? copper_detail::prism(*hole.slot, 0, hole.zLow - eps, hole.zHigh - hole.zLow + 2 * eps)
+          : BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(hole.x, hole.y, hole.zLow - eps), gp_Dir(0, 0, 1)),
+                                     hole.diameter / 2, hole.zHigh - hole.zLow + 2 * eps)
+              .Shape());
   BRepAlgoAPI_Cut cut(block, cutters);
   cut.SetRunParallel(false);
   cut.Build();
@@ -291,7 +296,7 @@ Json copper(const Json& args)
   return copper_detail::build(args, nullptr);
 }
 
-Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
+Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork, const Json *assembly)
 {
   if (!args.is_object()) throw std::invalid_argument("copper args must be an object");
   const std::string action = args.value("action", "inspect");
@@ -303,11 +308,15 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
         key != "pours" && key != "housing")
       throw std::invalid_argument("unsupported copper argument: " + key);
   }
-  if (!args.contains("project")) throw std::invalid_argument("copper requires project");
-  const Json design = designFrom(args.at("project"));
-  if (!design.contains("board") || !design.at("board").is_object())
-    throw std::invalid_argument("copper project requires a board");
-  const auto report = inspect(design);
+  Json report{{"components", Json::array()}};
+  if (assembly) report["assembly"] = *assembly;
+  else {
+    if (!args.contains("project")) throw std::invalid_argument("copper requires project");
+    const Json design = designFrom(args.at("project"));
+    if (!design.contains("board") || !design.at("board").is_object())
+      throw std::invalid_argument("copper project requires a board");
+    report = inspect(design);
+  }
   const auto& board = report.at("assembly");
   for (const auto& placement : board.at("placements"))
     if (placement.value("side", Json()) == "bottom")
@@ -315,6 +324,8 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
                                   text(placement, "name") +
                                   " is on the bottom side. Use eda pcb, case or manufacture");
   std::set<std::string> nets, pourIds;
+  if (assembly)
+    for (const auto& pad : board.value("pads", Json::array())) nets.insert(text(pad, "net"));
   for (const auto& component : report.at("components")) {
     for (const auto *pin : {"a", "b"}) nets.insert(text(component, pin));
   }
@@ -401,11 +412,17 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     (void)z;
   }
   const Json placed = scadagent::place(board).at("board");
-  pads::requireRound(placed, "copper");
+  const auto unplated = pads::unplated(placed);
+  Json withoutSolid = Json::array();
   for (const auto& placement : board.at("placements")) {
     const std::string name = text(placement, "name");
     const std::string packageId = packageFor(text(placement, "footprint"));
     if (packageId.empty()) {
+      // A custom footprint brings its copper but no package solid. Only a housing check needs one.
+      if (placement.contains("land") && !args.contains("housing")) {
+        withoutSolid.push_back(name);
+        continue;
+      }
       violations.push_back({{"type", "unsupported_precision_component"},
                             {"placement", name},
                             {"footprint", placement.at("footprint")}});
@@ -422,11 +439,50 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     const std::string net = text(pad, "net");
     const double x = number(pad.at("x"), "pad.x"), y = number(pad.at("y"), "pad.y");
     const double diameter = number(pad.at("diameter"), "pad.diameter");
-    if (x - diameter / 2 < 0 || y - diameter / 2 < 0 || x + diameter / 2 > boardWidth ||
-        y + diameter / 2 > boardHeight)
+    const auto outline = pads::outline(pad);
+    const bool through = pad.contains("drill") && pad.at("drill").is_number();
+    const auto bore = through ? pads::hole(pad) : std::nullopt;
+    // Plain discs with round holes keep their cylinders, every other pad is built from its shapes.
+    const bool plain = outline.round() && !(bore && bore->slot());
+    if (plain ? x - diameter / 2 < 0 || y - diameter / 2 < 0 || x + diameter / 2 > boardWidth ||
+                  y + diameter / 2 > boardHeight
+              : !pads::inBounds(outline, boardWidth, boardHeight))
       violations.push_back(
         {{"type", "pad_outside_board"}, {"name", pad.value("name", "")}, {"net", net}});
-    const bool through = pad.contains("drill") && pad.at("drill").is_number();
+    if (!plain) {
+      const auto shapes = pads::shapes(outline);
+      const auto addShapes = [&](int selected) {
+        const double low =
+          layerCenter(selected, layers, boardThickness, copperThickness) - copperThickness / 2;
+        for (const auto& shape : shapes) {
+          add(actual, {selected, net}, copper_detail::prism(shape, 0, low, copperThickness));
+          add(clearanceShapes, {selected, net},
+              copper_detail::prism(shape, clearance / 2, low, copperThickness));
+        }
+      };
+      if (!through) {
+        addShapes(layer(pad, 1));
+        continue;
+      }
+      const double drill = number(pad.at("drill"), "pad.drill");
+      if (!bore) throw std::invalid_argument("through-hole pad ring is invalid");
+      const auto hole = pads::bore(*bore);
+      const double depth = pads::depth(shapes, bore->axis());
+      if (depth <= drill / 2 && !copper_detail::surrounds(shapes, hole))
+        throw std::invalid_argument("Pad " + pad.value("name", std::string("?")) +
+                                    ": the hole breaks out of its copper. Enlarge the pad or reduce "
+                                    "the drill");
+      physicalHoles.push_back({.x = x, .y = y, .zLow = 0, .zHigh = boardThickness, .diameter = drill});
+      if (bore->slot()) physicalHoles.back().slot = hole;
+      const double plating =
+        depth > drill / 2 ? std::min(copperThickness, depth - drill / 2) : copperThickness;
+      barrels.push_back({.net = net,
+                         .firstLayer = 1,
+                         .lastLayer = layers,
+                         .shape = copper_detail::barrel(hole, plating, 0, boardThickness)});
+      for (int selected = 1; selected <= layers; ++selected) addShapes(selected);
+      continue;
+    }
     if (through) {
       const double drill = number(pad.at("drill"), "pad.drill");
       if (drill <= 0 || diameter <= drill)
@@ -533,6 +589,13 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
       if (text(pad, "net") == pour.net) continue;
       const bool through = pad.contains("drill") && pad.at("drill").is_number();
       if (!through && layer(pad, 1) != pour.layer) continue;
+      if (const auto outline = pads::outline(pad); !outline.round()) {
+        for (const auto& shape : pads::shapes(outline))
+          add(keepouts,
+              copper_detail::prism(shape, pour.clearance, centerZ - copperThickness / 2 - cutEpsilon,
+                                   copperThickness + 2 * cutEpsilon));
+        continue;
+      }
       add(keepouts, disc(number(pad.at("x"), "pad.x"), number(pad.at("y"), "pad.y"),
                          centerZ - copperThickness / 2 - cutEpsilon,
                          number(pad.at("diameter"), "pad.diameter") + 2 * pour.clearance,
@@ -549,6 +612,13 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
                          centerZ - copperThickness / 2 - cutEpsilon,
                          number(via.at("diameter"), "via.diameter") + 2 * pour.clearance,
                          copperThickness + 2 * cutEpsilon));
+    }
+    // The hole itself is drilled out of every conductor below. Other nets also keep their distance.
+    for (const auto& hole : unplated) {
+      if (!hole.net.empty() && hole.net == pour.net) continue;
+      add(keepouts, copper_detail::prism(pads::bore(hole), pour.clearance,
+                                         centerZ - copperThickness / 2 - cutEpsilon,
+                                         copperThickness + 2 * cutEpsilon));
     }
     for (const auto& other : allPours) {
       if (other.layer != pour.layer || other.net == pour.net) continue;
@@ -570,6 +640,48 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     }
     add(actual, {pour.layer, pour.net}, fill);
     add(clearanceShapes, {pour.layer, pour.net}, fill);
+  }
+
+  // Unplated holes cut every layer. Only copper of the net that the hole names may reach it.
+  for (const auto& item : unplated) {
+    physicalHoles.push_back({.x = item.center[0],
+                             .y = item.center[1],
+                             .zLow = 0,
+                             .zHigh = boardThickness,
+                             .diameter = item.diameter});
+    const auto hole = pads::bore(item);
+    if (item.slot()) physicalHoles.back().slot = hole;
+    if (std::ranges::any_of(hole.points, [&](const Point& p) {
+          return p[0] < hole.radius || p[1] < hole.radius || p[0] + hole.radius > boardWidth ||
+                 p[1] + hole.radius > boardHeight;
+        }))
+      violations.push_back({{"type", "hole_outside_board"}, {"hole", item.name}});
+    const auto keep = [&](const std::string& net, const std::vector<pads::Shape>& shapes,
+                          const std::string& name) {
+      if (!item.net.empty() && net == item.net) return;
+      const double gap = pads::gap({hole}, shapes);
+      if (gap + 1e-9 >= clearance) return;
+      violations.push_back({{"type", "hole_clearance"},
+                            {"hole", item.name},
+                            {"item", name},
+                            {"net", net},
+                            {"actualMm", gap},
+                            {"requiredMm", clearance}});
+    };
+    for (const auto& pad : placed.at("pads"))
+      keep(text(pad, "net"), pads::shapes(pads::outline(pad)), pad.value("name", ""));
+    for (const auto& via : vias)
+      keep(text(via, "net"),
+           {{.points = {{number(via.at("x"), "via.x"), number(via.at("y"), "via.y")}},
+             .radius = number(via.at("diameter"), "via.diameter") / 2}},
+           via.value("id", "via"));
+    for (const auto& trace : traces) {
+      const auto points = trace.at("points").get<std::vector<Point>>();
+      for (std::size_t i = 1; i < points.size(); ++i)
+        keep(text(trace, "net"),
+             {{.points = {points[i - 1], points[i]}, .radius = number(trace.at("width"), "width") / 2}},
+             trace.value("id", "trace"));
+    }
   }
 
   Json conflicts = Json::array();
@@ -605,7 +717,9 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
     for (const auto& hole : physicalHoles) {
       if (center < hole.zLow || center > hole.zHigh) continue;
       BRepAlgoAPI_Cut cut(
-        shape, disc(hole.x, hole.y, center - copperThickness, hole.diameter, 2 * copperThickness));
+        shape, hole.slot
+                 ? copper_detail::prism(*hole.slot, 0, center - copperThickness, 2 * copperThickness)
+                 : disc(hole.x, hole.y, center - copperThickness, hole.diameter, 2 * copperThickness));
       if (!cut.IsDone()) throw std::runtime_error("OCCT copper drill failed");
       shape = cut.Shape();
     }
@@ -703,6 +817,10 @@ Json copper_detail::build(const Json& args, [[maybe_unused]] Artwork *artwork)
      Json::array(
        {"Nominal B-Rep traces/pads/vias; polygon pours use clearance subtraction. Copper thickness, "
         "plated barrel finish, roughness and fabrication tolerances are not vendor exact."})}};
+  if (!withoutSolid.empty()) {
+    result["componentsWithoutSolid"] = std::move(withoutSolid);
+    result["modelLimits"].push_back("Custom footprints have no package solid in this model.");
+  }
   if (valid && action == "step") {
     const Json roundtrip = precision_detail::exportStep(resultShape);
     result["stepRoundtrip"] = roundtrip;
