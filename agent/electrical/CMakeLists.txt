@@ -12,6 +12,8 @@ include("${AGENT_DIR}/base.cmake")
 if(NOT TARGET openscad-agent-component)
   add_subdirectory("${AGENT_DIR}/component" component)
 endif()
+# Mesh of a custom part, for library entries here and for the board bodies in agent/.
+agent_library(openscad-agent-mesh "${AGENT_DIR}/footprints/mesh.cc")
 agent_library(openscad-agent-vendor "${AGENT_DIR}/vendor/vendor.cc")
 agent_library(openscad-agent-models "${AGENT_DIR}/models/models.cc")
 target_link_libraries(openscad-agent-models PUBLIC openscad-agent-vendor)
@@ -36,7 +38,7 @@ agent_library(openscad-agent-electrical electrical.cc project.cc library.cc "${A
               "${AGENT_DIR}/eda/connectivity.cc" "${AGENT_DIR}/eda/mna.cc" "${AGENT_DIR}/eda/samples.cc")
 add_library(OpenSCAD::Electrical ALIAS openscad-agent-electrical)
 target_link_libraries(openscad-agent-electrical PUBLIC openscad-agent-netlist openscad-agent-schematic
-                      openscad-agent-waveform OpenSCAD::Component)
+                      openscad-agent-waveform openscad-agent-mesh OpenSCAD::Component)
 
 # One JSON request on stdin, one JSON result on stdout.
 add_executable(openscad-electrical main.cc)
