@@ -585,14 +585,14 @@ void checkRouting()
     eda::execute({{"action", "fit"}, {"project", project}, {"caseSource", inside.at("scad")}});
   assert(fit.at("valid") == true);
 
-  // Modules that only model the top side say so.
+  // Modules with package solids take a part on the bottom, see padmodules.
   auto flipped = divider();
   flipped["board"]["placements"][1]["side"] = "bottom";
   const auto resistor = create(flipped).at("project");
   const Json stack{{"project", resistor}, {"layers", Json::array()}};
-  assert(failure([&] { eda::assembly({{"project", resistor}}); }).contains("R1 is on the bottom"));
-  assert(failure([&] { eda::copper({{"project", resistor}}); }).contains("R1 is on the bottom"));
-  assert(failure([&] { eda::stackup(stack); }).contains("R1 is on the bottom"));
+  assert(eda::assembly({{"project", resistor}}).at("placements").at(0).at("side") == "bottom");
+  assert(failure([&] { eda::copper({{"project", resistor}}); }).empty());
+  assert(failure([&] { eda::stackup(stack); }).contains("layers must be"));
 
   // Library fields of a new component travel with it, and an existing entry is compared with them.
   auto again = request;

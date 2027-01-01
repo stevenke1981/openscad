@@ -352,7 +352,9 @@ void checkOtherReaders(const Json& board, const Json& files)
   assert(drill.at("reason").get<std::string>().contains("Excellon"));
   auto unfilled = board;
   unfilled.erase("planes");
-  assert(failure([&] { (void)eda::x2({{"board", unfilled}}); }).contains("round pads only"));
+  // x2 takes these pads. Without the planes, what is left to report is the net they joined.
+  const auto x2 = eda::x2({{"board", unfilled}});
+  assert(x2.at("issues").size() == 1 && x2.at("issues")[0].at("code") == "drc.disconnected_net");
 }
 }  // namespace
 

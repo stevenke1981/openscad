@@ -1,5 +1,6 @@
 #include "precision.h"
 #include "detail.h"
+#include "mechanical/custom.h"
 #include "mechanical/step.h"
 #include "agent.h"
 #include <utility>
@@ -406,7 +407,7 @@ Json precision(const Json& args)
 #else
   const Geometry geometry = build(item, variant);
   double x = 0, y = 0, angle = 0, boardWidth = 0, boardHeight = 0, boardThickness = 0;
-  bool mounted = false;
+  bool mounted = false, bottom = false;
   Json violations = Json::array();
   if (args.contains("project") || args.contains("placementId")) {
     if (!args.contains("project") || !args.contains("placementId") ||
@@ -431,9 +432,13 @@ Json precision(const Json& args)
       std::ranges::find_if(placements, [&](const Json& p) { return p.at("id") == wanted; });
     if (placement == placements.end())
       throw std::invalid_argument("missing project placementId: " + wanted);
-    if (placement->value("side", Json()) == "bottom")
-      throw std::invalid_argument("precision mounts packages on the top side only and " + wanted +
-                                  " is on the bottom side. Use eda pcb, case or manufacture");
+    const Json side = placement->value("side", Json("top"));
+    if (side != "top" && side != "bottom")
+      throw std::invalid_argument("side of " + wanted + " must be top or bottom");
+    bottom = side == "bottom";
+    if (!placement->contains("footprint"))
+      throw std::invalid_argument("precision mounts catalog packages, and " + wanted +
+                                  " takes its footprint from its library component. Use eda assembly");
     if (placement->at("footprint") != item.footprint) {
       violations.push_back({{"type", "footprint_mismatch"},
                             {"expected", item.footprint},
@@ -455,7 +460,11 @@ Json precision(const Json& args)
                             {"board", {boardWidth, boardHeight}}});
     mounted = true;
   }
-  TopoDS_Shape const package = transformed(geometry.shape, x, y, mounted ? boardThickness : 0.0, angle);
+  // A part on the bottom hangs below the board, mirrored and then turned.
+  const body::Pose pose{.x = x, .y = y, .rotation = angle, .bottom = bottom};
+  TopoDS_Shape const package =
+    bottom ? mechanical_detail::posed(geometry.shape, pose, 0.0, boardThickness)
+           : transformed(geometry.shape, x, y, mounted ? boardThickness : 0.0, angle);
   TopoDS_Shape assembly = package;
   Json drills = Json::array();
   if (mounted) {
@@ -466,7 +475,8 @@ Json precision(const Json& args)
       TopoDS_Compound cutters;
       BRep_Builder().MakeCompound(cutters);
       const double epsilon = Precision::Confusion() * 10;
-      for (const auto& [px, py] : geometry.pins) {
+      for (const auto& [pinX, py] : geometry.pins) {
+        const double px = bottom ? -pinX : pinX;
         const double dx =
           px * std::cos(angle * std::numbers::pi / 180) - py * std::sin(angle * std::numbers::pi / 180);
         const double dy =
@@ -490,10 +500,13 @@ Json precision(const Json& args)
     assembly = std::move(mountedAssembly);
   }
   const bool solidValid = BRepCheck_Analyzer(assembly, true).IsValid();
-  if (!violations.empty() || !solidValid)
-    return {{"available", true},        {"backendAvailable", true}, {"valid", false},
-            {"mounted", mounted},       {"packageId", item.id},     {"variant", variant},
-            {"violations", violations}, {"solid_valid", solidValid}};
+  if (!violations.empty() || !solidValid) {
+    Json failed{{"available", true},        {"backendAvailable", true}, {"valid", false},
+                {"mounted", mounted},       {"packageId", item.id},     {"variant", variant},
+                {"violations", violations}, {"solid_valid", solidValid}};
+    if (bottom) failed["side"] = "bottom";
+    return failed;
+  }
   auto roundtrip = exportAndRead(assembly);
   roundtrip["valid"] = roundtrip.at("imported");
   roundtrip.erase("imported");
@@ -503,6 +516,7 @@ Json precision(const Json& args)
   result["backendAvailable"] = true;
   result["valid"] = valid;
   result["mounted"] = mounted;
+  if (bottom) result["side"] = "bottom";
   result["drills_mm"] = std::move(drills);
   result["violations"] = violations;
   result["solid_valid"] = solidValid;

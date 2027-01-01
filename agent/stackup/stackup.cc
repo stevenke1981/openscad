@@ -8,6 +8,7 @@
 
 #include "../eda/project.h"
 #include "../footprints/footprints.h"
+#include "../mechanical/custom.h"
 #include "../precision/detail.h"
 
 #include <algorithm>
@@ -121,6 +122,7 @@ struct Drill {
 struct Body {
   std::string name;
   TopoDS_Shape shape;
+  bool generated = false;  // from the height or mesh of a custom footprint
 };
 
 void add(TopoDS_Compound& compound, const TopoDS_Shape& shape)
@@ -297,11 +299,6 @@ Json copper_detail::buildStackup(const Json& args, const Json *assembly)
       throw std::invalid_argument("stackup project requires a board");
     board = inspect(design).at("assembly");
   }
-  for (const auto& placement : board.value("placements", Json::array()))
-    if (placement.value("side", Json()) == "bottom")
-      throw std::invalid_argument("stackup places packages on the top side only and " +
-                                  requiredText(placement, "name") +
-                                  " is on the bottom side. Use eda pcb, case or manufacture");
   const int copperLayerCount = board.value("layers", 2);
   if (copperLayerCount < 2 || copperLayerCount > 32)
     throw std::invalid_argument("board.layers must be an integer from 2 to 32");
@@ -526,26 +523,46 @@ Json copper_detail::buildStackup(const Json& args, const Json *assembly)
   bool withoutSolid = false;
   for (const auto& placement : placements) {
     const std::string footprint = requiredText(placement, "footprint");
-    const std::string packageId{packageFor(footprint)};
-    if (packageId.empty()) {
-      if (!placement.contains("land"))
-        throw std::invalid_argument("unsupported precision package footprint: " + footprint);
-      // A custom footprint brings its copper but no package solid. Only a housing check needs one.
+    const bool own = placement.contains("land"), bottom = placement.value("side", Json()) == "bottom";
+    const auto pose = [&] {
+      return body::Pose{
+        .x = coordinate(placement.at("x"), "placement.x"),
+        .y = coordinate(placement.at("y"), "placement.y"),
+        .rotation = coordinate(placement.value("rotation", Json(0)), "placement.rotation"),
+        .bottom = bottom};
+    };
+    if (own) {
       const std::string name = requiredText(placement, "name");
+      const auto& land = placement.at("land");
+      if (land.contains("height") || land.contains("mesh")) {
+        const auto part = mechanical_detail::customPart(placement, pose(), 0, boardThickness);
+        components.push_back({.name = name, .shape = part.shape, .generated = true});
+        packageCoverage.push_back({{"placement", name},
+                                   {"footprint", footprint},
+                                   {"precision", land.contains("mesh") ? "mesh" : "height"}});
+        continue;
+      }
+      // Without height or mesh there is copper only. A housing check needs a solid.
       if (args.contains("housingStep"))
         throw std::invalid_argument("Placement " + name +
                                     ": a custom footprint has no package solid, so the housing fit "
-                                    "cannot be checked. Omit housingStep");
+                                    "cannot be checked. Set height or a mesh on its library component, "
+                                    "or omit housingStep");
       withoutSolid = true;
       packageCoverage.push_back({{"placement", name}, {"footprint", footprint}, {"precision", "none"}});
       continue;
     }
+    const std::string packageId{packageFor(footprint)};
+    if (packageId.empty())
+      throw std::invalid_argument("unsupported precision package footprint: " + footprint);
     const std::string name = requiredText(placement, "name");
     const auto package = precision_detail::buildPackage(packageId, "nominal");
-    const auto shape =
-      precision_detail::place(package.shape, coordinate(placement.at("x"), "placement.x"),
-                              coordinate(placement.at("y"), "placement.y"), boardThickness,
-                              coordinate(placement.value("rotation", Json(0)), "placement.rotation"));
+    const auto shape = bottom
+                         ? mechanical_detail::posed(package.shape, pose(), 0, boardThickness)
+                         : precision_detail::place(
+                             package.shape, coordinate(placement.at("x"), "placement.x"),
+                             coordinate(placement.at("y"), "placement.y"), boardThickness,
+                             coordinate(placement.value("rotation", Json(0)), "placement.rotation"));
     components.push_back({.name = name, .shape = shape});
     packageCoverage.push_back({{"placement", name},
                                {"footprint", footprint},
@@ -555,17 +572,19 @@ Json copper_detail::buildStackup(const Json& args, const Json *assembly)
   Json interferences = Json::array();
   const double volumeTolerance =
     Precision::Confusion() * Precision::Confusion() * Precision::Confusion();
-  for (const auto& body : components) {
-    const double overlap = commonVolume(boardModel, body.shape);
-    if (overlap > volumeTolerance)
+  // Turned solids that only touch can share a sliver. For them it counts from 0.000001 mm3 on.
+  const auto limit = [&](bool generated) { return generated ? 1e-6 : volumeTolerance; };
+  for (const auto& part : components) {
+    const double overlap = commonVolume(boardModel, part.shape);
+    if (overlap > limit(part.generated))
       interferences.push_back({{"type", "component_board_interference"},
-                               {"placement", body.name},
+                               {"placement", part.name},
                                {"commonVolumeMm3", overlap}});
   }
   for (std::size_t i = 0; i < components.size(); ++i)
     for (std::size_t j = i + 1; j < components.size(); ++j) {
       const double overlap = commonVolume(components[i].shape, components[j].shape);
-      if (overlap > volumeTolerance)
+      if (overlap > limit(components[i].generated || components[j].generated))
         interferences.push_back({{"type", "component_interference"},
                                  {"first", components[i].name},
                                  {"second", components[j].name},
@@ -588,18 +607,18 @@ Json copper_detail::buildStackup(const Json& args, const Json *assembly)
     const double overlap = commonVolume(boardModel, housing);
     if (overlap > volumeTolerance)
       interferences.push_back({{"type", "housing_board_interference"}, {"commonVolumeMm3", overlap}});
-    for (const auto& body : components) {
-      const double componentOverlap = commonVolume(body.shape, housing);
-      if (componentOverlap > volumeTolerance)
+    for (const auto& part : components) {
+      const double componentOverlap = commonVolume(part.shape, housing);
+      if (componentOverlap > limit(part.generated))
         interferences.push_back({{"type", "housing_component_interference"},
-                                 {"placement", body.name},
+                                 {"placement", part.name},
                                  {"commonVolumeMm3", componentOverlap}});
     }
   }
   TopoDS_Compound assemblyShape;
   BRep_Builder().MakeCompound(assemblyShape);
   add(assemblyShape, boardModel);
-  for (const auto& body : components) add(assemblyShape, body.shape);
+  for (const auto& part : components) add(assemblyShape, part.shape);
   if (!housing.IsNull()) add(assemblyShape, housing);
   const bool shapeValid = BRepCheck_Analyzer(assemblyShape, true).IsValid();
   const bool valid = interferences.empty() && shapeValid;
@@ -620,6 +639,9 @@ Json copper_detail::buildStackup(const Json& args, const Json *assembly)
                  "not vendor exact solids."});
   if (withoutSolid)
     result["modelLimits"].push_back("Custom footprints have no package solid in this model.");
+  if (std::ranges::any_of(components, &Body::generated))
+    result["modelLimits"].push_back(
+      "Custom footprint bodies are made from their height or mesh, not from vendor models.");
   if (valid && action == "step") {
     const Json roundtrip = precision_detail::exportStep(assemblyShape);
     result["stepRoundtrip"] = roundtrip;

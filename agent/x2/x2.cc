@@ -4,12 +4,10 @@
 #include "pads/pads.h"
 #include "planes/planes.h"
 #include "agent.h"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iomanip>
-#include <ios>
-#include <locale>
 #include <map>
 #include <sstream>
 #include <stdexcept>
@@ -39,27 +37,59 @@ std::string xy(Point p)
 {
   return "X" + std::to_string(nm(p[0])) + "Y" + std::to_string(nm(p[1]));
 }
+// Circles lie on the nanometre grid.
+pads::Aperture circle(double mm)
+{
+  const auto size = nm(mm);
+  requireX2(size > 0, "Non-positive aperture");
+  return pads::roundAperture(static_cast<double>(size) / 1e6);
+}
+// Flash of a pad or via, widened by grow, with its entry for the artwork preview.
+std::pair<pads::Aperture, Json> flash(const Json& pad, double grow)
+{
+  Json shown{{"x", pad.at("x")}, {"y", pad.at("y")}};
+  if (!pad.contains("outline")) {
+    const double diameter = pad.at("diameter").get<double>() + 2 * grow;
+    shown["diameter"] = diameter;
+    return {circle(diameter), std::move(shown)};
+  }
+  const auto outline = pads::outline(pad);
+  auto aperture = pads::aperture(outline, grow);
+  shown["diameter"] = outline.enclosing() + 2 * grow;
+  // The preview draws upright rectangles and ovals, and the enclosing circle of anything else.
+  if (aperture.shapes.empty() && aperture.rotation == 0) {
+    const bool oval = aperture.corner >= std::min(aperture.width, aperture.height) / 2 - 1e-9;
+    shown["shape"] = oval ? "O" : "R";
+    shown["width"] = aperture.width;
+    shown["height"] = aperture.height;
+  }
+  return {std::move(aperture), std::move(shown)};
+}
+// Solder mask opening of an unplated hole or slot.
+pads::Aperture opening(const pads::Hole& hole, double grow)
+{
+  return pads::aperture(pads::normalized({.center = hole.center,
+                                          .width = hole.length,
+                                          .height = hole.diameter,
+                                          .corner = hole.diameter / 2,
+                                          .rotation = hole.rotation}),
+                        grow);
+}
 struct Writer {
-  std::map<std::pair<std::string, std::int64_t>, int> codes;
+  std::map<std::pair<std::string, pads::Aperture>, int> codes;
   std::string definitions, objects;
   std::size_t attributes = 3, count = 0;
-  void select(double mm, const std::string& role)
+  void select(const pads::Aperture& shape, const std::string& role)
   {
-    const auto size = nm(mm);
-    requireX2(size > 0, "Non-positive aperture");
-    const auto [it, added] = codes.try_emplace({role, size}, static_cast<int>(codes.size()) + 10);
-    const auto code = "D" + std::to_string(it->second);
+    const auto [it, added] = codes.try_emplace({role, shape}, static_cast<int>(codes.size()) + 10);
     if (added) {
-      std::ostringstream spec;
-      spec.imbue(std::locale::classic());
-      spec << "%AD" << code << "C," << std::fixed << std::setprecision(6)
-           << static_cast<double>(size) / 1e6 << "*%\n";
+      const auto spec = pads::apertureText(it->second, shape);
       if (!role.empty()) {
-        definitions += "%TA.AperFunction," + role + "*%\n" + spec.str() + "%TD*%\n";
+        definitions += "%TA.AperFunction," + role + "*%\n" + spec + "%TD*%\n";
         ++attributes;
-      } else definitions += spec.str();
+      } else definitions += spec;
     }
-    objects += code + "*\n";
+    objects += "D" + std::to_string(it->second) + "*\n";
   }
   void net(const std::string& name)
   {
@@ -70,7 +100,11 @@ struct Writer {
   {
     const auto split = name.rfind('.');
     if (split == std::string::npos) return;
-    objects += "%TO.P," + attr(name.substr(0, split)) + "," + attr(name.substr(split + 1)) + "*%\n";
+    auto number = name.substr(split + 1);
+    // Pads of a footprint that share a number carry the suffixes @2, @3, ..
+    if (const auto repeat = number.rfind('@'); repeat != std::string::npos && repeat > 0)
+      number.resize(repeat);
+    objects += "%TO.P," + attr(name.substr(0, split)) + "," + attr(number) + "*%\n";
     ++attributes;
   }
   void path(const std::vector<Point>& points, bool region = false)
@@ -87,7 +121,6 @@ struct Writer {
 Json x2(const Json& args)
 {
   const auto board = fabricationBoard(args);
-  pads::requireRound(board, "x2");  // flashes are circles of the pad diameter
   const int layers = board.at("layers");
   const auto kind = args.value("kind", "copper");
   const auto rawLayer = args.value("layer", Json(1));
@@ -117,7 +150,7 @@ Json x2(const Json& args)
     function = "Profile,NP";
     const double w = board.at("width"), h = board.at("height");
     // Use a visible 100 um stroke. The board outline follows the path centre.
-    out.select(0.1, "Profile");
+    out.select(circle(0.1), "Profile");
     out.path({{0, 0}, {w, 0}, {w, h}, {0, h}, {0, 0}});
   } else if (ink) {
     function = "Legend," + side;
@@ -129,38 +162,58 @@ Json x2(const Json& args)
         requireX2(p[0] >= width / 2 && p[1] >= width / 2 && p[0] + width / 2 <= board.at("width") &&
                     p[1] + width / 2 <= board.at("height"),
                   "Silk crosses board edge");
-      out.select(width, "");
+      out.select(circle(width), "");
       out.path(points);
       strokes.push_back({{"points", points}, {"width", width}});
     }
   } else {
     if (copper) function = "Copper,L" + std::to_string(layer) + "," + side;
     else function = std::string(mask ? "Soldermask," : "Paste,") + side;
+    const auto unplated = pads::unplated(board);
+    // The copper around an unplated hole is a ring of its net at the hole position.
+    const auto ring = [&](const Json& pad) {
+      return std::ranges::any_of(unplated, [&](const pads::Hole& hole) {
+        return hole.net == pad.at("net").get_ref<const std::string&>() &&
+               std::hypot(hole.center[0] - pad.at("x").get<double>(),
+                          hole.center[1] - pad.at("y").get<double>()) < 1e-6;
+      });
+    };
     for (const bool via : {false, true}) {
       for (const auto& pad : board.value(via ? "vias" : "pads", empty)) {
         const bool drilled = pad.value("drill", 0.) > 0;
         if (drilled ? (layer < pad.value("fromLayer", 1) || layer > pad.value("toLayer", layers))
                     : layer != pad.value("layer", 1))
           continue;
-        if (paste && drilled) continue;
-        const auto *role = via ? "ViaPad" : drilled ? "ComponentPad" : "SMDPad,CuDef";
-        out.select(pad.at("diameter").get<double>() + (mask ? 2 * expansion : 0), copper ? role : "");
+        const bool washer = !via && !drilled && ring(pad);
+        if (paste && (drilled || washer)) continue;
+        const auto *role = via       ? "ViaPad"
+                           : drilled ? "ComponentPad"
+                           : washer  ? "WasherPad"
+                                     : "SMDPad,CuDef";
+        auto [aperture, shown] = flash(pad, mask ? expansion : 0);
+        out.select(aperture, copper ? role : "");
         if (copper) {
           out.net(pad.at("net"));
           if (outer && !via) out.pin(pad.at("name"));
         }
-        flashes.push_back({{"x", pad.at("x")},
-                           {"y", pad.at("y")},
-                           {"diameter", pad.at("diameter").get<double>() + (mask ? 2 * expansion : 0)}});
+        flashes.push_back(std::move(shown));
         out.objects += xy({pad.at("x"), pad.at("y")}) + "D03*\n";
         ++out.count;
         if (copper) out.objects += "%TD*%\n";
       }
     }
+    if (mask)
+      for (const auto& hole : unplated) {
+        out.select(opening(hole, expansion), "");
+        flashes.push_back(
+          {{"x", hole.center[0]}, {"y", hole.center[1]}, {"diameter", hole.length + 2 * expansion}});
+        out.objects += xy(hole.center) + "D03*\n";
+        ++out.count;
+      }
     if (copper) {
       for (const auto& trace : board.value("traces", empty)) {
         if (trace.value("layer", 1) != layer) continue;
-        out.select(trace.at("width"), "Conductor");
+        out.select(circle(trace.at("width")), "Conductor");
         out.net(trace.at("net"));
         strokes.push_back({{"width", trace.at("width")}, {"points", trace.at("points")}});
         out.path(trace.at("points").get<std::vector<Point>>());
