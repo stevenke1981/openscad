@@ -283,6 +283,9 @@ if(BUILD_TESTING)
     add_test(NAME agent-studio-component COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/tests/studio-component.cjs" "$<TARGET_FILE:openscad-eda-studio>"
       "${CMAKE_CURRENT_BINARY_DIR}/studio-component")
+    add_test(NAME agent-studio-place COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/tests/studio-place.cjs" "$<TARGET_FILE:openscad-eda-studio>"
+      "${CMAKE_CURRENT_BINARY_DIR}/studio-place")
   endif()
   add_test(NAME agent-p0 COMMAND "${CMAKE_COMMAND}" "-DCLI=$<TARGET_FILE:openscad-agent>"
     "-DRENDERER=${OPENSCAD_TEST_EXECUTABLE}" "-DNGSPICE=${NGSPICE_TEST_EXECUTABLE}"

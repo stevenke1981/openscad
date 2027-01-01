@@ -1000,12 +1000,12 @@ void placeNewFields(const std::filesystem::path& givenModel)
   const auto *message = dialog.findChild<QLabel *>("placeMessage");
   combo("placeNet0")->setCurrentText("mid");
   combo("placeNet1")->setCurrentText("0");
-  dialog.findChild<QDoubleSpinBox *>("placeX")->setValue(36);
-  dialog.findChild<QDoubleSpinBox *>("placeY")->setValue(28);
+  dialog.findChild<QDoubleSpinBox *>("placeX")->setValue(26);
+  dialog.findChild<QDoubleSpinBox *>("placeY")->setValue(22);
   dialog.findChild<QDoubleSpinBox *>("placeRotation")->setValue(30);
   combo("placeSide")->setCurrentIndex(1);
   dialog.findChild<QCheckBox *>("placeOverhang")->setChecked(true);
-  dialog.findChild<QCheckBox *>("placeRoute")->setChecked(false);
+  dialog.findChild<QCheckBox *>("placeRoute")->setChecked(true);
   dialog.findChild<QGroupBox *>("placeModel")->setChecked(true);
   dialog.findChild<QPlainTextEdit *>("placeSpice")
     ->setPlainText(".SUBCKT LOAD p n\nR1 p n 1000\n.ENDS\n");
