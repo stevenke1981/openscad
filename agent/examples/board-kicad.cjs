@@ -70,9 +70,10 @@ for (const p of design.parts) {
     }
   }
   if (design.models?.[p.ref]) {
-    const [file, offset] = design.models?.[p.ref], model = child(body, "model");
+    const [file, offset, turn] = design.models?.[p.ref], model = child(body, "model");
     model[1] = q("${KICAD10_3DMODEL_DIR}/" + file);
     child(child(model, "offset"), "xyz").splice(1, 3, ...offset.map(String));
+    if (turn) child(child(model, "rotate"), "xyz").splice(1, 3, ...turn.map(String));
   }
   const at = body.indexOf(child(body, "layer")) + 1;
   body.splice(at, 0, ["at", n(p.x), y(p.y), n(p.rotation)]);
@@ -85,11 +86,14 @@ for (const v of assembly.vias) out.push(
   `(via (at ${n(v.x)} ${y(v.y)}) (size ${v.diameter}) (drill ${v.drill}) (layers "F.Cu" "B.Cu") (net ${q(netName(v.net))}))`);
 const {width: w, height: h} = assembly;
 for (const p of assembly.planes) {
-  const e = p.clearance;
+  const e = p.clearance, [x1, y1, x2, y2] = design.planeArea ?? [e, e, w - e, h - e];
   out.push(`(zone (net ${q(netName(p.net))}) (layer "${layers[p.layer - 1]}") (hatch edge 0.5) (connect_pads (clearance ${e})) (min_thickness 0.2)
-(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.5)) (polygon (pts (xy ${e} ${e}) (xy ${w - e} ${e}) (xy ${w - e} ${h - e}) (xy ${e} ${h - e}))))`);
+(fill yes (thermal_gap 0.3) (thermal_bridge_width 0.5)) (polygon (pts (xy ${x1} ${y(y1)}) (xy ${x2} ${y(y1)}) (xy ${x2} ${y(y2)}) (xy ${x1} ${y(y2)}))))`);
 }
 out.push(`(gr_rect (start 0 0) (end ${w} ${h}) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))`);
+for (const [x1, y1, x2, y2] of design.lines ?? []) out.push(
+  `(gr_line (start ${x1} ${y(y1)}) (end ${x2} ${y(y2)}) (stroke (width 0.3) (type dash)) (layer "F.SilkS"))`);
+if (design.kicadDru) fs.writeFileSync(path.join(root, design.name + ".kicad_dru"), design.kicadDru);
 for (const [text, x, yy, size, justify] of design.labels) out.push(
   `(gr_text ${q(text)} (at ${n(x)} ${y(yy)}) (layer "F.SilkS") (effects (font (size ${size} ${size}) (thickness ${+(size * 0.15).toFixed(3)}))${justify ? ` (justify ${justify})` : ""}))`);
 out.push(")");

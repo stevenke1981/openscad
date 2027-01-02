@@ -101,7 +101,7 @@ private:
   std::uint32_t samples_ = 0;
 };
 
-// Current transformer 2000:1 with 100 ohm, 50 mV for each ampere.
+// Current transformer 2000:1 with 50 ohm, 25 mV for each ampere.
 class Current
 {
 public:
@@ -146,7 +146,7 @@ public:
         rms_.add(static_cast<float>(mv));
       }
   }
-  float take() { return std::sqrt(rms_.take()) * 20; }
+  float take() { return std::sqrt(rms_.take()) * 40; }
 
 private:
   adc_continuous_handle_t adc_ = nullptr;
@@ -299,6 +299,7 @@ public:
         report(event);
         report(power);
         if (log_ && windows % 4 == 0) status();
+        if (power_.on() && windows % (60'000 / windowMs) == 0) saveUsed();
         if (windows % (600'000 / windowMs) == 0) store_.save("history", monitor_.history());
       }
       show();
@@ -336,11 +337,22 @@ private:
                                         "motor power off",
                                         "time is up, motor power off",
                                         "motor stands, motor power off",
-                                        "MOTOR STILL RUNS WITHOUT POWER. Check the contactor"};
+                                        "MOTOR STILL RUNS WITHOUT POWER. Check the contactor",
+                                        "TOO MUCH CURRENT, motor power off",
+                                        "the motor has to rest first",
+                                        "the motor has rested"};
     console_.print("%lu s: %s\r\n", static_cast<unsigned long>(ms() / 1000),
                    text[static_cast<int>(event)]);
     // Learning needs a motor that runs to the end.
-    if (event != PowerEvent::on && event != PowerEvent::stillRuns) monitor_.cancel();
+    if (event == PowerEvent::off || event == PowerEvent::timeUp || event == PowerEvent::stopped ||
+        event == PowerEvent::overload)
+      monitor_.cancel();
+    if (event == PowerEvent::resting) {
+      beepUntil_ = ms() + 300;
+      console_.print("%.1f min left\r\n", power_.restLeftMs() / 6e4);
+    } else {
+      saveUsed();
+    }
   }
 
   // Learning starts with a standing motor.
@@ -359,6 +371,9 @@ private:
       console_.print("power %s, limit %.1f min, left %.1f min, cut when stopped %s | ",
                      power_.on() ? "ON" : "off", p.limitMs / 6e4, power_.leftMs() / 6e4,
                      p.cutStopped ? "yes" : "no");
+    if (p.control)
+      console_.print("rest %.1f min, left %.1f min, trips above %.1f A | ", p.restMs / 6e4,
+                     power_.restLeftMs() / 6e4, power_.tripMa(monitor_.settings().usual) / 1e3);
     const auto& h = monitor_.history();
     const auto& s = monitor_.settings();
     console_.print("%s | stops %lu%s, last %.1f s, longest %.1f s, standing %.0f s, running %.0f s",
@@ -393,15 +408,23 @@ private:
     } else if (line == "cut on" || line == "cut off") power_.cutStopped(line == "cut on"), savePower();
     else if (line == "contactor on" || line == "contactor off")
       power_.control(line == "contactor on"), savePower();
-    else if (line.starts_with("limit ")) {
-      char *end = nullptr;
-      const double minutes = std::strtod(line.data() + 6, &end);
-      if (end == line.data() + 6 || !(minutes >= 0 && minutes <= 1440) ||
+    else if (line.starts_with("rest ")) {
+      const double minutes = number(line.substr(5));
+      if (!(minutes >= 0 && minutes <= 1440)) return console_.print("0 to 1440 minutes\r\n");
+      power_.rest(static_cast<std::uint32_t>(minutes * 60'000)), savePower();
+    } else if (line.starts_with("trip ")) {
+      const double amperes = number(line.substr(5));
+      if (!(amperes == 0 || (amperes >= 0.5 && amperes <= 30)))
+        return console_.print("0.5 to 30 A, or 0 for 1.5 times the learned current\r\n");
+      power_.trip(static_cast<float>(amperes * 1000)), savePower();
+    } else if (line.starts_with("limit ")) {
+      const double minutes = number(line.substr(6));
+      if (!(minutes >= 0 && minutes <= 1440) ||
           !power_.limit(static_cast<std::uint32_t>(minutes * 60'000)))
         return console_.print("0.1 to 1440 minutes, or 0 for no limit\r\n");
       savePower();
     } else if (line.starts_with("time ")) {
-      const double seconds = std::atof(line.data() + 5);
+      const double seconds = number(line.substr(5));
       if (!(seconds > 0 && seconds < 1000) ||
           !monitor_.stopTime(static_cast<std::uint32_t>(seconds * 1000)))
         return console_.print("0.5 to 600 seconds\r\n");
@@ -409,11 +432,20 @@ private:
     } else {
       return console_.print(
         "status, log, learn, next, cancel, ack, clear, time <seconds>,\r\n"
-        "off, limit <minutes>, cut on|off, contactor on|off\r\n");
+        "off, limit <minutes>, rest <minutes>, trip <amperes>, cut on|off, contactor on|off\r\n");
     }
     console_.print("ok\r\n");
   }
 
+  // The whole text has to be a number. NaN otherwise. A line ends with a zero.
+  static double number(std::string_view text)
+  {
+    char *end = nullptr;
+    const double value = std::strtod(text.data(), &end);
+    return text.empty() || end != text.data() + text.size() ? std::nan("") : value;
+  }
+
+  void saveUsed() { store_.save("used", power_.used()); }
   void savePower() { store_.save("power", power_.settings()); }
 
   void acknowledge()
@@ -466,11 +498,12 @@ private:
     }
     if (power_.stillRuns()) red = fast;
     gpio_set_level(io(pin::POWER), power_.on());
-    gpio_set_level(io(pin::LEDP), power_.on());
+    gpio_set_level(io(pin::LEDP), power_.on() || (power_.restLeftMs() && slow));
     gpio_set_level(io(pin::LEDR), green);
     gpio_set_level(io(pin::LEDS), red);
     gpio_set_level(io(pin::RELAY), monitor_.relay());
-    gpio_set_level(io(pin::BUZZ), (monitor_.sound() || power_.sound()) && slow);
+    gpio_set_level(io(pin::BUZZ), ((monitor_.sound() || power_.sound()) && slow) ||
+                                    static_cast<std::int32_t>(beepUntil_ - now) > 0);
   }
 
   Console console_;
@@ -479,7 +512,8 @@ private:
   Current current_;
   Pulses pulses_;
   Monitor monitor_{store_.load<Settings>("settings"), store_.load<History>("history")};
-  Power power_{store_.load<PowerSettings>("power")};
+  Power power_{store_.load<PowerSettings>("power"), store_.load<Used>("used")};
+  std::uint32_t beepUntil_ = 0;
   int held_ = 0;
   int pressed_ = 1000;  // START has to be released once after power on
   bool log_ = false;

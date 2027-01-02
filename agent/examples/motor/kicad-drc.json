@@ -1,7 +1,7 @@
 {
     "$schema": "https://schemas.kicad.org/drc.v1.json",
     "coordinate_units": "mm",
-    "date": "2027-01-02T11:36:05",
+    "date": "2027-01-02T12:15:33",
     "ignored_checks": [
         {
             "description": "Footprint has no courtyard defined",
@@ -43,7 +43,7 @@
                         "x": 0.0,
                         "y": 0.0
                     },
-                    "uuid": "eea68e49-13ab-4e76-b7c5-4311a0145faa"
+                    "uuid": "d657dc77-db0c-4ad3-8de7-258b3093bed0"
                 },
                 {
                     "description": "F.Silkscreen 上的 線段 U1",
@@ -66,7 +66,7 @@
                         "x": 0.0,
                         "y": 0.0
                     },
-                    "uuid": "eea68e49-13ab-4e76-b7c5-4311a0145faa"
+                    "uuid": "d657dc77-db0c-4ad3-8de7-258b3093bed0"
                 },
                 {
                     "description": "F.Silkscreen 上的 線段 U1",
@@ -89,7 +89,7 @@
                         "x": 0.0,
                         "y": 0.0
                     },
-                    "uuid": "eea68e49-13ab-4e76-b7c5-4311a0145faa"
+                    "uuid": "d657dc77-db0c-4ad3-8de7-258b3093bed0"
                 },
                 {
                     "description": "F.Silkscreen 上的 線段 J1",
@@ -112,7 +112,7 @@
                         "x": 0.0,
                         "y": 0.0
                     },
-                    "uuid": "eea68e49-13ab-4e76-b7c5-4311a0145faa"
+                    "uuid": "d657dc77-db0c-4ad3-8de7-258b3093bed0"
                 },
                 {
                     "description": "F.Silkscreen 上的 線段 J1",
@@ -135,7 +135,7 @@
                         "x": 42.0,
                         "y": 6.75
                     },
-                    "uuid": "2c70f395-ba62-440c-966f-25b8525c8fb2"
+                    "uuid": "7aa5f281-a0aa-4e4b-b02e-2e0406cc0a9e"
                 }
             ],
             "severity": "warning",
@@ -150,7 +150,7 @@
                         "x": 3.75,
                         "y": 15.0
                     },
-                    "uuid": "5af37c7b-897b-4e1e-8c97-015e9f4b1384"
+                    "uuid": "6c86ce48-9400-43f7-a4f8-9ceaa8d25d7a"
                 }
             ],
             "severity": "warning",
@@ -165,7 +165,7 @@
                         "x": 12.5,
                         "y": 13.75
                     },
-                    "uuid": "d69e07a4-81dc-4e9f-95c5-e3ceebb10ff2"
+                    "uuid": "66203295-9971-4aa7-a25a-3d51eda15dcf"
                 }
             ],
             "severity": "warning",
@@ -180,7 +180,7 @@
                         "x": 12.5,
                         "y": 21.25
                     },
-                    "uuid": "c8264e5e-3ee7-4b77-a3b8-1949b9651c6e"
+                    "uuid": "c17c0292-d495-46c5-a80c-b5d60221b987"
                 }
             ],
             "severity": "warning",
@@ -195,7 +195,7 @@
                         "x": 13.5,
                         "y": 17.5
                     },
-                    "uuid": "4522e1ec-d512-4971-b535-d6ce545fb0fb"
+                    "uuid": "a7795f08-8994-4448-9ff5-16e9fdceed51"
                 }
             ],
             "severity": "warning",
@@ -210,7 +210,7 @@
                         "x": 11.5,
                         "y": 10.5
                     },
-                    "uuid": "dee1e1e0-3ec4-491a-92a3-ecf8e5baa102"
+                    "uuid": "0647f10c-8e25-46e1-b8eb-76aedc28ec43"
                 }
             ],
             "severity": "warning",
@@ -225,7 +225,7 @@
                         "x": 14.9,
                         "y": 6.5
                     },
-                    "uuid": "eb48687a-8a8f-4c3b-bd40-688a0e379484"
+                    "uuid": "b83384e2-cb8e-44e2-9236-a8be74a2baa5"
                 }
             ],
             "severity": "warning",
@@ -240,7 +240,7 @@
                         "x": 21.0,
                         "y": 7.0
                     },
-                    "uuid": "50037374-084b-4aba-baa5-91d9b80e4702"
+                    "uuid": "43090871-358b-4c5e-85ec-929b0c61db90"
                 }
             ],
             "severity": "warning",
@@ -255,7 +255,7 @@
                         "x": 17.85,
                         "y": 11.9
                     },
-                    "uuid": "c9d7519b-cc75-4194-8e98-0ef7577d5604"
+                    "uuid": "e0d228ce-2463-48f8-a228-f8edd15f9ccd"
                 }
             ],
             "severity": "warning",
@@ -270,7 +270,7 @@
                         "x": 27.2,
                         "y": 4.5
                     },
-                    "uuid": "bfa7f8d3-5b46-40d3-a73f-c8754ea77a8b"
+                    "uuid": "1fb05323-1c1d-48cb-ad67-a697f4c00f04"
                 }
             ],
             "severity": "warning",
@@ -285,7 +285,7 @@
                         "x": 30.0,
                         "y": 2.8
                     },
-                    "uuid": "bafa642c-e93a-4b2b-a364-cc3506baa95a"
+                    "uuid": "2aacff58-e5d0-4df8-842d-e10bb2660ecd"
                 }
             ],
             "severity": "warning",
@@ -300,7 +300,7 @@
                         "x": 30.0,
                         "y": 4.5
                     },
-                    "uuid": "5455a20e-51f1-47ae-9d2b-de483e3824ad"
+                    "uuid": "e03f0ca9-e090-4da0-a0ce-f5ef15f17e2c"
                 }
             ],
             "severity": "warning",
@@ -315,7 +315,7 @@
                         "x": 30.0,
                         "y": 6.2
                     },
-                    "uuid": "9f1dbad2-80fb-42ef-90ce-26545358e415"
+                    "uuid": "5b289407-c5ac-4150-b023-57fcde53067a"
                 }
             ],
             "severity": "warning",
@@ -330,7 +330,7 @@
                         "x": 30.0,
                         "y": 7.9
                     },
-                    "uuid": "d3d2ef07-99bd-483a-bd3d-c5695ba7f709"
+                    "uuid": "665bab63-b177-4413-adf5-e9585fc14b74"
                 }
             ],
             "severity": "warning",
@@ -345,7 +345,7 @@
                         "x": 25.0,
                         "y": 14.0
                     },
-                    "uuid": "235e003a-93b6-46c5-ad5d-415d3d02779c"
+                    "uuid": "06a8f264-d77d-49b9-824a-aa1574d0e4c0"
                 }
             ],
             "severity": "warning",
@@ -360,7 +360,7 @@
                         "x": 18.5,
                         "y": 21.2
                     },
-                    "uuid": "f3ea2df6-2187-4f51-94d8-380497d990d0"
+                    "uuid": "305d4195-16ed-4c97-9a81-58ba5caa3534"
                 }
             ],
             "severity": "warning",
@@ -375,7 +375,7 @@
                         "x": 21.9,
                         "y": 21.2
                     },
-                    "uuid": "cfaf61e9-f501-42a9-8f3e-1858506e62cf"
+                    "uuid": "8c09acb0-c806-4c3d-8ec7-3f85105b9823"
                 }
             ],
             "severity": "warning",
@@ -390,7 +390,7 @@
                         "x": 59.5,
                         "y": 4.5
                     },
-                    "uuid": "9499585b-806c-407f-ba30-e23194bc9708"
+                    "uuid": "db001763-c90a-4b32-a465-579ad68e4c72"
                 }
             ],
             "severity": "warning",
@@ -405,7 +405,7 @@
                         "x": 55.5,
                         "y": 18.0
                     },
-                    "uuid": "4d350160-212d-44e1-b962-1201af83b154"
+                    "uuid": "62b1226b-efaf-46b5-8aa7-c41ff82b9577"
                 }
             ],
             "severity": "warning",
@@ -420,7 +420,7 @@
                         "x": 4.0,
                         "y": 58.0
                     },
-                    "uuid": "8a8c6454-7865-43b5-8a53-a40bc0c6647a"
+                    "uuid": "d7d635d3-737f-4ac8-a525-4ed755d3c08a"
                 }
             ],
             "severity": "warning",
@@ -435,7 +435,7 @@
                         "x": 84.0,
                         "y": 58.0
                     },
-                    "uuid": "2871da90-32f5-476e-bfe4-1b49ab477947"
+                    "uuid": "a3b0cc50-1a3c-4eaf-9e01-adb8cf406b68"
                 }
             ],
             "severity": "warning",
@@ -450,7 +450,7 @@
                         "x": 4.0,
                         "y": 4.0
                     },
-                    "uuid": "e7a665a8-6f01-4c2c-b7b7-fb9a4fe92d85"
+                    "uuid": "0584f4d6-756f-430b-aac0-6a8f18e88e27"
                 }
             ],
             "severity": "warning",
@@ -465,7 +465,22 @@
                         "x": 84.0,
                         "y": 4.0
                     },
-                    "uuid": "f5d1758c-4c7d-448e-8362-be9ea5591e33"
+                    "uuid": "44d84649-f57f-4f0d-a9da-5787ecb86a93"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Diode_SMD」",
+            "items": [
+                {
+                    "description": "封裝 D8",
+                    "pos": {
+                        "x": 10.9,
+                        "y": 4.7
+                    },
+                    "uuid": "bd860b17-72c1-429f-94c8-79ef8b306972"
                 }
             ],
             "severity": "warning",
@@ -480,7 +495,7 @@
                         "x": 9.0,
                         "y": 48.0
                     },
-                    "uuid": "551edb12-2b45-44d4-b192-3446a1f139a2"
+                    "uuid": "5c708c7f-f618-4f84-856a-7d9b4131ae01"
                 }
             ],
             "severity": "warning",
@@ -495,7 +510,7 @@
                         "x": 9.0,
                         "y": 45.0
                     },
-                    "uuid": "79eeccd7-5f30-44c4-adda-39e0c5b5a73e"
+                    "uuid": "777e5a77-0413-4af7-98f5-f5965fbc0730"
                 }
             ],
             "severity": "warning",
@@ -510,7 +525,7 @@
                         "x": 9.0,
                         "y": 43.2
                     },
-                    "uuid": "f9351be2-668c-4dad-884b-ba21cb898a6a"
+                    "uuid": "5c9dd580-6d43-4f44-bb4f-fc976d6912eb"
                 }
             ],
             "severity": "warning",
@@ -525,7 +540,7 @@
                         "x": 9.0,
                         "y": 40.0
                     },
-                    "uuid": "c9420426-ebbb-41e8-b1f5-2abd23457013"
+                    "uuid": "814a3546-e04b-4340-b29c-8080a42c4821"
                 }
             ],
             "severity": "warning",
@@ -540,7 +555,7 @@
                         "x": 9.0,
                         "y": 38.2
                     },
-                    "uuid": "6948823b-42f8-4af1-96fc-1f0f36f8ae73"
+                    "uuid": "c5d842a8-e688-482e-8f95-c0114af61d80"
                 }
             ],
             "severity": "warning",
@@ -555,7 +570,7 @@
                         "x": 14.0,
                         "y": 55.7
                     },
-                    "uuid": "ddc0a6c2-1800-43f6-9a35-91b366cdf7b0"
+                    "uuid": "a4e78153-3a98-421b-b22f-41b2dbe08b47"
                 }
             ],
             "severity": "warning",
@@ -570,7 +585,7 @@
                         "x": 18.0,
                         "y": 48.5
                     },
-                    "uuid": "1e37bec0-612f-4bbc-a72c-04601f3aabd0"
+                    "uuid": "5ab23e40-fbe8-401c-a66a-f926c78862aa"
                 }
             ],
             "severity": "warning",
@@ -585,7 +600,7 @@
                         "x": 20.5,
                         "y": 48.5
                     },
-                    "uuid": "fabce95a-4ac3-44a0-a1ba-59965653db9c"
+                    "uuid": "98a56c23-158a-4128-99ee-fd84d7b09fbd"
                 }
             ],
             "severity": "warning",
@@ -600,7 +615,7 @@
                         "x": 21.0,
                         "y": 43.5
                     },
-                    "uuid": "0dae9cd0-4ca0-4e0d-8682-c6e390018abd"
+                    "uuid": "514888c0-c63e-4480-9260-ad24b99af04d"
                 }
             ],
             "severity": "warning",
@@ -615,7 +630,7 @@
                         "x": 24.2,
                         "y": 48.5
                     },
-                    "uuid": "80a413ff-b649-464a-8da0-6988b69c746d"
+                    "uuid": "967ab3ee-ac64-45a2-a4a2-8b6323220531"
                 }
             ],
             "severity": "warning",
@@ -630,7 +645,7 @@
                         "x": 33.0,
                         "y": 55.7
                     },
-                    "uuid": "95ed9dc5-4783-40dd-a780-cee5342b280d"
+                    "uuid": "571fcb46-b92f-4b84-b58f-3e074d4aac2f"
                 }
             ],
             "severity": "warning",
@@ -645,7 +660,22 @@
                         "x": 31.0,
                         "y": 48.5
                     },
-                    "uuid": "1daf388a-c328-4c53-9967-44d7c1d78089"
+                    "uuid": "dade0ced-f672-4040-b24c-e751778bab0c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 R24",
+                    "pos": {
+                        "x": 28.5,
+                        "y": 48.5
+                    },
+                    "uuid": "d7b0ac7b-3a29-48f6-9931-059765217462"
                 }
             ],
             "severity": "warning",
@@ -660,7 +690,7 @@
                         "x": 33.5,
                         "y": 48.5
                     },
-                    "uuid": "643e55c9-e8bb-47c4-96fb-6c20f4317c4c"
+                    "uuid": "aa2d3182-b145-4d87-8a14-7bf55cf0d010"
                 }
             ],
             "severity": "warning",
@@ -675,7 +705,7 @@
                         "x": 36.0,
                         "y": 48.5
                     },
-                    "uuid": "2f907c20-571a-4d24-bb31-fba250e115a3"
+                    "uuid": "2c3f1779-80be-4450-895c-1336fabb980d"
                 }
             ],
             "severity": "warning",
@@ -690,7 +720,7 @@
                         "x": 38.5,
                         "y": 48.5
                     },
-                    "uuid": "3bda6f2f-dfec-45d8-a72e-04766b98e02e"
+                    "uuid": "50798d56-1c1f-4da3-b158-0cff9349a75e"
                 }
             ],
             "severity": "warning",
@@ -705,7 +735,7 @@
                         "x": 31.0,
                         "y": 43.5
                     },
-                    "uuid": "aa1487d7-0d09-44c2-8d89-11bb2709d771"
+                    "uuid": "5a9133b0-aab9-4de8-b634-5a263504545f"
                 }
             ],
             "severity": "warning",
@@ -720,7 +750,7 @@
                         "x": 35.0,
                         "y": 43.5
                     },
-                    "uuid": "ba7f2aaa-2df1-4c80-9827-f6e013b6e3e4"
+                    "uuid": "d95999f4-0dc3-4bc9-9822-a5838e76bf94"
                 }
             ],
             "severity": "warning",
@@ -735,7 +765,7 @@
                         "x": 38.5,
                         "y": 43.5
                     },
-                    "uuid": "4abac401-9a02-4db6-a710-974af3a40204"
+                    "uuid": "e5d1cac7-69e1-4675-bb91-d94df7075de3"
                 }
             ],
             "severity": "warning",
@@ -750,7 +780,7 @@
                         "x": 56.0,
                         "y": 55.7
                     },
-                    "uuid": "0321b823-9c47-4c91-a822-67e1b20e7678"
+                    "uuid": "02c05f6d-db2e-416f-a757-06739f57bff5"
                 }
             ],
             "severity": "warning",
@@ -765,7 +795,7 @@
                         "x": 74.0,
                         "y": 40.5
                     },
-                    "uuid": "2c03e345-24c2-49a1-b543-ee3ce3c1eada"
+                    "uuid": "2c4f02a2-6aa6-4a95-9f6f-3f545983129e"
                 }
             ],
             "severity": "warning",
@@ -780,7 +810,7 @@
                         "x": 79.0,
                         "y": 40.0
                     },
-                    "uuid": "d8f9a05e-941d-4d7a-ab43-fc79cb07d776"
+                    "uuid": "385474ed-ad0a-49ce-9eb2-81d0d66b5253"
                 }
             ],
             "severity": "warning",
@@ -795,7 +825,7 @@
                         "x": 80.0,
                         "y": 34.7
                     },
-                    "uuid": "27e9600b-dbeb-4986-be8a-e088a9f11d3f"
+                    "uuid": "c0e36795-81a4-46ee-a71d-b49beb878c75"
                 }
             ],
             "severity": "warning",
@@ -807,10 +837,10 @@
                 {
                     "description": "封裝 R14",
                     "pos": {
-                        "x": 82.5,
-                        "y": 31.0
+                        "x": 84.5,
+                        "y": 31.8
                     },
-                    "uuid": "48086b3a-38a0-4e66-b5d6-19d124f8e766"
+                    "uuid": "a4629f10-20cd-4247-b541-98daead741ab"
                 }
             ],
             "severity": "warning",
@@ -825,7 +855,22 @@
                         "x": 84.5,
                         "y": 36.2
                     },
-                    "uuid": "cbdbfd22-7195-4b95-888a-2461b3722463"
+                    "uuid": "09659959-beef-4398-90e1-d79c6f8fdde0"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「TerminalBlock_Phoenix」",
+            "items": [
+                {
+                    "description": "封裝 J6",
+                    "pos": {
+                        "x": 104.5,
+                        "y": 55.7
+                    },
+                    "uuid": "1dc783f7-2348-4234-8cae-b777acf82d1c"
                 }
             ],
             "severity": "warning",
@@ -837,10 +882,115 @@
                 {
                     "description": "封裝 J5",
                     "pos": {
-                        "x": 44.5,
+                        "x": 121.5,
                         "y": 55.7
                     },
-                    "uuid": "bcc0520a-a17d-46d6-a088-2aba33bcb05b"
+                    "uuid": "d55233d4-68ba-447f-a4a2-0c427d84c0a4"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Resistor_THT」",
+            "items": [
+                {
+                    "description": "封裝 F2",
+                    "pos": {
+                        "x": 104.5,
+                        "y": 45.5
+                    },
+                    "uuid": "aad7104e-0d7d-441b-9164-992b6d574aad"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Varistor」",
+            "items": [
+                {
+                    "description": "封裝 RV1",
+                    "pos": {
+                        "x": 134.98,
+                        "y": 30.8
+                    },
+                    "uuid": "7ae10b6d-b013-45bb-87e4-d55b165e1a0c"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Varistor」",
+            "items": [
+                {
+                    "description": "封裝 RV2",
+                    "pos": {
+                        "x": 128.5,
+                        "y": 40.4
+                    },
+                    "uuid": "bbcdba4c-07c8-4251-b697-30979c5916de"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Converter_ACDC」",
+            "items": [
+                {
+                    "description": "封裝 U4",
+                    "pos": {
+                        "x": 125.4,
+                        "y": 17.0
+                    },
+                    "uuid": "8e47b274-d5cb-419c-a451-3fdb728f06d5"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Diode_SMD」",
+            "items": [
+                {
+                    "description": "封裝 D7",
+                    "pos": {
+                        "x": 82.4,
+                        "y": 20.7
+                    },
+                    "uuid": "2b815d09-e4ac-4ddb-84a2-9e03ed435264"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C13",
+                    "pos": {
+                        "x": 82.2,
+                        "y": 26.4
+                    },
+                    "uuid": "e2252dd7-47d1-4ff0-b19b-19eb11136724"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「Capacitor_SMD」",
+            "items": [
+                {
+                    "description": "封裝 C14",
+                    "pos": {
+                        "x": 86.9,
+                        "y": 20.7
+                    },
+                    "uuid": "58e13432-f26c-4297-81c8-0e33969903de"
                 }
             ],
             "severity": "warning",
@@ -852,10 +1002,10 @@
                 {
                     "description": "封裝 K2",
                     "pos": {
-                        "x": 47.5,
-                        "y": 32.5
+                        "x": 90.5,
+                        "y": 38.0
                     },
-                    "uuid": "0fc29ebb-9675-41fa-8bfb-ba871762125e"
+                    "uuid": "5ef2737c-c31a-4748-8abe-7763f5ed35c9"
                 }
             ],
             "severity": "warning",
@@ -867,10 +1017,10 @@
                 {
                     "description": "封裝 D6",
                     "pos": {
-                        "x": 52.0,
-                        "y": 37.0
+                        "x": 86.0,
+                        "y": 47.5
                     },
-                    "uuid": "9b558c48-f381-4cfb-9f41-cbb946aaec6f"
+                    "uuid": "f8aded18-9a1a-4776-9285-e8aa8ec1c6bf"
                 }
             ],
             "severity": "warning",
@@ -882,10 +1032,10 @@
                 {
                     "description": "封裝 Q3",
                     "pos": {
-                        "x": 52.3,
-                        "y": 31.6
+                        "x": 82.0,
+                        "y": 46.6
                     },
-                    "uuid": "ffa911f1-45f4-4a2e-8355-96b49d55adfa"
+                    "uuid": "dd28095d-524b-4214-a50f-bdaa5f651659"
                 }
             ],
             "severity": "warning",
@@ -897,10 +1047,10 @@
                 {
                     "description": "封裝 R20",
                     "pos": {
-                        "x": 51.5,
-                        "y": 41.8
+                        "x": 81.0,
+                        "y": 50.4
                     },
-                    "uuid": "a9e437a9-20fb-47a0-b553-585da5782b06"
+                    "uuid": "e49e3e06-5234-4c5d-b194-241f84a40042"
                 }
             ],
             "severity": "warning",
@@ -912,10 +1062,10 @@
                 {
                     "description": "封裝 R21",
                     "pos": {
-                        "x": 51.5,
-                        "y": 43.8
+                        "x": 81.0,
+                        "y": 52.4
                     },
-                    "uuid": "28b90cb8-93a8-4246-af9c-4237e49b0adb"
+                    "uuid": "b1e01046-2438-4f73-a2cd-6a7d725effe2"
                 }
             ],
             "severity": "warning",
@@ -930,7 +1080,7 @@
                         "x": 68.3,
                         "y": 4.5
                     },
-                    "uuid": "552526c7-c85a-4651-96a3-239e8fe89556"
+                    "uuid": "1ada4df5-ec93-42d4-920e-b4b303bba70b"
                 }
             ],
             "severity": "warning",
@@ -945,7 +1095,7 @@
                         "x": 64.0,
                         "y": 11.4
                     },
-                    "uuid": "f957dfba-a72e-4c91-927e-40cacd8a0b48"
+                    "uuid": "985f60cb-d014-4fee-9717-52718f11f632"
                 }
             ],
             "severity": "warning",
@@ -960,7 +1110,7 @@
                         "x": 64.0,
                         "y": 13.4
                     },
-                    "uuid": "9447f8fd-0158-417c-9495-9dc64a94b9ab"
+                    "uuid": "0fba1f80-36e9-456c-bc13-0d20dd3ce8f6"
                 }
             ],
             "severity": "warning",
@@ -975,7 +1125,7 @@
                         "x": 78.0,
                         "y": 16.9
                     },
-                    "uuid": "93f70be2-0749-474f-b6f3-b815b9d38613"
+                    "uuid": "f2d73d84-bb0e-4ded-814a-f0e8a67c9d05"
                 }
             ],
             "severity": "warning",
@@ -990,7 +1140,37 @@
                         "x": 74.4,
                         "y": 16.9
                     },
-                    "uuid": "b1361410-64a1-47f1-b5e1-de0faf9aa033"
+                    "uuid": "eafcc00e-53e9-4692-a192-8cfb494eef1a"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H5",
+                    "pos": {
+                        "x": 144.4,
+                        "y": 58.0
+                    },
+                    "uuid": "b3621b1a-7ae1-473e-99d4-ff73fdaed280"
+                }
+            ],
+            "severity": "warning",
+            "type": "lib_footprint_issues"
+        },
+        {
+            "description": "目前的配置不包含封裝庫「MountingHole」",
+            "items": [
+                {
+                    "description": "封裝 H6",
+                    "pos": {
+                        "x": 144.4,
+                        "y": 4.0
+                    },
+                    "uuid": "86883b0a-719d-4c05-b3b6-c18b731fd3a7"
                 }
             ],
             "severity": "warning",
@@ -1002,10 +1182,10 @@
                 {
                     "description": "封裝 BZ1",
                     "pos": {
-                        "x": 68.2,
+                        "x": 67.0,
                         "y": 24.3
                     },
-                    "uuid": "97c889ed-1368-4037-8991-522417a3dd88"
+                    "uuid": "df392537-9a35-4814-82fc-0f324e78a885"
                 }
             ],
             "severity": "warning",
@@ -1020,7 +1200,7 @@
                         "x": 60.5,
                         "y": 23.5
                     },
-                    "uuid": "f0c1a65c-7148-4026-805b-702aad97ea81"
+                    "uuid": "71d1897a-e827-4902-8985-f2132dbb2852"
                 }
             ],
             "severity": "warning",
@@ -1035,7 +1215,7 @@
                         "x": 56.5,
                         "y": 25.5
                     },
-                    "uuid": "901eca7b-9269-45e9-8f0e-61ad1bd5db9f"
+                    "uuid": "3232eeea-80c1-48cd-802a-4fc19016faa1"
                 }
             ],
             "severity": "warning",
@@ -1050,7 +1230,7 @@
                         "x": 52.0,
                         "y": 25.5
                     },
-                    "uuid": "eee173bd-9658-4395-9a63-dd0e449a2410"
+                    "uuid": "e89bef49-fc46-4cbc-aca0-4939e9c7e0c4"
                 }
             ],
             "severity": "warning",
@@ -1065,7 +1245,7 @@
                         "x": 52.0,
                         "y": 27.5
                     },
-                    "uuid": "30b9cbda-3919-40fa-a615-2d88ddcb230f"
+                    "uuid": "6f4027cf-4845-4d94-80d9-0df7337c983f"
                 }
             ],
             "severity": "warning",
@@ -1080,7 +1260,7 @@
                         "x": 78.0,
                         "y": 10.0
                     },
-                    "uuid": "468e2dd4-ba23-4e6b-ae8b-6287c7737cde"
+                    "uuid": "a928d866-e3f7-4a73-9cc9-ea87b69e56b5"
                 }
             ],
             "severity": "warning",
@@ -1095,7 +1275,7 @@
                         "x": 74.4,
                         "y": 10.0
                     },
-                    "uuid": "d3746bc7-37ef-4819-83cb-e6a048247dda"
+                    "uuid": "e25bbc49-76f3-4eed-a3da-33ec49b04839"
                 }
             ],
             "severity": "warning",
@@ -1110,7 +1290,7 @@
                         "x": 78.0,
                         "y": 13.5
                     },
-                    "uuid": "d7eedc52-a818-4dbf-9afe-588a118f61b8"
+                    "uuid": "0d180bbc-7b5a-4697-b88d-14688c3b9bd0"
                 }
             ],
             "severity": "warning",
@@ -1125,11 +1305,34 @@
                         "x": 74.4,
                         "y": 13.5
                     },
-                    "uuid": "7845ac08-8541-48f8-aa3f-afede06feb7c"
+                    "uuid": "e155a9c3-bae5-4ca3-87ad-7c933ba71dc9"
                 }
             ],
             "severity": "warning",
             "type": "lib_footprint_issues"
+        },
+        {
+            "description": "Silkscreen clearance",
+            "items": [
+                {
+                    "description": "D5 的參考欄位",
+                    "pos": {
+                        "x": 60.5,
+                        "y": 27.4
+                    },
+                    "uuid": "5c813cbc-84b5-45a4-a0aa-35d3573110db"
+                },
+                {
+                    "description": "F.Silkscreen 上的 線段 Q3",
+                    "pos": {
+                        "x": 83.56,
+                        "y": 45.84
+                    },
+                    "uuid": "9846b5cc-a258-424b-a022-fd484cded1f2"
+                }
+            ],
+            "severity": "warning",
+            "type": "silk_overlap"
         }
     ]
 }

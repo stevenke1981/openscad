@@ -176,8 +176,8 @@ struct Plant {
   Power power;
   Bench bench;
   bool welded = false, jammed = false;
-  int events[6]{};
-  explicit Plant(const Settings& s, PowerSettings p = {}) : monitor(s, {}), power(p) {}
+  int events[9]{};
+  explicit Plant(const Settings& s, PowerSettings p = {}, Used u = {}) : monitor(s, {}), power(p, u) {}
   void seconds(double t)
   {
     for (int i = 0; i < static_cast<int>(t * 1000 / windowMs); ++i) {
@@ -208,7 +208,12 @@ void powerTime()
   plant.seconds(120);
   CHECK(!plant.power.on() && !plant.power.sound() && plant.power.reason() == PowerEvent::timeUp);
   CHECK(plant.monitor.history().stops == 0);  // a planned end is no stop
-  // The next start gets the whole time.
+  // The next start gets the whole time, after a rest.
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::resting && !plant.power.on());
+  plant.seconds(15 * 60 - 121);
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::resting && plant.power.restLeftMs() == 1000);
+  plant.seconds(1);
+  CHECK(plant.count(PowerEvent::rested) == 1 && plant.power.restLeftMs() == 0);
   plant.power.toggle(plant.monitor);
   plant.seconds(59.5);
   CHECK(plant.power.on());
@@ -232,6 +237,95 @@ void powerTime()
   endless.seconds(100'000);
   CHECK(endless.power.on());
   CHECK(!endless.power.limit(10) && !endless.power.limit(PowerSettings::longest + 1));
+}
+
+void powerRest()
+{
+  Rig teacher;
+  CHECK(teacher.teach());
+  const Settings learned = teacher.monitor.settings();
+  const auto minutes = [](Plant& p, double m) { p.seconds(m * 60); };
+
+  // 30 minutes and 15 minutes without any setting. Switching off and on again gives no extra time.
+  Plant plant(learned);
+  plant.power.toggle(plant.monitor);
+  minutes(plant, 20);
+  plant.power.toggle(plant.monitor);
+  minutes(plant, 14);
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::on);
+  CHECK(plant.power.leftMs() == 10 * 60'000);
+  minutes(plant, 10);
+  CHECK(!plant.power.on() && plant.power.reason() == PowerEvent::timeUp);
+
+  // Pulling the plug is no rest.
+  Plant again(learned, plant.power.settings(), plant.power.used());
+  CHECK(again.power.toggle(again.monitor) == PowerEvent::resting);
+  minutes(again, 14.9);
+  CHECK(again.power.toggle(again.monitor) == PowerEvent::resting);
+  minutes(again, 0.1);
+  CHECK(again.power.toggle(again.monitor) == PowerEvent::on && again.power.leftMs() == 30 * 60'000);
+
+  // A whole rest in between.
+  minutes(again, 29);
+  again.power.toggle(again.monitor);
+  minutes(again, 15);
+  again.power.toggle(again.monitor);
+  minutes(again, 29);
+  CHECK(again.power.on());
+
+  Plant eager(learned);
+  eager.power.rest(0);
+  CHECK(eager.power.limit(60'000));
+  eager.power.toggle(eager.monitor);
+  eager.seconds(60);
+  CHECK(!eager.power.on());
+  eager.seconds(0.25);
+  CHECK(eager.power.toggle(eager.monitor) == PowerEvent::on);
+}
+
+void powerOverload()
+{
+  Rig teacher;
+  CHECK(teacher.teach());
+  const Settings learned = teacher.monitor.settings();
+  CHECK(learned.usual == 1500);
+
+  Plant plant(learned);
+  plant.power.toggle(plant.monitor);
+  plant.bench.run.current = 9000;  // start of the motor
+  plant.seconds(2);
+  plant.bench.run.current = 2200;
+  plant.seconds(60);
+  CHECK(plant.power.on());
+  plant.bench.run.current = 2300;
+  plant.seconds(4.75);
+  CHECK(plant.power.on());
+  plant.bench.run.current = 2200;  // for a moment only
+  plant.seconds(1);
+  plant.bench.run.current = 2300;
+  plant.seconds(4.75);
+  CHECK(plant.power.on());
+  plant.seconds(0.25);
+  CHECK(!plant.power.on() && plant.count(PowerEvent::overload) == 1 && plant.power.sound());
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::resting);
+
+  // A blocked motor draws the starting current for ever.
+  Plant blocked(learned);
+  blocked.bench.run = {.vibration = 2, .current = 9000};
+  blocked.seconds(1);
+  blocked.power.toggle(blocked.monitor);
+  blocked.seconds(5);
+  CHECK(!blocked.power.on() && blocked.power.reason() == PowerEvent::overload);
+
+  // A set current works without learning. Never above what the input can measure.
+  Plant set{Settings{}};
+  set.power.trip(1000);
+  set.power.toggle(set.monitor);
+  set.seconds(5);
+  CHECK(!set.power.on() && set.power.reason() == PowerEvent::overload);
+  CHECK(set.power.tripMa(0) == 1000);
+  set.power.trip(0);
+  CHECK(set.power.tripMa(25'000) == Power::highestMa && set.power.tripMa(0) == 0);
 }
 
 void powerFaults()
@@ -307,6 +401,8 @@ int main()
   sensorFault();
   badLearning();
   powerTime();
+  powerRest();
+  powerOverload();
   powerFaults();
   rms();
   std::puts("ok");

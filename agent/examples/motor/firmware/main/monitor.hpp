@@ -15,8 +15,8 @@ namespace motor {
 constexpr std::uint32_t windowMs = 250;
 enum Channel { vibration, current, rotation, channels };
 constexpr std::array<const char *, channels> names{"vibration", "current", "rotation"};
-// Smallest difference that counts: 4 mg, 50 mA, and 0.2 pulses a second.
-constexpr std::array<float, channels> least{4.0F, 50.0F, 0.2F};
+// Smallest difference that counts: 4 mg, 100 mA, and 0.2 pulses a second.
+constexpr std::array<float, channels> least{4.0F, 100.0F, 0.2F};
 
 struct Sample {
   float vibration = 0;       // mg, RMS without gravity
@@ -29,7 +29,8 @@ struct Settings {
   std::uint32_t magic = 0;
   std::array<float, channels> limit{};  // 0 for a channel that is not used
   std::uint32_t stopMs = 3000;          // a stop counts after this time
-  static constexpr std::uint32_t valid = 0x4D4F5431;
+  float usual = 0;                      // mA, highest current while learning the running motor
+  static constexpr std::uint32_t valid = 0x4D4F5432;
   bool learned() const
   {
     return magic == valid && std::any_of(limit.begin(), limit.end(), [](float v) { return v > 0; });
@@ -112,7 +113,7 @@ public:
     const bool second = state_ == State::learnWait;
     state_ = second ? State::learnRunning : State::learnStanding;
     windows_ = 0;
-    if (second) low_.fill(1e9F);
+    if (second) low_.fill(1e9F), usual_ = 0;
     else high_.fill(0);
   }
   void cancel()
@@ -188,6 +189,7 @@ private:
     if (++windows_ <= settleWindows) return Event::none;
     for (int c = 0; c < channels; ++c) low_[c] = std::min(low_[c], value_[c]);
     if (!sensor_) low_[vibration] = 0;
+    usual_ = std::max(usual_, value_[current]);
     if (windows_ < runningWindows) return Event::none;
     Settings next = settings_;
     next.magic = Settings::valid;
@@ -198,6 +200,7 @@ private:
     }
     // Pulses come at a steady pace, so half the pace is a stop, whatever the standing motor gave.
     if (next.limit[rotation] > 0) next.limit[rotation] = low_[rotation] / 2;
+    next.usual = next.limit[current] > 0 ? usual_ : 0;
     const bool good = next.learned();
     if (good) settings_ = next;
     rest();
@@ -255,7 +258,7 @@ private:
   History history_;
   State state_ = State::unlearned;
   std::array<float, channels> value_{}, high_{}, low_{};
-  float rate_ = 0;
+  float rate_ = 0, usual_ = 0;
   std::uint32_t silent_ = 0, windows_ = 0, good_ = 0, quietMs_ = 0, startMs_ = 0;
   bool sensor_ = true, muted_ = false, started_ = false;
 };
