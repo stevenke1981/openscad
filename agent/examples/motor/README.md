@@ -32,6 +32,7 @@ N ---- breaker ------+---- J6 N
 
 - **Contactor:** coil for 110 or 220 V AC, the same voltage as at J6, with at most 1 A at pull-in. Motor rating (AC-3) for 1 HP: 22 to 25 A at 110 V, 12 A at 220 V. The name plate of the motor decides.
 - **Overload relay:** set to the current on the name plate, with its normally closed contact in series with the coil. It stays the main protection against too much current, this board is the second. A three pole relay needs the current through all three poles in series.
+- **Example for 1 HP at 220 V, 60 Hz**, from the selection table of the Shihlin catalogue: contactor S-P11 with an AC 220 V coil (55 VA at pull-in), and overload relay TH-P12 with the 6.5 A heater (5 to 8 A), or the 9 A heater (7 to 11 A) when the name plate says more than 7.5 A. Not the PP type, which is for three phases. Not tested with this board.
 - The middle screws of J5 and J6 stay empty. The frame of the motor and a metal box have to be earthed, with their own wire and not by way of this board.
 - The fuse F2 is for the board and the coil only. It is soldered in, and when it blows something is broken.
 - Clip the current transformer around **one** of the two motor wires, behind the contactor.
