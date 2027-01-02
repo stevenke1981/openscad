@@ -170,18 +170,18 @@ void badLearning()
   CHECK(!rig.monitor.stopTime(100) && rig.monitor.stopTime(10'000));
 }
 
-// The motor of this rig gets its power from the contactor.
+// The motor of this rig gets its power from both relays.
 struct Plant {
   Monitor monitor;
   Power power;
   Bench bench;
-  bool welded = false, jammed = false;
-  int events[9]{};
+  bool weldA = false, weldB = false, jammed = false;
+  int events[13]{};
   explicit Plant(const Settings& s, PowerSettings p = {}, Used u = {}) : monitor(s, {}), power(p, u) {}
   void seconds(double t)
   {
     for (int i = 0; i < static_cast<int>(t * 1000 / windowMs); ++i) {
-      bench.on = (power.on() || welded) && !jammed;
+      bench.on = (power.relayA() || weldA) && (power.relayB() || weldB) && !jammed;
       Event event;
       ++events[static_cast<int>(power.step(monitor, bench.next(), event))];
     }
@@ -314,18 +314,138 @@ void powerOverload()
   blocked.bench.run = {.vibration = 2, .current = 9000};
   blocked.seconds(1);
   blocked.power.toggle(blocked.monitor);
-  blocked.seconds(5);
+  blocked.seconds(5.25);
+  CHECK(blocked.power.on());
+  blocked.seconds(0.25);  // the relays take two windows for their test
   CHECK(!blocked.power.on() && blocked.power.reason() == PowerEvent::overload);
 
   // A set current works without learning. Never above what the input can measure.
   Plant set{Settings{}};
   set.power.trip(1000);
   set.power.toggle(set.monitor);
-  set.seconds(5);
+  set.seconds(5.5);
   CHECK(!set.power.on() && set.power.reason() == PowerEvent::overload);
   CHECK(set.power.tripMa(0) == 1000);
   set.power.trip(0);
-  CHECK(set.power.tripMa(25'000) == Power::highestMa && set.power.tripMa(0) == 0);
+  CHECK(set.power.tripMa(25'000) == Power::highestMa && set.power.tripMa(0) == 15'000);
+}
+
+// Time until the overload protection trips, with a constant current. 0 when it does not.
+double tripTime(float rated, float amperes, float heat = 0, double longest = 7200)
+{
+  Used used;
+  used.heat = heat;
+  Plant plant(Settings{}, {}, used);
+  CHECK(plant.power.motor(rated * 1000) && plant.power.limit(0));
+  plant.power.trip(Power::highestMa);
+  plant.bench.run.current = amperes * 1000;
+  plant.power.toggle(plant.monitor);
+  for (double t = 0; t < longest; t += 0.25) {
+    plant.seconds(0.25);
+    if (!plant.power.on()) {
+      CHECK(plant.power.reason() == PowerEvent::hot && plant.power.sound());
+      CHECK(plant.power.toggle(plant.monitor) == PowerEvent::resting);
+      return t;
+    }
+  }
+  return 0;
+}
+
+// The limits of IEC 60947-4-1 for class 10 A, for which a dial of 5 A is set.
+void powerHeat()
+{
+  CHECK(tripTime(5, 5.25F) == 0);
+  CHECK(tripTime(5, 6, 1) > 0);
+  const double warm = tripTime(5, 7.5F, 1);
+  CHECK(warm > 30 && warm < 120);
+  const double blocked = tripTime(4, 28.8F);
+  CHECK(blocked > 2 && blocked < 10);
+  CHECK(tripTime(8, 7.5F) == 0);  // the dial counts
+
+  // A start with six times the current for a second, every time the motor has run for 5 minutes.
+  Plant plant(Settings{});
+  plant.power.toggle(plant.monitor);
+  plant.bench.run.current = 30'000;
+  plant.seconds(1.5);
+  plant.bench.run.current = 5000;
+  plant.seconds(1700);
+  CHECK(plant.power.on());
+
+  // Heat stays over a loss of supply, and without a rest time as well.
+  PowerSettings eager;
+  eager.restMs = 0;
+  Used used;
+  used.heat = 1.2F;
+  Plant hot(Settings{}, eager, used);
+  CHECK(hot.power.toggle(hot.monitor) == PowerEvent::resting);
+  hot.seconds(120);
+  CHECK(hot.power.toggle(hot.monitor) == PowerEvent::on);
+  CHECK(!hot.power.motor(0.4F) && !hot.power.motor(10'001) && !hot.power.motor(std::nanf("")));
+}
+
+void powerRelays()
+{
+  // One relay, then both. The other one goes first at the next start.
+  Plant plant(Settings{});
+  CHECK(!plant.power.relayA() && !plant.power.relayB());
+  plant.power.toggle(plant.monitor);
+  const bool first = plant.power.relayA();
+  CHECK(plant.power.relayA() != plant.power.relayB());
+  plant.seconds(0.25);
+  CHECK(plant.power.relayA() != plant.power.relayB());
+  plant.seconds(0.25);
+  CHECK(plant.power.relayA() && plant.power.relayB());
+  plant.power.toggle(plant.monitor);
+  CHECK(!plant.power.relayA() && !plant.power.relayB());
+  plant.power.toggle(plant.monitor);
+  CHECK(plant.power.relayA() != first);
+  // Also when the plug is pulled after every use.
+  Used used;
+  for (const bool expected : {first, !first, first}) {
+    Plant next(Settings{}, {}, used);
+    next.power.toggle(next.monitor);
+    CHECK(next.power.relayA() == expected);
+    used = next.power.used();
+  }
+
+  // One welded relay shows at the second start at the latest. The other one still switches off.
+  for (const bool a : {true, false}) {
+    Plant weld(Settings{});
+    (a ? weld.weldA : weld.weldB) = true;
+    for (int i = 0; i < 2 && !weld.count(PowerEvent::welded); ++i) {
+      weld.power.toggle(weld.monitor);
+      weld.seconds(2);
+      if (weld.power.on()) weld.power.toggle(weld.monitor);
+      weld.seconds(2);
+      CHECK(!weld.bench.on);
+    }
+    CHECK(weld.count(PowerEvent::welded) == 1 && weld.power.sound());
+    // For good, also after a loss of supply and a rest.
+    Plant again(Settings{}, weld.power.settings(), weld.power.used());
+    again.seconds(3600);
+    CHECK(again.power.toggle(again.monitor) == PowerEvent::welded && !again.power.on());
+    again.power.repaired();
+    CHECK(again.power.toggle(again.monitor) == PowerEvent::on);
+  }
+
+  // The STOP loop. The motor stays off when the loop closes again.
+  Plant stop(Settings{});
+  stop.power.toggle(stop.monitor);
+  stop.seconds(10);
+  CHECK(stop.power.loop(true) == PowerEvent::none && stop.power.on());
+  CHECK(stop.power.loop(false) == PowerEvent::stopKey && !stop.power.on() && !stop.power.sound());
+  CHECK(stop.power.toggle(stop.monitor) == PowerEvent::noLoop && !stop.power.on());
+  CHECK(stop.power.loop(true) == PowerEvent::none && !stop.power.on());
+  CHECK(stop.power.toggle(stop.monitor) == PowerEvent::on);
+
+  // Both welded, without learning.
+  Plant both(Settings{});
+  both.power.toggle(both.monitor);
+  both.seconds(2);
+  both.power.toggle(both.monitor);
+  both.weldA = both.weldB = true;
+  both.seconds(31);
+  CHECK(both.count(PowerEvent::stillRuns) == 1 && both.power.sound());
 }
 
 void powerFaults()
@@ -363,7 +483,7 @@ void powerFaults()
   Plant weld(learned);
   weld.power.toggle(weld.monitor);
   weld.seconds(30);
-  weld.welded = true;
+  weld.weldA = weld.weldB = true;
   weld.power.toggle(weld.monitor);
   weld.seconds(29);
   CHECK(!weld.power.sound());
@@ -371,14 +491,14 @@ void powerFaults()
   CHECK(weld.count(PowerEvent::stillRuns) == 1 && weld.power.sound());
   weld.power.acknowledge();
   CHECK(weld.power.sound());
-  weld.welded = false;
+  weld.weldA = weld.weldB = false;
   weld.seconds(1);
   CHECK(!weld.power.sound());
 
-  // Without a contactor the board only watches.
+  // When something else switches the motor, the board only watches.
   Plant watch(learned);
   watch.power.control(false);
-  watch.welded = true;
+  watch.weldA = watch.weldB = true;
   CHECK(watch.power.toggle(watch.monitor) == PowerEvent::none);
   watch.seconds(7200);
   CHECK(watch.monitor.relay() && !watch.power.on() && !watch.power.sound());
@@ -403,6 +523,8 @@ int main()
   powerTime();
   powerRest();
   powerOverload();
+  powerHeat();
+  powerRelays();
   powerFaults();
   rms();
   std::puts("ok");

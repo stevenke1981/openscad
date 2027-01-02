@@ -75,6 +75,7 @@ for (const p of design.parts) {
     child(child(model, "offset"), "xyz").splice(1, 3, ...offset.map(String));
     if (turn) child(child(model, "rotate"), "xyz").splice(1, 3, ...turn.map(String));
   }
+  if (design.boxes?.[p.lib]) child(body, "model")[1] = q("${KIPRJMOD}/" + p.lib + ".wrl");
   const at = body.indexOf(child(body, "layer")) + 1;
   body.splice(at, 0, ["at", n(p.x), y(p.y), n(p.rotation)]);
   out.push(write(body));
@@ -93,6 +94,10 @@ for (const p of assembly.planes) {
 out.push(`(gr_rect (start 0 0) (end ${w} ${h}) (stroke (width 0.1) (type solid)) (fill no) (layer "Edge.Cuts"))`);
 for (const [x1, y1, x2, y2] of design.lines ?? []) out.push(
   `(gr_line (start ${x1} ${y(y1)}) (end ${x2} ${y(y2)}) (stroke (width 0.3) (type dash)) (layer "F.SilkS"))`);
+// VRML counts in tenths of an inch.
+for (const [lib, boxes] of Object.entries(design.boxes ?? {})) fs.writeFileSync(path.join(root, lib + ".wrl"), ["#VRML V2.0 utf8",
+  ...boxes.map(([x1, y1, x2, y2, z1, z2, color]) => `Transform { translation ${[x1 + x2, -y1 - y2, z1 + z2].map(v => n(v / 5.08)).join(" ")} children Shape {
+ appearance Appearance { material Material { diffuseColor ${color} } } geometry Box { size ${[x2 - x1, y2 - y1, z2 - z1].map(v => n(v / 2.54)).join(" ")} } } }`)].join("\n") + "\n");
 if (design.kicadDru) fs.writeFileSync(path.join(root, design.name + ".kicad_dru"), design.kicadDru);
 for (const [text, x, yy, size, justify] of design.labels) out.push(
   `(gr_text ${q(text)} (at ${n(x)} ${y(yy)}) (layer "F.SilkS") (effects (font (size ${size} ${size}) (thickness ${+(size * 0.15).toFixed(3)}))${justify ? ` (justify ${justify})` : ""}))`);

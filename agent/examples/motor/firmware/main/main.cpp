@@ -101,7 +101,8 @@ private:
   std::uint32_t samples_ = 0;
 };
 
-// Current transformer 2000:1 with 50 ohm, 25 mV for each ampere.
+// ACS758LCB-050B at 3.3 V: 40 mV for each ampere at 5 V, in proportion to the supply. The mean is no
+// current.
 class Current
 {
 public:
@@ -146,7 +147,7 @@ public:
         rms_.add(static_cast<float>(mv));
       }
   }
-  float take() { return std::sqrt(rms_.take()) * 40; }
+  float take() { return std::sqrt(rms_.take()) * (1000 / (40 * 3.3F / 5)); }
 
 private:
   adc_continuous_handle_t adc_ = nullptr;
@@ -268,7 +269,7 @@ public:
   {
     gpio_config_t out{};
     out.pin_bit_mask = 1ULL << pin::RELAY | 1ULL << pin::BUZZ | 1ULL << pin::LEDR | 1ULL << pin::LEDS |
-                       1ULL << pin::POWER | 1ULL << pin::LEDP;
+                       1ULL << pin::POWERA | 1ULL << pin::POWERB | 1ULL << pin::LEDP;
     out.mode = GPIO_MODE_OUTPUT;
     ESP_ERROR_CHECK(gpio_config(&out));
     gpio_config_t key{};
@@ -276,6 +277,10 @@ public:
     key.mode = GPIO_MODE_INPUT;
     key.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&key));
+    gpio_config_t loop{};
+    loop.pin_bit_mask = 1ULL << pin::LOOP;
+    loop.mode = GPIO_MODE_INPUT;
+    ESP_ERROR_CHECK(gpio_config(&loop));
     ESP_ERROR_CHECK(esp_task_wdt_add(nullptr));
 
     std::int64_t next = esp_timer_get_time() + windowMs * 1000;
@@ -284,6 +289,7 @@ public:
       esp_task_wdt_reset();
       accelerometer_.poll();
       current_.poll();
+      report(power_.loop(gpio_get_level(io(pin::LOOP)) != 0));
       button();
       startKey();
       if (std::string line; console_.read(line)) command(line);
@@ -332,24 +338,32 @@ private:
   void report(PowerEvent event)
   {
     if (event == PowerEvent::none) return;
-    static constexpr const char *text[]{"",
-                                        "motor power on",
-                                        "motor power off",
-                                        "time is up, motor power off",
-                                        "motor stands, motor power off",
-                                        "MOTOR STILL RUNS WITHOUT POWER. Check the contactor",
-                                        "TOO MUCH CURRENT, motor power off",
-                                        "the motor has to rest first",
-                                        "the motor has rested"};
+    static constexpr const char *text[]{
+      "",
+      "motor power on",
+      "motor power off",
+      "time is up, motor power off",
+      "motor stands, motor power off",
+      "MOTOR STILL HAS POWER. Switch the breaker off: both relays have welded",
+      "TOO MUCH CURRENT, motor power off",
+      "the motor has to rest first",
+      "the motor has rested",
+      "MOTOR TOO HOT, motor power off",
+      "A RELAY HAS WELDED. Switch the breaker off and change K2 and K3, "
+      "then send: repaired",
+      "STOP, motor power off",
+      "no start: STOP is pressed, its loop is open, or mains is missing"};
     console_.print("%lu s: %s\r\n", static_cast<unsigned long>(ms() / 1000),
                    text[static_cast<int>(event)]);
     // Learning needs a motor that runs to the end.
     if (event == PowerEvent::off || event == PowerEvent::timeUp || event == PowerEvent::stopped ||
-        event == PowerEvent::overload)
+        event == PowerEvent::overload || event == PowerEvent::hot || event == PowerEvent::welded ||
+        event == PowerEvent::stopKey)
       monitor_.cancel();
-    if (event == PowerEvent::resting) {
+    if (event == PowerEvent::welded) beepUntil_ = ms() + 300;
+    if (event == PowerEvent::resting || event == PowerEvent::noLoop) {
       beepUntil_ = ms() + 300;
-      console_.print("%.1f min left\r\n", power_.restLeftMs() / 6e4);
+      if (event == PowerEvent::resting) console_.print("%.1f min left\r\n", power_.restLeftMs() / 6e4);
     } else {
       saveUsed();
     }
@@ -366,11 +380,15 @@ private:
   void status()
   {
     const auto& p = power_.settings();
-    if (!p.control) console_.print("no contactor | ");
+    if (!p.control) console_.print("relays not used | ");
     else
       console_.print("power %s, limit %.1f min, left %.1f min, cut when stopped %s | ",
                      power_.on() ? "ON" : "off", p.limitMs / 6e4, power_.leftMs() / 6e4,
                      p.cutStopped ? "yes" : "no");
+    if (p.control)
+      console_.print("motor %.1f A, heat %.0f %%, STOP loop %s%s | ", p.motorMa / 1e3,
+                     power_.used().heat / Power::hotLimit * 100, power_.loopClosed() ? "closed" : "OPEN",
+                     power_.used().welded ? ", RELAY WELDED" : "");
     if (p.control)
       console_.print("rest %.1f min, left %.1f min, trips above %.1f A | ", p.restMs / 6e4,
                      power_.restLeftMs() / 6e4, power_.tripMa(monitor_.settings().usual) / 1e3);
@@ -406,16 +424,21 @@ private:
     else if (line == "off") {
       if (power_.on()) report(power_.toggle(monitor_));
     } else if (line == "cut on" || line == "cut off") power_.cutStopped(line == "cut on"), savePower();
-    else if (line == "contactor on" || line == "contactor off")
-      power_.control(line == "contactor on"), savePower();
-    else if (line.starts_with("rest ")) {
+    else if (line == "relays on" || line == "relays off")
+      power_.control(line == "relays on"), savePower();
+    else if (line == "repaired") power_.repaired(), saveUsed();
+    else if (line.starts_with("motor ")) {
+      if (!power_.motor(static_cast<float>(number(line.substr(6)) * 1000)))
+        return console_.print("0.5 to 10 A, the current on the name plate\r\n");
+      savePower();
+    } else if (line.starts_with("rest ")) {
       const double minutes = number(line.substr(5));
       if (!(minutes >= 0 && minutes <= 1440)) return console_.print("0 to 1440 minutes\r\n");
       power_.rest(static_cast<std::uint32_t>(minutes * 60'000)), savePower();
     } else if (line.starts_with("trip ")) {
       const double amperes = number(line.substr(5));
-      if (!(amperes == 0 || (amperes >= 0.5 && amperes <= 30)))
-        return console_.print("0.5 to 30 A, or 0 for 1.5 times the learned current\r\n");
+      if (!(amperes == 0 || (amperes >= 0.5 && amperes <= 35)))
+        return console_.print("0.5 to 35 A, or 0 for 1.5 times the learned current\r\n");
       power_.trip(static_cast<float>(amperes * 1000)), savePower();
     } else if (line.starts_with("limit ")) {
       const double minutes = number(line.substr(6));
@@ -432,7 +455,8 @@ private:
     } else {
       return console_.print(
         "status, log, learn, next, cancel, ack, clear, time <seconds>,\r\n"
-        "off, limit <minutes>, rest <minutes>, trip <amperes>, cut on|off, contactor on|off\r\n");
+        "off, motor <amperes>, limit <minutes>, rest <minutes>, trip <amperes>, cut on|off,\r\n"
+        "relays on|off, repaired\r\n");
     }
     console_.print("ok\r\n");
   }
@@ -497,7 +521,8 @@ private:
     case State::fault:   red = fast; break;
     }
     if (power_.stillRuns()) red = fast;
-    gpio_set_level(io(pin::POWER), power_.on());
+    gpio_set_level(io(pin::POWERA), power_.relayA());
+    gpio_set_level(io(pin::POWERB), power_.relayB());
     gpio_set_level(io(pin::LEDP), power_.on() || (power_.restLeftMs() && slow));
     gpio_set_level(io(pin::LEDR), green);
     gpio_set_level(io(pin::LEDS), red);
