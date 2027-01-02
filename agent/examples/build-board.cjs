@@ -166,7 +166,9 @@ const unrouted = report => report.drc.violations.filter(v => v.type === "disconn
 
 // Copper is added to the design while routing and the project is created once from the result.
 function copper(extra) {
-  for (const c of extra) design0.board[c.collection].push(c.after);
+  // A branch may leave its net at a via that is there already.
+  const there = c => c.collection === "vias" && design0.board.vias.some(v => v.net === c.after.net && Math.hypot(v.x - c.after.x, v.y - c.after.y) < 1e-3);
+  for (const c of extra) if (!there(c)) design0.board[c.collection].push(c.after);
   const made = call("eda", {action: "create", id: design.name, design: design0}, [0, 3]);
   project = made.project ?? made;
 }

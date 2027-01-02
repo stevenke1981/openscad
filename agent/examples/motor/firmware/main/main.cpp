@@ -1,6 +1,7 @@
 // ESP32-S3 side of the motor monitor: sensors, button, lamps, relay, USB serial port and flash storage.
 #include "monitor.hpp"
 #include "pins.hpp"
+#include "power.hpp"
 
 #include <driver/gpio.h>
 #include <driver/i2c_master.h>
@@ -266,11 +267,12 @@ public:
   void run()
   {
     gpio_config_t out{};
-    out.pin_bit_mask = 1ULL << pin::RELAY | 1ULL << pin::BUZZ | 1ULL << pin::LEDR | 1ULL << pin::LEDS;
+    out.pin_bit_mask = 1ULL << pin::RELAY | 1ULL << pin::BUZZ | 1ULL << pin::LEDR | 1ULL << pin::LEDS |
+                       1ULL << pin::POWER | 1ULL << pin::LEDP;
     out.mode = GPIO_MODE_OUTPUT;
     ESP_ERROR_CHECK(gpio_config(&out));
     gpio_config_t key{};
-    key.pin_bit_mask = 1ULL << pin::BOOT;
+    key.pin_bit_mask = 1ULL << pin::BOOT | 1ULL << pin::START;
     key.mode = GPIO_MODE_INPUT;
     key.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&key));
@@ -283,6 +285,7 @@ public:
       accelerometer_.poll();
       current_.poll();
       button();
+      startKey();
       if (std::string line; console_.read(line)) command(line);
       if (esp_timer_get_time() >= next) {
         next += windowMs * 1000;
@@ -291,7 +294,10 @@ public:
         sample.vibration = accelerometer_.take(sample.sensor);
         sample.current = current_.take();
         sample.pulses = pulses_.take();
-        report(monitor_.step(sample));
+        Event event;
+        const PowerEvent power = power_.step(monitor_, sample, event);
+        report(event);
+        report(power);
         if (log_ && windows % 4 == 0) status();
         if (windows % (600'000 / windowMs) == 0) store_.save("history", monitor_.history());
       }
@@ -322,8 +328,37 @@ private:
     if (event == Event::learned || event == Event::learnFailed) status();
   }
 
+  void report(PowerEvent event)
+  {
+    if (event == PowerEvent::none) return;
+    static constexpr const char *text[]{"",
+                                        "motor power on",
+                                        "motor power off",
+                                        "time is up, motor power off",
+                                        "motor stands, motor power off",
+                                        "MOTOR STILL RUNS WITHOUT POWER. Check the contactor"};
+    console_.print("%lu s: %s\r\n", static_cast<unsigned long>(ms() / 1000),
+                   text[static_cast<int>(event)]);
+    // Learning needs a motor that runs to the end.
+    if (event != PowerEvent::on && event != PowerEvent::stillRuns) monitor_.cancel();
+  }
+
+  // Learning starts with a standing motor.
+  void learn()
+  {
+    if (power_.on()) return console_.print("switch the motor off first\r\n");
+    monitor_.learn();
+    console_.print("learning. The motor has to stand still now\r\n");
+  }
+
   void status()
   {
+    const auto& p = power_.settings();
+    if (!p.control) console_.print("no contactor | ");
+    else
+      console_.print("power %s, limit %.1f min, left %.1f min, cut when stopped %s | ",
+                     power_.on() ? "ON" : "off", p.limitMs / 6e4, power_.leftMs() / 6e4,
+                     p.cutStopped ? "yes" : "no");
     const auto& h = monitor_.history();
     const auto& s = monitor_.settings();
     console_.print("%s | stops %lu%s, last %.1f s, longest %.1f s, standing %.0f s, running %.0f s",
@@ -343,8 +378,7 @@ private:
   {
     if (line == "status") return status();
     if (line == "learn" && !monitor_.learning()) {
-      monitor_.learn();
-      return console_.print("learning. The motor has to stand still now\r\n");
+      return learn();
     }
     if (line == "next" && monitor_.state() == State::learnWait) {
       monitor_.learn();
@@ -354,20 +388,37 @@ private:
     else if (line == "ack") acknowledge();
     else if (line == "clear") monitor_.clear(), store_.save("history", monitor_.history());
     else if (line == "log") log_ = !log_;
-    else if (line.starts_with("time ")) {
+    else if (line == "off") {
+      if (power_.on()) report(power_.toggle(monitor_));
+    } else if (line == "cut on" || line == "cut off") power_.cutStopped(line == "cut on"), savePower();
+    else if (line == "contactor on" || line == "contactor off")
+      power_.control(line == "contactor on"), savePower();
+    else if (line.starts_with("limit ")) {
+      char *end = nullptr;
+      const double minutes = std::strtod(line.data() + 6, &end);
+      if (end == line.data() + 6 || !(minutes >= 0 && minutes <= 1440) ||
+          !power_.limit(static_cast<std::uint32_t>(minutes * 60'000)))
+        return console_.print("0.1 to 1440 minutes, or 0 for no limit\r\n");
+      savePower();
+    } else if (line.starts_with("time ")) {
       const double seconds = std::atof(line.data() + 5);
       if (!(seconds > 0 && seconds < 1000) ||
           !monitor_.stopTime(static_cast<std::uint32_t>(seconds * 1000)))
         return console_.print("0.5 to 600 seconds\r\n");
       store_.save("settings", monitor_.settings());
     } else {
-      return console_.print("status, log, learn, next, cancel, ack, clear, time <seconds>\r\n");
+      return console_.print(
+        "status, log, learn, next, cancel, ack, clear, time <seconds>,\r\n"
+        "off, limit <minutes>, cut on|off, contactor on|off\r\n");
     }
     console_.print("ok\r\n");
   }
 
+  void savePower() { store_.save("power", power_.settings()); }
+
   void acknowledge()
   {
+    power_.acknowledge();
     monitor_.acknowledge();
     store_.save("history", monitor_.history());
   }
@@ -378,7 +429,7 @@ private:
     const bool down = gpio_get_level(io(pin::BOOT)) == 0;
     if (down) {
       if (held_ < 1000) ++held_;
-      if (held_ == 300) monitor_.learning() ? monitor_.cancel() : monitor_.learn();
+      if (held_ == 300) monitor_.learning() ? monitor_.cancel() : learn();
       return;
     }
     if (held_ >= 3 && held_ < 300) {
@@ -386,6 +437,13 @@ private:
       else if (!monitor_.learning()) acknowledge();
     }
     held_ = 0;
+  }
+
+  // Acts once for each press that lasts 50 ms.
+  void startKey()
+  {
+    pressed_ = gpio_get_level(io(pin::START)) == 0 ? std::min(pressed_ + 1, 1000) : 0;
+    if (pressed_ == 5) report(power_.toggle(monitor_));
   }
 
   void show()
@@ -399,14 +457,20 @@ private:
     case State::learnWait:     green = slow; break;
     case State::learnRunning:  green = fast; break;
     case State::starting:      break;
-    case State::running:       green = true, red = !monitor_.history().seen && slow; break;
-    case State::stopped:       red = true; break;
-    case State::fault:         red = fast; break;
+    case State::off:
+      red = power_.reason() != PowerEvent::none || (!monitor_.history().seen && slow);
+      break;
+    case State::running: green = true, red = !monitor_.history().seen && slow; break;
+    case State::stopped: red = true; break;
+    case State::fault:   red = fast; break;
     }
+    if (power_.stillRuns()) red = fast;
+    gpio_set_level(io(pin::POWER), power_.on());
+    gpio_set_level(io(pin::LEDP), power_.on());
     gpio_set_level(io(pin::LEDR), green);
     gpio_set_level(io(pin::LEDS), red);
     gpio_set_level(io(pin::RELAY), monitor_.relay());
-    gpio_set_level(io(pin::BUZZ), monitor_.sound() && slow);
+    gpio_set_level(io(pin::BUZZ), (monitor_.sound() || power_.sound()) && slow);
   }
 
   Console console_;
@@ -415,7 +479,9 @@ private:
   Current current_;
   Pulses pulses_;
   Monitor monitor_{store_.load<Settings>("settings"), store_.load<History>("history")};
+  Power power_{store_.load<PowerSettings>("power")};
   int held_ = 0;
+  int pressed_ = 1000;  // START has to be released once after power on
   bool log_ = false;
 };
 }  // namespace

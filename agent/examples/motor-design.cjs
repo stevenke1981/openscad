@@ -34,8 +34,9 @@ const two = lib => (ref, value, x, y, rotation, a, b, use) => ({ref, lib, value,
 const r = two("R"), c = two("C"), led = two("LED"), d = two("DIODE");
 
 // Module pin to GPIO and net. Strapping pins other than the BOOT key stay free.
-const signals = {17: [9, "CT"], 18: [10, "PULSE"], 19: [11, "SDA"], 20: [12, "SCL"], 22: [14, "RELAY"], 23: [21, "BUZZ"],
-  24: [47, "LEDR"], 25: [48, "LEDS"], 27: [0, "BOOT"]};
+const signals = {17: [9, "CT"], 18: [10, "PULSE"], 19: [11, "SDA"], 20: [12, "SCL"], 21: [13, "POWER"], 22: [14, "RELAY"], 23: [21, "BUZZ"],
+  24: [47, "LEDR"], 25: [48, "LEDS"], 27: [0, "BOOT"],
+  38: [2, "LEDP"], 39: [1, "START"]};
 exports.gpio = Object.fromEntries(Object.values(signals));
 const moduleNets = {1: G, 2: V, 3: "EN", 40: G, 41: G, 13: "DM", 14: "DP"};
 for (const [number, [, net]] of Object.entries(signals)) moduleNets[number] = net;
@@ -83,7 +84,22 @@ exports.parts = [
   r("R14", 100, 82.5, 31, 90, "RGATE", "RELAY", "Gate series"),
   r("R15", 10000, 84.5, 25.8, 90, G, "RGATE", "Relay off while the controller starts"),
 
-  {ref: "BZ1", lib: "BUZZER", value: "TMB12A05", x: 68.2, y: 38.5, rotation: 0, use: "Alarm sound", nets: {1: "V5", 2: "BZ"}},
+  // Motor power. This relay switches the coil of a contactor outside. It is open at rest, also without supply.
+  {ref: "J5", lib: "TERM2", value: "CONTACTOR", x: 44.5, y: 6.3, rotation: 0, use: "To the 24 V coil circuit of the contactor", nets: {1: "PNO", 2: "PCOM"}},
+  {ref: "K2", lib: "RELAY", value: "SRD-05VDC-SL-C", x: 47.5, y: 29.5, rotation: 180, use: "Motor power, by way of a contactor",
+    nets: {1: "PCOM", 2: "V5", 3: "PNO", 5: "PCOIL"}, open: ["4"]},
+  d("D6", "1N4148W", 52, 25, 90, "V5", "PCOIL", "Coil discharge"),
+  {ref: "Q3", lib: "NFET", value: "AO3400A", x: 52.3, y: 30.4, rotation: 90, use: "Relay driver", nets: {1: "PGATE", 2: G, 3: "PCOIL"}},
+  r("R20", 100, 51.5, 20.2, 0, "POWER", "PGATE", "Gate series"),
+  r("R21", 10000, 51.5, 18.2, 0, G, "PGATE", "Motor off while the controller starts"),
+  {...base.parts.find(p => p.ref === "SW2"), ref: "SW3", value: "START", x: 68.3, use: "Motor on and off",
+    nets: Object.fromEntries(Object.entries(base.parts.find(p => p.ref === "SW2").nets).map(([k, v]) => [k, v === "BOOT" ? "START" : v]))},
+  r("R22", 10000, 64, 50.6, 0, "START", V, "START pull-up"),
+  c("C12", 1e-7, 64, 48.6, 0, "START", G, "Keeps noise of the contactor away from START"),
+  led("LED4", "yellow-green", 78, 45.1, 0, G, "LED4A", "Motor power is on"),
+  r("R23", 1000, 74.4, 45.1, 0, "LEDP", "LED4A", "LED4 current"),
+
+  {ref: "BZ1", lib: "BUZZER", value: "TMB12A05", x: 68.2, y: 37.7, rotation: 0, use: "Alarm sound", nets: {1: "V5", 2: "BZ"}},
   d("D5", "1N4148W", 60.5, 38.5, 90, "V5", "BZ", "Buzzer discharge"),
   {ref: "Q2", lib: "NFET", value: "AO3400A", x: 56.5, y: 36.5, rotation: 180, use: "Buzzer driver", nets: {1: "BGATE", 2: G, 3: "BZ"}},
   r("R16", 100, 52, 36.5, 0, "BUZZ", "BGATE", "Gate series"),
@@ -97,14 +113,14 @@ exports.parts = [
 for (const p of exports.parts) if (p.ref === "LED2") p.value = "yellow-green";
 
 exports.board = base.board;
-exports.classes = [{id: "power", nets: ["VBUS", "V5"], minWidth: 0.3}, {id: "contact", nets: ["NO", "NC", "COM"], minWidth: 1}];
+exports.classes = [{id: "power", nets: ["VBUS", "V5"], minWidth: 0.3}, {id: "contact", nets: ["NO", "NC", "COM", "PNO", "PCOM"], minWidth: 1}];
 exports.traces = base.traces;
 exports.vias = base.vias;
 exports.planeNets = base.planeNets;
-exports.routes = [["VBUS", 0.4], ["DP", 0.2], ["DM", 0.2], ["COM", 1.2], ["NO", 1.2], ["NC", 1.2], ["V5", 0.5], ["COIL", 0.3], ["BZ", 0.3]];
+exports.routes = [["VBUS", 0.4], ["DP", 0.2], ["DM", 0.2], ["COM", 1.2], ["NO", 1.2], ["NC", 1.2], ["PCOM", 1.2], ["PNO", 1.2], ["V5", 0.5], ["COIL", 0.3], ["PCOIL", 0.3], ["BZ", 0.3]];
 
 const item = (maker, mpn, lcsc) => ({maker, mpn, lcsc});
-exports.orders = {...orders, LED3: orders.LED4, LED4: undefined,
+exports.orders = {...orders, LED3: orders.LED4, LED4: orders.LED,
   ESP32: item("Espressif", "ESP32-S3-WROOM-1-N8", "C2913198"),
   ACCEL: item("STMicroelectronics", "LIS2DW12TR", "C189624"),
   NFET: item("Alpha & Omega", "AO3400A", "C20917"),
@@ -122,11 +138,11 @@ exports.models = base.models;
 exports.show = base.show;
 exports.kicadRules = base.kicadRules;
 exports.labels = [
-  ["MOTOR RUN MONITOR", 33, 32, 1.6], ["NO MAINS VOLTAGE ON THIS BOARD", 33, 29.4, 0.9],
-  ["RESET", 25, 44.3, 0.8], ["SET", 59.5, 54, 0.8], ["RUN", 82, 52, 0.9], ["STOP", 82.2, 48.5, 0.9],
+  ["MOTOR RUN MONITOR", 15.2, 34, 1.4], ["NO MAINS VOLTAGE ON THIS BOARD", 15.2, 31.5, 0.85],
+  ["RESET", 25, 44.3, 0.8], ["SET", 59.5, 54, 0.8], ["START/OFF", 68.3, 54, 0.8], ["POWER", 82.6, 45.1, 0.8], ["COIL 24V", 47, 11.3, 0.8], ["RUN", 82, 52, 0.9], ["STOP", 82.2, 48.5, 0.9],
   ["5V", 14, 11.6, 0.8], ["SIG", 19, 11.1, 0.7], ["GND", 24.6, 11.1, 0.8], ["CT", 35.5, 11.2, 0.9],
   ["RUN", 56, 11.6, 0.8], ["COM", 61, 11.6, 0.8], ["STOP", 66, 11.6, 0.8],
 ];
 exports.refs = {C5: null, R3: [27.2, 55.3], C6: [27.2, 54.1], U3: [5.9, 15.2], C7: [5.9, 17], C8: [5.9, 18.8], R6: [5.9, 22], R7: [5.9, 23.8],
   R8: [17.7, 16.2], R9: [20.6, 16.2], C9: [24.2, 16.2], R10: [30.8, 16.2], R11: [33.4, 16.2], R12: [36, 16.2], C10: [38.7, 16.2], C11: [38.5, 21],
-  R17: [52, 33], J2: [10, 9.6], J3: [29, 9.6], J4: [52, 9.6]};
+  R17: [52, 33], R21: [51.5, 16.8], C12: [64, 47.2], J2: [10, 9.6], J3: [29, 9.6], J4: [54.6, 13], J5: [41.6, 11.3]};

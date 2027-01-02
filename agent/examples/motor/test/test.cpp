@@ -1,5 +1,5 @@
 // The decision code of the firmware with made up motors.
-#include "../firmware/main/monitor.hpp"
+#include "../firmware/main/power.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -170,6 +170,126 @@ void badLearning()
   CHECK(!rig.monitor.stopTime(100) && rig.monitor.stopTime(10'000));
 }
 
+// The motor of this rig gets its power from the contactor.
+struct Plant {
+  Monitor monitor;
+  Power power;
+  Bench bench;
+  bool welded = false, jammed = false;
+  int events[6]{};
+  explicit Plant(const Settings& s, PowerSettings p = {}) : monitor(s, {}), power(p) {}
+  void seconds(double t)
+  {
+    for (int i = 0; i < static_cast<int>(t * 1000 / windowMs); ++i) {
+      bench.on = (power.on() || welded) && !jammed;
+      Event event;
+      ++events[static_cast<int>(power.step(monitor, bench.next(), event))];
+    }
+  }
+  int count(PowerEvent e) const { return events[static_cast<int>(e)]; }
+};
+
+void powerTime()
+{
+  Rig teacher;
+  CHECK(teacher.teach());
+  const Settings learned = teacher.monitor.settings();
+
+  Plant plant(learned);
+  plant.seconds(60);
+  CHECK(!plant.power.on() && !plant.power.sound());  // never starts alone
+  CHECK(plant.monitor.state() == State::off && plant.monitor.history().stops == 0);
+  CHECK(plant.power.limit(60'000));
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::on);
+  plant.seconds(59.5);
+  CHECK(plant.power.on() && plant.monitor.relay());
+  plant.seconds(0.5);
+  CHECK(!plant.power.on() && plant.count(PowerEvent::timeUp) == 1 && plant.power.sound());
+  plant.seconds(120);
+  CHECK(!plant.power.on() && !plant.power.sound() && plant.power.reason() == PowerEvent::timeUp);
+  CHECK(plant.monitor.history().stops == 0);  // a planned end is no stop
+  // The next start gets the whole time.
+  plant.power.toggle(plant.monitor);
+  plant.seconds(59.5);
+  CHECK(plant.power.on());
+  CHECK(plant.power.toggle(plant.monitor) == PowerEvent::off && !plant.power.sound());
+
+  // The time works without learning and with a dead sensor.
+  for (const Settings& s : {Settings{}, learned}) {
+    Plant blind(s);
+    blind.bench.sensor = false;
+    CHECK(blind.power.limit(60'000));
+    blind.power.toggle(blind.monitor);
+    blind.seconds(59.5);
+    CHECK(blind.power.on());
+    blind.seconds(0.5);
+    CHECK(!blind.power.on());
+  }
+
+  Plant endless(learned);
+  CHECK(endless.power.limit(0));
+  endless.power.toggle(endless.monitor);
+  endless.seconds(100'000);
+  CHECK(endless.power.on());
+  CHECK(!endless.power.limit(10) && !endless.power.limit(PowerSettings::longest + 1));
+}
+
+void powerFaults()
+{
+  Rig teacher;
+  CHECK(teacher.teach());
+  const Settings learned = teacher.monitor.settings();
+
+  // The motor jams on the way, or never starts.
+  Plant plant(learned);
+  plant.power.toggle(plant.monitor);
+  plant.seconds(30);
+  plant.jammed = true;
+  plant.seconds(2.5);
+  CHECK(plant.power.on());
+  plant.seconds(1);
+  CHECK(!plant.power.on() && plant.power.reason() == PowerEvent::stopped && plant.power.sound());
+  CHECK(plant.monitor.history().stops == 1);
+  plant.power.acknowledge();
+  CHECK(!plant.power.sound());
+  plant.power.toggle(plant.monitor);
+  plant.seconds(9.5);
+  CHECK(plant.power.on());
+  plant.seconds(1);
+  CHECK(!plant.power.on());
+
+  Plant stay(learned);
+  stay.power.cutStopped(false);
+  stay.power.toggle(stay.monitor);
+  stay.seconds(30);
+  stay.jammed = true;
+  stay.seconds(30);
+  CHECK(stay.power.on() && stay.monitor.sound());
+
+  Plant weld(learned);
+  weld.power.toggle(weld.monitor);
+  weld.seconds(30);
+  weld.welded = true;
+  weld.power.toggle(weld.monitor);
+  weld.seconds(29);
+  CHECK(!weld.power.sound());
+  weld.seconds(2);
+  CHECK(weld.count(PowerEvent::stillRuns) == 1 && weld.power.sound());
+  weld.power.acknowledge();
+  CHECK(weld.power.sound());
+  weld.welded = false;
+  weld.seconds(1);
+  CHECK(!weld.power.sound());
+
+  // Without a contactor the board only watches.
+  Plant watch(learned);
+  watch.power.control(false);
+  watch.welded = true;
+  CHECK(watch.power.toggle(watch.monitor) == PowerEvent::none);
+  watch.seconds(7200);
+  CHECK(watch.monitor.relay() && !watch.power.on() && !watch.power.sound());
+}
+
 void rms()
 {
   Rms r;
@@ -186,6 +306,8 @@ int main()
   brokenBelt();
   sensorFault();
   badLearning();
+  powerTime();
+  powerFaults();
   rms();
   std::puts("ok");
 }

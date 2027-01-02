@@ -52,7 +52,8 @@ enum class State : std::uint8_t {
   fault,
   learnStanding,
   learnWait,
-  learnRunning
+  learnRunning,
+  off
 };
 enum class Event : std::uint8_t {
   none,
@@ -64,14 +65,15 @@ enum class Event : std::uint8_t {
   learned,
   learnFailed
 };
-constexpr std::array<const char *, 8> stateNames{"not learned",
+constexpr std::array<const char *, 9> stateNames{"not learned",
                                                  "starting",
                                                  "running",
                                                  "STOPPED",
                                                  "SENSOR FAULT",
                                                  "learning standing motor",
                                                  "waiting for the running motor",
-                                                 "learning running motor"};
+                                                 "learning running motor",
+                                                 "switched off"};
 
 class Monitor
 {
@@ -81,11 +83,19 @@ public:
     rest();
   }
 
-  // One window of samples. Call it every 250 ms.
-  Event step(const Sample& s)
+  // One window of samples. Call it every 250 ms. A motor without power may stand, and after power on it
+  // gets `spinUpMs` before a standing motor counts as a stop.
+  Event step(const Sample& s, bool powered = true, std::uint32_t spinUpMs = 0)
   {
     value_ = {s.vibration, s.current, rate(s.pulses)};
     sensor_ = s.sensor;
+    if (!learning() && state_ != State::unlearned) {
+      if (!powered) {
+        state_ = State::off;
+        return Event::none;
+      }
+      if (state_ == State::off) rest(), startMs_ = spinUpMs;
+    }
     switch (state_) {
     case State::learnStanding: return learnStanding();
     case State::learnRunning:  return learnRunning();
@@ -127,6 +137,14 @@ public:
   State state() const { return state_; }
   const Settings& settings() const { return settings_; }
   const History& history() const { return history_; }
+  // All used channels are above their limits.
+  bool runs() const
+  {
+    if (!settings_.learned() || (settings_.limit[vibration] > 0 && !sensor_)) return false;
+    for (int c = 0; c < channels; ++c)
+      if (settings_.limit[c] > 0 && value_[c] < settings_.limit[c]) return false;
+    return true;
+  }
   float value(int channel) const { return value_[channel]; }
 
 private:
@@ -136,7 +154,7 @@ private:
   void rest()
   {
     state_ = settings_.learned() ? State::starting : State::unlearned;
-    quietMs_ = 0, good_ = 0, started_ = false, muted_ = false;
+    quietMs_ = 0, good_ = 0, startMs_ = 0, started_ = false, muted_ = false;
   }
 
   // Pulses a second from the time since the last pulse, which also works for less than one in a window.
@@ -195,11 +213,9 @@ private:
       history_.seen = false;
       return Event::fault;
     }
-    bool runs = true;
-    for (int c = 0; c < channels; ++c)
-      runs = runs && (settings_.limit[c] <= 0 || value_[c] >= settings_.limit[c]);
-    good_ = runs ? good_ + 1 : 0;
-    quietMs_ = runs ? 0 : quietMs_ + windowMs;
+    const bool up = runs();
+    good_ = up ? good_ + 1 : 0;
+    quietMs_ = up ? 0 : quietMs_ + windowMs;
 
     if (state_ == State::running) {
       history_.runningMs += windowMs;
@@ -217,7 +233,8 @@ private:
       return again ? Event::resumed : Event::started;
     }
     // After power on, a motor that does not run is a stop as well.
-    if (state_ != State::stopped && quietMs_ >= settings_.stopMs) return stop(quietMs_);
+    if (state_ != State::stopped && quietMs_ >= std::max(settings_.stopMs, startMs_))
+      return stop(quietMs_);
     return Event::none;
   }
 
@@ -239,7 +256,7 @@ private:
   State state_ = State::unlearned;
   std::array<float, channels> value_{}, high_{}, low_{};
   float rate_ = 0;
-  std::uint32_t silent_ = 0, windows_ = 0, good_ = 0, quietMs_ = 0;
+  std::uint32_t silent_ = 0, windows_ = 0, good_ = 0, quietMs_ = 0, startMs_ = 0;
   bool sensor_ = true, muted_ = false, started_ = false;
 };
 
