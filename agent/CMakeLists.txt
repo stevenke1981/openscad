@@ -272,9 +272,13 @@ if(BUILD_TESTING)
     add_test(NAME agent-tsop48 COMMAND "${Python3_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/examples/tsop48/test/test.py" "$<TARGET_FILE:agent-tsop48-sim>")
   endif()
+  add_executable(agent-motor-test examples/motor/test/test.cpp)
+  add_test(NAME agent-motor COMMAND agent-motor-test)
   if(NODE_TEST_EXECUTABLE)
     add_test(NAME agent-tsop48-pins COMMAND "${NODE_TEST_EXECUTABLE}"
       "${CMAKE_CURRENT_SOURCE_DIR}/examples/tsop48/test/pins.cjs" --check)
+    add_test(NAME agent-motor-pins COMMAND "${NODE_TEST_EXECUTABLE}"
+      "${CMAKE_CURRENT_SOURCE_DIR}/examples/motor/test/pins.cjs" --check)
   endif()
   if(NODE_TEST_EXECUTABLE)
     add_test(NAME agent-component-files COMMAND "${NODE_TEST_EXECUTABLE}"

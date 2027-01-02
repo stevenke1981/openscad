@@ -36,7 +36,7 @@ function symbolBlock(text, name) {
 
 function readLibrary() {
   return Object.entries(design.library).map(([id, part]) => {
-    const symbols = "sym_" + id + ".kicad_sym", land = part.land.name.replaceAll(".", "_") + ".kicad_mod";
+    const symbols = "sym_" + id + ".kicad_sym", land = part.land.name.replace(/[.,]/g, "_") + ".kicad_mod";
     const text = fs.readFileSync(path.join(share, "symbols", part.symbol.library + ".kicad_sym"), "utf8");
     // A symbol that extends another has the pins of its parent, which is what the editor imports.
     const own = symbolBlock(text, part.symbol.name), name = part.symbol.parent ?? part.symbol.name;
@@ -126,25 +126,28 @@ function fanout() {
     if (pads.some(q => q !== pad && !q.smd && q.net === pad.net && q.part === pad.part &&
       Math.abs(q.x - pad.x) < q.w + pad.w && Math.abs(q.y - pad.y) < q.h + pad.h)) continue;
     seen.add(key);
-    const width = Math.min(0.4, 2 * Math.min(pad.w, pad.h));
-    let best;
-    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-      for (let d = (dx ? pad.w : pad.h) + ring + 0.05; d < 3.5; d += 0.1) {
-        const x = +(pad.x + dx * d).toFixed(3), y = +(pad.y + dy * d).toFixed(3);
-        if (best && d >= best.d) break;
-        if (x < 1 || y < 1 || x > design.board.width - 1 || y > design.board.height - 1) break;
-        const free = pads.every(q => gap(q, x, y) >= ring + (q.net === pad.net && q.smd ? 0.02 : clear)) &&
-          vias.every(v => Math.hypot(v.x - x, v.y - y) >= (v.net === pad.net ? 0.6 : 0.8)) &&
-          lines.every(l => l.net === pad.net || segment(l.a, l.b, x, y) >= l.r + ring + clear);
-        let open = true;
-        for (let t = 0; t <= d; t += 0.05) {
-          const px = pad.x + dx * t, py = pad.y + dy * t;
-          open &&= pads.every(q => q.net === pad.net || gap(q, px, py) >= width / 2 + clear) &&
-            vias.every(v => v.net === pad.net || Math.hypot(v.x - px, v.y - py) >= 0.3 + width / 2 + clear) &&
-            lines.every(l => l.net === pad.net || segment(l.a, l.b, px, py) >= l.r + width / 2 + clear);
+    let best, width;
+    // A thin trace where the neighbours leave no room for a wide one.
+    for (width of [Math.min(0.4, 2 * Math.min(pad.w, pad.h)), 0.2]) {
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        for (let d = (dx ? pad.w : pad.h) + ring + 0.05; d < 3.5; d += 0.1) {
+          const x = +(pad.x + dx * d).toFixed(3), y = +(pad.y + dy * d).toFixed(3);
+          if (best && d >= best.d) break;
+          if (x < 1 || y < 1 || x > design.board.width - 1 || y > design.board.height - 1) break;
+          const free = pads.every(q => gap(q, x, y) >= ring + (q.net === pad.net && q.smd ? 0.02 : clear)) &&
+            vias.every(v => Math.hypot(v.x - x, v.y - y) >= (v.net === pad.net ? 0.6 : 0.8)) &&
+            lines.every(l => l.net === pad.net || segment(l.a, l.b, x, y) >= l.r + ring + clear);
+          let open = true;
+          for (let t = 0; t <= d; t += 0.05) {
+            const px = pad.x + dx * t, py = pad.y + dy * t;
+            open &&= pads.every(q => q.net === pad.net || gap(q, px, py) >= width / 2 + clear) &&
+              vias.every(v => v.net === pad.net || Math.hypot(v.x - px, v.y - py) >= 0.3 + width / 2 + clear) &&
+              lines.every(l => l.net === pad.net || segment(l.a, l.b, px, py) >= l.r + width / 2 + clear);
+          }
+          if (free && open) { best = {d, x, y}; break; }
         }
-        if (free && open) { best = {d, x, y}; break; }
       }
+      if (best) break;
     }
     assert(best, `No via place for ${pad.part}.${pad.number}`);
     const same = `fan_${pad.part}_${pad.number}`.toLowerCase();

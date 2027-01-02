@@ -36,7 +36,7 @@ const out = [`(kicad_pcb (version 20260206) (generator "openscad_agent") (genera
 const files = new Map(design.parts.map(p => [p.lib, design.library[p.lib].land]));
 for (const p of design.parts) {
   const land = files.get(p.lib);
-  const node = parse(fs.readFileSync(path.join(root, land.name.replaceAll(".", "_") + ".kicad_mod"), "utf8"));
+  const node = parse(fs.readFileSync(path.join(root, land.name.replace(/[.,]/g, "_") + ".kicad_mod"), "utf8"));
   node[1] = q(land.library + ":" + land.name);
   const body = node.filter(c => !(Array.isArray(c) && ["version", "generator", "generator_version", "zone"].includes(c[0])) &&
     !(design.library[p.lib].dropHoles && c[0] === "pad" && c[2] === "thru_hole"));
