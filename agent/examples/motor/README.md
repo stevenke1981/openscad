@@ -18,7 +18,9 @@ mains ---- breaker ---- contactor ---- overload relay ---- AC motor
 - Use a contactor with a 24 V DC coil of at most 1 A, and with a motor rating (AC-3) for the voltage and current of the motor. Its coil needs a diode or another suppressor.
 - The overload relay protects the motor from too much current. This board does not. Put the normally closed contact of the overload relay in the coil circuit.
 - **The mains side has to be wired by an electrician**, in an enclosure, apart from this board. The frame of the motor has to be earthed.
-- Single phase motors need their live and neutral switched, three phase motors all three phases.
+- Single phase motors need both wires switched: live and neutral at 110 V, and both lives where 220 V comes from two lives. Three phase motors need all three phases switched.
+- A three pole overload relay on a single phase motor needs the current through all three poles in series, or it may trip as for a lost phase. Set it to the current on the name plate.
+- Above 15 A, change R10 to 47 ohm for up to about 33 A, and learn again. The current shown is then 0.47 of the real one.
 
 How it works:
 
